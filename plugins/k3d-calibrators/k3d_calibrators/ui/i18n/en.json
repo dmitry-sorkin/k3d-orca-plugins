@@ -1,0 +1,9 @@
+{
+  "title": "K3D Calibrators",
+  "development": "In development",
+  "back": "Back to calibrators",
+  "max-flowrate": "Maximum volumetric flow",
+  "pressure-advance": "Pressure Advance",
+  "retraction": "Retraction",
+  "accuracy": "Dimensional accuracy"
+}

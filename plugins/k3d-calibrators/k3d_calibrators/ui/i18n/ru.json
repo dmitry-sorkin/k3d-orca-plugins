@@ -1,0 +1,9 @@
+{
+  "title": "Калибраторы K3D",
+  "development": "В разработке",
+  "back": "К списку калибраторов",
+  "max-flowrate": "Максимальный объёмный расход",
+  "pressure-advance": "Pressure Advance",
+  "retraction": "Откаты",
+  "accuracy": "Точность печати"
+}

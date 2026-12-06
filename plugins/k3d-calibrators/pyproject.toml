@@ -1,0 +1,14 @@
+[project]
+name = "k3d-calibrators"
+version = "0.6.1"
+description = "K3D calibration tools for OrcaSlicer"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+
+[tool.k3d-wheel.components]
+common = "../common/k3d_common"
+max_flowrate = "../max-flowrate/max_flowrate"
+pressure_advance = "../pressure-advance/pressure_advance"
+retraction = "../retraction/retraction"
+accuracy = "../accuracy/accuracy"

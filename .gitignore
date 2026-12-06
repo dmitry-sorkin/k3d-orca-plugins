@@ -1,0 +1,4 @@
+/build/
+/.venv-docs/
+__pycache__/
+*.py[cod]

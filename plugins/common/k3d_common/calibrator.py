@@ -1,0 +1,314 @@
+"""Shared Orca Pages protocol for calibrators with a profile, form and G-code job."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+import webbrowser
+
+import orca
+
+from .assets import CALIBRATION_VIEW
+from .errors import CalibrationError
+from .firmware import FIRMWARES
+from .forms import Field, field_schema, resolve_fields
+from .jobs import save_job
+from .locale import host_locale, normalize_locale
+from .preferences import TranslationPreferences, TranslationState
+from .preview import open_in_current_preview
+from .profiles import OrcaSnapshot, read_snapshot
+from .session import CalibrationSession
+from .translations import format_message, language_choices, messages, read_translation
+
+
+@dataclass(frozen=True)
+class ResultTable:
+    """One localized table and its numerical or localized-label cells."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[float | str, ...], ...]
+
+
+@dataclass(frozen=True)
+class CalibrationNote:
+    """Informational result text with its interpolation values."""
+
+    key: str
+    values: dict[str, object]
+
+
+@dataclass(frozen=True)
+class CalibrationOutput:
+    """G-code and the tables used to inspect its exact test values before export."""
+
+    gcode: str
+    filename_prefix: str
+    samples: ResultTable
+    secondary: ResultTable | None = None
+    omitted_count: int = 0
+    notes: tuple[CalibrationNote, ...] = ()
+    warnings: tuple[CalibrationNote, ...] = ()
+
+
+_lifecycle_events = getattr(orca, "LifecycleEvent", None)
+SETTINGS_EVENTS = tuple(
+    event for name in ("PresetSelected", "PresetSaved", "PlateSelected", "ProjectOpened", "NewProject",
+                       "ProjectClosed", "ProjectDirtyChanged")
+    if (event := getattr(_lifecycle_events, name, None)) is not None
+)
+"""Available Orca lifecycle events that can change a profile or the plate."""
+
+KEEP_CONFIRMED_SETTINGS = {"resume", "language", "translation", "clear_translations"}
+"""Actions that keep the last confirmed snapshot when the Orca profile changes."""
+
+
+class CalibrationController:
+    """Adapt one browser view to the shared session, profiles and job renderer.
+
+    The controller can reply through either a native tab or the catalog
+    bridge. Host operations execute inside the Orca Pages callback that
+    received the message.
+    """
+
+    fields: tuple[Field, ...]
+    catalogs: dict[str, dict[str, str]]
+    preferences_filename = "language.json"
+    guidance_field: str | None = None
+    methodology_url: str | None = None
+
+    def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession) -> None:
+        self.post_message = post_message
+        self.session = session
+
+    def disconnect(self) -> None:
+        """Detach this view from shared notifications and retain the session draft."""
+        self.session.views.discard(self)
+
+    @staticmethod
+    def get_ui() -> str:
+        """Assemble the UI from the packaged shared calculator view."""
+        return CALIBRATION_VIEW.document()
+
+    def on_lifecycle_event(self, event: object, context: object) -> None:
+        """Ask the browser to recheck after the host finishes applying a change."""
+        # The event can arrive before Orca finishes applying the preset. Let
+        # the WebView request a fresh snapshot on a later turn of the UI loop.
+        if event in SETTINGS_EVENTS:
+            self.post_message({"type": "settings_event"})
+
+    @staticmethod
+    def current_snapshot() -> OrcaSnapshot:
+        """Read Orca's first filament slot and the tool mapped to it."""
+        return read_snapshot(orca.host.preset_bundle())
+
+    def check_settings(self, message: dict[str, Any]) -> None:
+        """Compare a form's confirmed revision with the current Orca revision.
+
+        Repair a hidden view that missed the latest shared state first. A
+        failed passive check during project transitions leaves the form
+        intact. The next focus or lifecycle event can check again.
+        """
+        base_revision = message.get("base_revision")
+        try:
+            # A hidden WebView may have missed a peer's update. Bring it back
+            # to the already-confirmed snapshot before checking for new changes.
+            confirmed = self.session.snapshot
+            if confirmed is not None and base_revision != self.session.form_state["settings_revision"]:
+                self.post_message(self.session.state_message("shared_state"))
+                base_revision = self.session.form_state["settings_revision"]
+            revision = self.current_snapshot().revision()
+        except Exception:
+            # The host may be between projects. The next event or focus checks
+            # again; a passive probe should not replace an existing form error.
+            return
+        self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision})
+
+    def send_error(self, error: CalibrationError, catalog: dict[str, str]) -> None:
+        """Send a localized form error to the current view."""
+        self.post_message({"type": "errors", "items": [self.localized_error(error, catalog)]})
+
+    @staticmethod
+    def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
+        """Serialize a catalog error with its optional form field key."""
+        return {"field": error.field, "message": format_message(catalog, error.key, **error.values)}
+
+    def require_empty_project(self, catalog: dict[str, str]) -> bool:
+        """Return whether G-code can replace the current view without losing models.
+
+        Orca's G-code viewer loads a new project. Warn separately and block
+        export if a model exists anywhere in the current project.
+        """
+        # The native G-code viewer resets the project, so check every plate.
+        if not orca.host.model().objects():
+            return True
+        orca.host.ui.message(catalog["error.occupied"], title=catalog["title"], icon="warning")
+        self.send_error(CalibrationError("error.occupied"), catalog)
+        return False
+
+    def on_message(self, message: Any) -> None:
+        """Handle a browser action, reporting failures with the selected catalog.
+
+        Resume displays the last confirmed values. Refresh adopts the live
+        profile. Inspect and generate refuse settings that changed since
+        the view last displayed them, so generation uses reviewed values.
+        """
+        if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+            return
+        action = message["type"]
+        if action == "open_methodology":
+            self.open_methodology()
+            return
+        if action == "check_settings":
+            self.check_settings(message)
+            return
+        if action in {"edit_draft", "clear_draft"}:
+            self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
+            return
+        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate"}:
+            return
+        catalog = messages(self.catalogs, "en", "auto", {})
+        try:
+            storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
+            preferences = storage.read()
+            app_language, auto_language_label = host_locale(orca.host, message.get("webview_locale"))
+            selected_language = preferences.get("language", "auto")
+            catalog = messages(self.catalogs, app_language, selected_language, preferences["custom"])
+            translation_loaded = self._apply_translation_action(storage, preferences, action, message)
+            catalog = messages(self.catalogs, app_language, preferences["language"], preferences["custom"])
+
+            shared_snapshot = self.session.snapshot
+            use_confirmed = shared_snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
+            snapshot = shared_snapshot if use_confirmed else self.current_snapshot()
+            revision = snapshot.revision()
+            base_revision = message.get("base_revision")
+            if action in {"inspect", "generate"} and base_revision and revision != base_revision:
+                # Settings may have changed since the last passive check.
+                # Do not generate a job with values the form has not shown.
+                self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision,
+                                   "requires_refresh": True})
+                return
+            self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
+                                translation_loaded)
+            if use_confirmed:
+                self.check_settings({"base_revision": revision})
+            if action == "generate" and not self.require_empty_project(catalog):
+                return
+            if action in {"inspect", "generate"}:
+                self.calculate(message, action, snapshot, catalog)
+        except CalibrationError as error:
+            self.send_error(error, catalog)
+        except Exception as error:
+            self.send_error(CalibrationError("error.runtime", detail=str(error) or type(error).__name__), catalog)
+
+    def open_methodology(self) -> None:
+        """Open the controller's fixed K3D article in the system browser.
+
+        Orca may ask for permission to start the browser. Use the URL from
+        the controller so a browser message cannot supply a launch target.
+        """
+        url = self.methodology_url
+        if url is None:
+            return
+        try:
+            if webbrowser.open_new_tab(url):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
+        self.post_message({"type": "status", "message": format_message(catalog, "methodology.unavailable", url=url)})
+
+    def _apply_translation_action(self, storage: TranslationPreferences, preferences: TranslationState,
+                                  action: str, message: dict[str, Any]) -> bool:
+        """Apply a language selection or upload and report whether to show the import status."""
+        translation_loaded = False
+        custom = preferences["custom"]
+        if action == "language":
+            requested_language = message.get("language")
+            if requested_language in ["auto", *language_choices(custom)]:
+                preferences["language"] = requested_language
+                storage.save(preferences)
+        elif action == "translation":
+            locale, strings = read_translation(self.catalogs, message.get("text"))
+            custom[locale] = strings
+            preferences["language"] = locale
+            storage.save(preferences)
+            translation_loaded = True
+        elif action == "clear_translations":
+            preferences.update(storage.defaults())
+            storage.save(preferences)
+        return translation_loaded
+
+    def _publish_state(self, snapshot: OrcaSnapshot, revision: str, catalog: dict[str, str],
+                       preferences: TranslationState, app_language: str, auto_language_label: str,
+                       translation_loaded: bool) -> None:
+        """Store the rendered settings and broadcast changes to both open views."""
+        custom = preferences["custom"]
+        locale = normalize_locale(app_language if preferences["language"] == "auto" else preferences["language"])
+        base_locale = locale.split("-")[0]
+        if locale not in custom and base_locale not in custom and base_locale not in self.catalogs:
+            locale = "en"
+        form_state = {
+            "fields": field_schema(self.fields), "firmwares": list(FIRMWARES), "catalog": catalog,
+            "guidance_field": self.guidance_field,
+            "methodology_url": self.methodology_url,
+            "language": preferences["language"], "locale": locale, "languages": language_choices(custom),
+            "auto_language_label": auto_language_label,
+            "has_translations": bool(custom),
+            "profile": [snapshot.printer_name, snapshot.process_name, snapshot.plate_name],
+            "tool_index": snapshot.tool_index,
+            "nozzle_diameter_mm": snapshot.tool_diameters[snapshot.tool_index],
+            "filament_name": snapshot.filament_names[snapshot.filament_index],
+            "multiple_filaments": len(snapshot.filament_names) > 1,
+            "values": {key: list(value) for key, value in snapshot.values.items()},
+            "settings_revision": revision,
+        }
+        state_changed = form_state != self.session.form_state
+        self.session.snapshot = snapshot
+        self.session.form_state = form_state
+        self.session.views.add(self)
+        self.post_message(self.session.state_message(translation_loaded=translation_loaded))
+        if state_changed:
+            self.session.notify_other_views(self, self.session.state_message("shared_state"))
+
+    def calculate(self, message: dict[str, Any], action: str, snapshot: OrcaSnapshot, catalog: dict[str, str]) -> None:
+        """Validate and return the plan, then export it on a confirmed generation request."""
+        if snapshot.belt_printer:
+            raise CalibrationError("error.belt")
+        overrides = message.get("overrides")
+        values, errors = resolve_fields(self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {})
+        if errors:
+            self.post_message({"type": "errors", "items": [self.localized_error(error, catalog) for error in errors]})
+            return
+        output = self.build_output(values, snapshot)
+        plan_id = sha256(output.gcode.encode("utf-8")).hexdigest()
+        requires_confirmation = bool(output.omitted_count or output.warnings)
+        self.post_message({
+            "type": "samples", "plan_id": plan_id, "omitted": output.omitted_count,
+            "columns": list(output.samples.columns), "rows": [list(row) for row in output.samples.rows],
+            "secondary": ({"columns": list(output.secondary.columns), "rows": [list(row) for row in output.secondary.rows]}
+                          if output.secondary is not None else None),
+            "notes": [format_message(catalog, note.key, **note.values) for note in output.notes],
+            "warnings": [format_message(catalog, note.key, **note.values) for note in output.warnings],
+            "requires_confirmation": requires_confirmation,
+        })
+        if action != "generate" or (requires_confirmation and plan_id != message.get("accepted_plan_id")):
+            return
+        if not self.require_empty_project(catalog):
+            return
+        path = save_job(orca.host.plugin.storage(), output.gcode, output.filename_prefix)
+        try:
+            self.show_preview(path)
+        except (OSError, RuntimeError) as error:
+            self.post_message({"type": "status", "message": format_message(catalog, "result.saved", path=path),
+                               "detail": str(error)})
+        else:
+            self.post_message({"type": "status", "message": format_message(catalog, "result.ready", path=path)})
+
+    def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
+        """Calculate a job from validated configuration and its source profile."""
+        raise NotImplementedError
+
+    def show_preview(self, path: Path) -> None:
+        """Request that this Orca window opens a completed calibration job."""
+        open_in_current_preview(path)

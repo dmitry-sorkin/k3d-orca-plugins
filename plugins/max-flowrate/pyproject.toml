@@ -1,0 +1,11 @@
+[project]
+name = "k3d-max-flowrate"
+version = "0.1.14"
+description = "K3D maximum volumetric flow calibration for OrcaSlicer"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+
+[tool.k3d-wheel.components]
+common = "../common/k3d_common"
+max_flowrate = "max_flowrate"

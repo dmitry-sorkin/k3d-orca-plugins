@@ -1,0 +1,278 @@
+"""Plan the geometry and measurements of a K3D v2.8 Pressure Advance tower.
+
+The tower changes PA along Z. The four faces, in clockwise printing order
+from the rear, can vary smoothing time, acceleration or volumetric flow.
+The plan records the settings actually sent to the firmware after rounding.
+"""
+
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from enum import Enum
+from math import inf, sqrt
+
+from ...common.errors import CalibrationError
+from ...common.extrusion import Bead
+from ...common.firmware import PRESSURE_ADVANCE_DECIMAL_PLACES
+from ...common.geometry import Bed, Point, Rectangle, bounds
+from ...common.jobs import require_tower_budget
+from ...common.motion import commanded_speed_mm_s
+from ...common.paths import diagonal_zigzag
+
+
+class Goal(str, Enum):
+    """Optional experimental variable held constant on each face."""
+
+    NONE = "none"
+    SMOOTH_TIME = "smooth_time"
+    ACCELERATION = "acceleration"
+    FLOW = "flow"
+
+
+FACE_DIRECTIONS = (("rear", (1, 0)), ("right", (0, -1)), ("front", (-1, 0)), ("left", (0, 1)))
+"""Face order on the table and in the clockwise G-code."""
+
+MAX_SEPARATOR_OFFSET_MM = 0.2
+"""Limit the visible segment marker to the K3D wall offset."""
+
+MAX_FAST_SPEED_MM_S = 1000
+"""Upper bound for explicit and flow-derived fast moves."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Validated profile inputs and experimental settings for a single tower.
+
+    All dimensions refer to physical millimeters and feed rates use mm/s.
+    The flow multiplier is a percentage of the nominal material deposition. Goal bounds use
+    seconds, mm/s² or mm³/s according to the selected goal. A printable
+    height of zero means Orca did not provide a Z limit.
+    """
+
+    firmware: str
+    nozzle_diameter_mm: float
+    z_offset_mm: float
+    travel_speed_mm_s: float
+    relative_extrusion: bool
+    firmware_retraction: bool
+    klipper_object_definition: bool
+    printable_height_mm: float
+    filament_diameter_mm: float
+    nozzle_temperature_c: int
+    bed_temperature_c: int
+    chamber_temperature_c: int
+    retract_length_mm: float
+    retract_speed_mm_s: float
+    deretract_speed_mm_s: float
+    fan_percent: int
+    flow_percent: float
+    pa_start: float
+    pa_end: float
+    segment_count: int
+    slow_speed_mm_s: float
+    fast_speed_mm_s: float
+    acceleration_mm_s2: float
+    smooth_time_s: float
+    perimeter_count: int
+    goal: Goal
+    goal_start: float | None
+    goal_end: float | None
+    segment_height_mm: float
+    layer_height_limit_mm: float
+    min_speed_delta_mm_s: float
+    max_speed_delta_mm_s: float
+    tower_width_mm: float
+    slow_line_length_mm: float
+    start_gcode: str
+    end_gcode: str
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A PA value and the commanded Z at its first tower layer."""
+
+    number: int
+    coefficient: float
+    first_z_mm: float
+
+
+@dataclass(frozen=True)
+class Face:
+    """One wall's motion and optional firmware setting."""
+
+    name: str
+    direction: tuple[int, int]
+    slow_speed_mm_s: float
+    fast_speed_mm_s: float
+    slow_length_mm: float
+    goal_value: float
+    commanded_flow_mm3_s: float
+    reachable_speed_mm_s: float
+    """Optimistic peak on the shortest fast portion using the profile limits."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Placed tower, measured values, and the first-layer paths.
+
+    Purge and raft points are in absolute printer XY. Layer indices count
+    the raft as layer zero, matching the K3D tower's segment numbering.
+    The envelope encloses extruded beads including the purge path.
+    """
+
+    center: Point
+    envelope: Rectangle
+    tower_width_mm: float
+    layer_height_mm: float
+    wall_width_mm: float
+    purge_line_width_mm: float
+    raft_line_width_mm: float
+    purge_path: tuple[Point, ...]
+    raft_outline: tuple[Point, ...]
+    raft_fill: tuple[Point, ...]
+    layers_per_segment: int
+    segments: tuple[Segment, ...]
+    faces: tuple[Face, ...]
+    speed_delta_low: bool
+
+
+def rounded(value: float, places: int = 0) -> float:
+    """Round positive K3D dimensions and control values half away from zero."""
+    return float(Decimal(str(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
+def steps(lower: float, upper: float, count: int, places: int) -> tuple[float, ...]:
+    """Interpolate an inclusive ascending series without accumulating error."""
+    start, end = sorted((Decimal(str(lower)), Decimal(str(upper))))
+    precision = Decimal(1).scaleb(-places)
+    return tuple(float((start + (end - start) * index / (count - 1)).quantize(
+        precision, rounding=ROUND_HALF_UP)) for index in range(count))
+
+
+def raft_path(center: Point, raft_size_mm: float, nominal_width_mm: float) -> tuple[tuple[Point, ...], float]:
+    """Return the PA raft path and line width, leaving room for its outline."""
+    try:
+        return diagonal_zigzag(center, raft_size_mm - nominal_width_mm * 1.5, nominal_width_mm)
+    except ValueError as error:
+        raise CalibrationError("error.tower_width", "tower_width_mm") from error
+
+
+def make_plan(settings: Settings, bed: Bed, *,
+              axis_speed_limits_mm_s: tuple[float, float] = (inf, inf),
+              axis_acceleration_limits_mm_s2: tuple[float, float] = (inf, inf)) -> Plan:
+    """Place a complete K3D tower or raise an error associated with the relevant field.
+
+    Resolve bead dimensions before quantizing segment height. In flow mode,
+    determine the commanded fast speed using the bead section and deposition
+    factor, then leave room for acceleration and deceleration on each side.
+    Validate the raft and purge footprint against Orca's actual bed polygons.
+    Optional X/Y limits inform the speed estimate. Unknown limits are infinite.
+    """
+    if settings.goal == Goal.SMOOTH_TIME and settings.firmware != "klipper":
+        raise CalibrationError("error.smoothing_firmware", "goal")
+    width_scale, height_scale = (1.5, 0.75) if settings.goal == Goal.FLOW else (1.05, 0.5)
+    wall_width_mm = rounded(settings.nozzle_diameter_mm * width_scale, 2)
+    layer_height_mm = min(settings.layer_height_limit_mm, rounded(settings.nozzle_diameter_mm * height_scale, 2))
+    if layer_height_mm + settings.z_offset_mm <= 0:
+        raise CalibrationError("error.bed_or_z", "z_offset_mm")
+    layers_per_segment = max(5, int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm))))
+    layer_count = layers_per_segment * settings.segment_count
+    total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
+    if settings.printable_height_mm > 0 and total_height_mm > settings.printable_height_mm:
+        raise CalibrationError("error.tower_height", "segment_count", height=rounded(total_height_mm, 2),
+                               limit=settings.printable_height_mm)
+    # Each face can emit three moves and one firmware setting. Allow two
+    # perimeter tags and one connector, plus layer tags, Z, PA and fan.
+    lines_per_wall_layer = 5 + settings.perimeter_count * (3 + len(FACE_DIRECTIONS) * 4)
+    require_tower_budget(layer_count, lines_per_wall_layer)
+
+    coefficients = steps(settings.pa_start, settings.pa_end, settings.segment_count, PRESSURE_ADVANCE_DECIMAL_PLACES)
+    if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
+        raise CalibrationError("error.pa_resolution", "segment_count")
+
+    tower_width_mm = settings.tower_width_mm
+    bead = Bead(wall_width_mm, layer_height_mm, settings.fast_speed_mm_s)
+    extrusion_area_mm2 = bead.area_mm2 * settings.flow_percent / 100
+    if settings.goal == Goal.NONE:
+        secondary = (0.0,) * 4
+    else:
+        precision = {Goal.ACCELERATION: 0, Goal.SMOOTH_TIME: PRESSURE_ADVANCE_DECIMAL_PLACES, Goal.FLOW: 3}[settings.goal]
+        secondary = steps(settings.goal_start, settings.goal_end, 4, precision)
+        if settings.goal_start != settings.goal_end and len(set(secondary)) != len(FACE_DIRECTIONS):
+            raise CalibrationError("error.goal_resolution", "goal")
+
+    if settings.goal == Goal.FLOW:
+        max_speed_mm_s = commanded_speed_mm_s(secondary[-1] / extrusion_area_mm2)
+        if max_speed_mm_s > MAX_FAST_SPEED_MM_S:
+            raise CalibrationError("error.flow_speed_limit", "flow_end_mm3_s",
+                                   speed=rounded(max_speed_mm_s, 3), limit=MAX_FAST_SPEED_MM_S)
+        # Each fast portion must allow both acceleration and deceleration.
+        ramp_mm = max_speed_mm_s**2 / (2 * settings.acceleration_mm_s2) + 1
+        # Inner perimeters have shorter sides than the outer perimeter.
+        fast_portion_allowance_mm = (2 * settings.perimeter_count - 1) * wall_width_mm
+        tower_width_mm = max(tower_width_mm, 4 * ramp_mm + settings.slow_line_length_mm + fast_portion_allowance_mm)
+
+    faces = []
+    for index, (name, direction) in enumerate(FACE_DIRECTIONS):
+        value = secondary[index]
+        fast_mm_s = settings.fast_speed_mm_s
+        slow_mm_s = settings.slow_speed_mm_s
+        slow_length_mm = settings.slow_line_length_mm
+        if settings.goal == Goal.NONE:
+            slow_length_mm = min(slow_length_mm * 2**index, tower_width_mm / 2)
+            value = slow_length_mm
+        if settings.goal == Goal.FLOW:
+            fast_mm_s = value / extrusion_area_mm2
+        fast_mm_s = commanded_speed_mm_s(fast_mm_s)
+        if settings.goal == Goal.FLOW:
+            slow_mm_s = max(slow_mm_s, fast_mm_s - settings.max_speed_delta_mm_s)
+        slow_mm_s = commanded_speed_mm_s(slow_mm_s)
+        if fast_mm_s <= slow_mm_s:
+            field = "slow_speed_mm_s" if settings.goal != Goal.FLOW else "flow_start_mm3_s"
+            raise CalibrationError("error.speed_order", field)
+        shortest_side_mm = tower_width_mm - (2 * settings.perimeter_count - 1) * wall_width_mm
+        if slow_length_mm >= shortest_side_mm:
+            raise CalibrationError("error.tower_width", "tower_width_mm")
+        axis = 0 if direction[0] else 1
+        axis_speed_mm_s = axis_speed_limits_mm_s[axis]
+        acceleration_mm_s2 = min(value if settings.goal == Goal.ACCELERATION else settings.acceleration_mm_s2,
+                                  axis_acceleration_limits_mm_s2[axis])
+        fast_length_mm = (shortest_side_mm - slow_length_mm) / 2
+        # The fast portion borders a slow one. Even with favorable cornering
+        # it has only this much distance to accelerate from, or brake to, it.
+        slow_boundary_mm_s = min(slow_mm_s, axis_speed_mm_s)
+        reachable_speed_mm_s = min(axis_speed_mm_s, sqrt(slow_boundary_mm_s**2 + 2 * acceleration_mm_s2 * fast_length_mm))
+        faces.append(Face(name, direction, slow_mm_s, fast_mm_s, slow_length_mm, value,
+                          fast_mm_s * extrusion_area_mm2, reachable_speed_mm_s))
+
+    if settings.goal == Goal.FLOW and settings.goal_start != settings.goal_end:
+        if len({round(face.commanded_flow_mm3_s, 3) for face in faces}) != len(faces):
+            raise CalibrationError("error.goal_resolution", "goal")
+
+    working_area = bed.working_area()
+    center = ((working_area.min_x + working_area.max_x) / 2, (working_area.min_y + working_area.max_y) / 2)
+    raft_size_mm = tower_width_mm + 10
+    purge_width_mm = rounded(settings.nozzle_diameter_mm * 1.5, 2)
+    purge_length_mm = min(100, working_area.width_mm - 10)
+    purge_y = center[1] - tower_width_mm / 2 - 15
+    purge_min_x, purge_max_x = center[0] - purge_length_mm / 2, center[0] + purge_length_mm / 2
+    purge = ((purge_min_x, purge_y), (purge_max_x, purge_y),
+             (purge_max_x, purge_y + purge_width_mm), (purge_min_x, purge_y + purge_width_mm))
+    fill, raft_width_mm = raft_path(center, raft_size_mm, purge_width_mm)
+    start_x, start_y = fill[0][0] - raft_width_mm * 0.75, fill[0][1] + raft_width_mm * 0.75
+    outline = ((start_x, start_y), (start_x + raft_size_mm, start_y),
+               (start_x + raft_size_mm, start_y - raft_size_mm), (start_x, start_y - raft_size_mm),
+               (start_x, start_y))
+    raft_bounds = bounds(outline + fill, raft_width_mm / 2)
+    purge_bounds = bounds(purge, purge_width_mm / 2)
+    if not bed.contains(raft_bounds) or not bed.contains(purge_bounds):
+        field = "flow_end_mm3_s" if settings.goal == Goal.FLOW else "tower_width_mm"
+        raise CalibrationError("error.bed_fit", field)
+    envelope = Rectangle(min(raft_bounds.min_x, purge_bounds.min_x), min(raft_bounds.min_y, purge_bounds.min_y),
+                         max(raft_bounds.max_x, purge_bounds.max_x), max(raft_bounds.max_y, purge_bounds.max_y))
+    segments = tuple(
+        Segment(index + 1, coefficient, (max(1, index * layers_per_segment) + 1) * layer_height_mm + settings.z_offset_mm)
+        for index, coefficient in enumerate(coefficients)
+    )
+    return Plan(center, envelope, tower_width_mm, layer_height_mm, wall_width_mm, purge_width_mm, raft_width_mm,
+                purge, outline, fill, layers_per_segment, segments, tuple(faces),
+                any(face.fast_speed_mm_s - face.slow_speed_mm_s < settings.min_speed_delta_mm_s for face in faces))

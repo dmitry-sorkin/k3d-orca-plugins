@@ -1,0 +1,19 @@
+  <header class="page-heading">
+    <div class="page-title">
+      <h1 data-message="title"></h1>
+      <p id="profile" class="context"></p>
+    </div>
+    <div class="heading-actions">
+      <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
+      <details class="preferences">
+        <summary class="button button-secondary"><span data-message="view.preferences">Language and translations</span></summary>
+        <div class="preferences-content panel">
+          <label for="language" data-message="language"></label>
+          <select id="language"></select>
+          <button id="translation" class="button button-secondary" type="button" data-message="translation"></button>
+          <input type="file" id="translation-file" accept=".json,application/json" hidden>
+          <button id="clear-translations" class="button button-quiet" type="button" data-message="translation.clear" hidden></button>
+        </div>
+      </details>
+    </div>
+  </header>

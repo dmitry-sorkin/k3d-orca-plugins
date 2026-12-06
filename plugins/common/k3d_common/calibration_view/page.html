@@ -1,0 +1,54 @@
+<main class="calibration">
+  <!-- calibration heading -->
+
+  <aside id="settings-notice" class="settings-notice" hidden>
+    <span role="status" data-message="settings.changed"></span>
+    <button id="settings-update" class="button button-primary" type="button" data-message="settings.update"></button>
+    <button id="settings-later" class="button button-quiet" type="button" data-message="settings.later"></button>
+  </aside>
+
+  <div class="workspace">
+    <div class="workspace-form">
+      <section class="panel profile-panel" aria-labelledby="profile-heading">
+        <div class="panel-heading">
+          <h2 id="profile-heading" data-message="view.profile"></h2>
+          <button id="refresh" class="button button-secondary" type="button" data-message="refresh"></button>
+        </div>
+        <dl class="profile-details">
+          <div>
+            <dt data-message="tool"></dt>
+            <dd id="profile-tool"></dd>
+          </div>
+          <div>
+            <dt data-message="filament"></dt>
+            <dd id="profile-filament"></dd>
+          </div>
+        </dl>
+        <p class="profile-note" data-message="view.profile_sync"></p>
+        <p id="profile-material-note" class="profile-note" data-message="view.profile_first_filament" hidden></p>
+      </section>
+      <div id="form"></div>
+    </div>
+
+    <section class="panel actions" aria-labelledby="actions-heading">
+      <h2 id="actions-heading" data-message="view.actions"></h2>
+      <div class="run-buttons">
+        <button id="inspect" class="button button-secondary" type="button" data-message="inspect"></button>
+        <button id="generate" class="button button-primary" type="button" data-message="generate"></button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <button id="reset" class="button button-quiet reset" type="button" data-message="reset" disabled></button>
+    </section>
+
+    <section id="results" class="panel results" aria-labelledby="results-heading" hidden>
+      <h2 id="results-heading" data-message="result.title"></h2>
+      <p id="omitted" role="status" hidden></p>
+      <p id="calibration-notes" class="profile-note" hidden></p>
+      <div class="table-container"><table id="samples" aria-labelledby="results-heading"></table></div>
+      <section id="secondary-results" hidden>
+        <h3 data-message="result.secondary"></h3>
+        <div class="table-container"><table id="secondary-samples"></table></div>
+      </section>
+    </section>
+  </div>
+</main>

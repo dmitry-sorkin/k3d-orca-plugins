@@ -1,0 +1,80 @@
+name: Build plugin release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build wheel
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Verify release tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          config = tomllib.loads(Path("plugins/k3d-calibrators/pyproject.toml").read_text(encoding="utf-8"))
+          expected = f"v{config['project']['version']}"
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != expected:
+              raise SystemExit(f"Tag {tag!r} does not match the plugin version. Expected {expected!r}.")
+          PY
+
+      - name: Test standalone Max Flowrate
+        run: python -B -m unittest discover -s plugins/max-flowrate/tests -v
+
+      - name: Test the calibrator collection
+        run: python -B -m unittest discover -s plugins/k3d-calibrators/tests -v
+
+      - name: Build wheel
+        run: python -B tools/build_wheel.py plugins/k3d-calibrators --out build/wheels/release
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: k3d-calibrators-wheel
+          path: build/wheels/release/*.whl
+          if-no-files-found: error
+
+  release:
+    name: Create draft GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: k3d-calibrators-wheel
+          path: release-assets
+
+      - name: Attach the wheel to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          wheel="release-assets/k3d_calibrators-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          test -f "$wheel"
+          gh release create "$GITHUB_REF_NAME" "$wheel" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes

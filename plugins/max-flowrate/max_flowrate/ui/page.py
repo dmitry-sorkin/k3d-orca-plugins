@@ -1,0 +1,35 @@
+"""Expose the Max Flowrate controller as a dedicated Orca Pages capability."""
+
+from typing import Any
+
+import orca
+
+from .controller import MaxFlowrateController
+
+
+class MaxFlowratePage(orca.pages.PagesPluginCapabilityBase):
+    """Mount the controller as a tab and forward Orca's native callbacks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.controller = MaxFlowrateController(self.post_message)
+
+    def get_name(self) -> str:
+        """Return the stable capability name used by the plugin manager and search."""
+        return "K3D Max Flowrate"
+
+    def get_ui(self) -> str:
+        """Return the same page the catalog mounts in its view."""
+        return self.controller.get_ui()
+
+    def on_message(self, message: Any) -> None:
+        """Dispatch a browser message inside the active Orca callback context."""
+        self.controller.on_message(message)
+
+    def on_lifecycle_event(self, event: object, context: object) -> None:
+        """Relay Orca events that may have changed the effective presets."""
+        self.controller.on_lifecycle_event(event, context)
+
+    def on_unload(self) -> None:
+        """Detach this tab from shared session notifications."""
+        self.controller.disconnect()

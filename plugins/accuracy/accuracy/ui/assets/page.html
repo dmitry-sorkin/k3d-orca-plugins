@@ -1,0 +1,92 @@
+<main class="calibration">
+  <!-- calibration heading -->
+
+  <section id="file-panel" class="notice" hidden aria-live="polite">
+    <p id="file-message"></p>
+    <div class="toolbar"><input id="file-path" readonly><button id="copy-path" type="button" data-text="copy_path"></button></div>
+  </section>
+  <p id="error" class="error" role="alert" hidden></p>
+  <p id="status" class="muted" role="status" hidden></p>
+
+  <div class="layout">
+    <div class="workflow">
+      <section>
+        <h2 data-text="prepare"></h2>
+        <p data-text="prepare_help"></p>
+        <div class="toolbar">
+          <button id="add-model" type="button" data-text="add_model"></button>
+          <button id="capture" type="button" class="primary" data-text="capture"></button>
+        </div>
+        <p id="baseline" class="muted" hidden></p>
+        <details><summary data-text="seam_title"></summary><img id="seam" data-alt="seam_title" alt=""></details>
+      </section>
+
+      <section id="measurements" hidden>
+        <h2 data-text="measurements"></h2>
+        <div class="options">
+          <label><span data-text="goal"></span><select id="goal">
+            <option value="absolute" data-text="absolute"></option>
+            <option value="relative" data-text="relative"></option>
+            <option value="balanced" data-text="balanced"></option>
+          </select></label>
+          <label class="check"><input type="checkbox" id="zero-contour" aria-describedby="zero-contour-help"><span data-text="zero_contour"></span></label>
+        </div>
+        <p id="zero-contour-help" class="muted" data-text="zero_contour_help"></p>
+        <p class="muted" data-text="measurement_help"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr>
+              <th scope="col" data-text="dimension"></th><th scope="col" data-text="nominal"></th>
+              <th scope="col" data-text="before"></th><th scope="col" data-text="predicted"></th>
+              <th scope="col" data-text="after"></th><th scope="col" data-text="error_change"></th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <ul id="deviation-legend" class="deviation-legend" aria-label="" data-aria="deviation_legend"></ul>
+        <div class="toolbar">
+          <button id="calculate" class="primary" type="button" data-text="calculate"></button>
+          <button id="verification" type="button" data-text="verification" disabled></button>
+          <button id="confirm" type="button" data-text="confirm" disabled></button>
+        </div>
+        <p id="optional-verification" class="muted" data-text="verification_optional" hidden></p>
+        <p id="summary" class="muted" hidden aria-live="polite"></p>
+      </section>
+    </div>
+
+    <aside>
+      <section><h2 data-text="diagram_title"></h2><img id="diagram" data-alt="diagram_title" alt=""></section>
+      <section>
+        <h2 data-text="history"></h2>
+        <label><span class="sr-only" data-text="history"></span><select id="history"></select></label>
+        <div class="toolbar history-actions">
+          <button id="new-run" type="button" data-text="new_run"></button>
+          <button id="delete-run" class="danger" type="button" data-text="delete_run" disabled></button>
+        </div>
+        <section id="correction" class="result" hidden aria-live="polite">
+          <dl>
+            <div><dt data-text="scale_x"></dt><dd id="scale-x"></dd></div>
+            <div><dt data-text="scale_y"></dt><dd id="scale-y"></dd></div>
+            <div><dt data-text="contour"></dt><dd id="contour" aria-describedby="contour-explanation contour-delta"></dd></div>
+          </dl>
+          <div class="contour-hint">
+            <p id="contour-explanation"></p>
+            <p id="contour-delta" class="muted"></p>
+          </div>
+          <div id="result-controls" hidden>
+            <button id="copy-note" type="button" data-text="copy_note"></button>
+            <p class="muted" data-text="note_help"></p>
+            <button id="plan" class="primary" type="button" data-text="plan"></button>
+          </div>
+        </section>
+      </section>
+      <section id="plan-panel" hidden>
+        <h2 data-text="plan_title"></h2>
+        <p class="muted" data-text="plan_help"></p>
+        <p id="plan-message" role="status"></p>
+        <ul id="plan-rows"></ul>
+        <button id="apply" class="primary" type="button" data-text="apply"></button>
+      </section>
+    </aside>
+  </div>
+</main>

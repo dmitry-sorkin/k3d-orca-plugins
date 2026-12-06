@@ -1,0 +1,176 @@
+"""Check tower geometry, firmware commands and measured values from the wheel."""
+
+from dataclasses import replace
+import importlib
+from math import cos, pi, sin
+from pathlib import Path
+import re
+import runpy
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+
+class PressureAdvanceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        plugin_directory = Path(__file__).resolve().parents[1]
+        builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
+        installation = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(installation.cleanup)
+        extracted = Path(installation.name)
+        with ZipFile(builder(plugin_directory, extracted)) as archive:
+            archive.extractall(extracted)
+        fake_orca = SimpleNamespace(base=object, plugin=lambda cls: cls,
+                                    pages=SimpleNamespace(PagesPluginCapabilityBase=object))
+        with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(extracted), *sys.path]):
+            cls.tower = importlib.import_module("k3d_calibrators.pressure_advance.domain.calibration")
+            cls.renderer = importlib.import_module("k3d_calibrators.pressure_advance.gcode.renderer")
+            cls.error = importlib.import_module("k3d_calibrators.common.errors").CalibrationError
+            forms = importlib.import_module("k3d_calibrators.common.forms")
+            parameters = importlib.import_module("k3d_calibrators.pressure_advance.parameters")
+        profile = {
+            "firmware": "klipper", "bed_polygon": ((0, 0), (220, 0), (220, 220), (0, 220)),
+            "printable_height_mm": 250, "nozzle_diameter_mm": 0.4,
+            "nozzle_temperature_c": 210, "bed_temperature_c": 60,
+            "start_gcode": "G28\nM109 S$HOTTEMP", "end_gcode": "M104 S0",
+        }
+        values, errors = forms.resolve_fields(parameters.FIELDS, {}, profile)
+        if errors:
+            raise AssertionError([error.key for error in errors])
+        cls.settings, cls.bed = parameters.settings_and_bed(values)
+
+    def render(self, settings):
+        plan = self.tower.make_plan(settings, self.bed)
+        return self.renderer.generate_gcode(settings, plan, tool_index=0, filament_index=0)
+
+    def test_baseline_has_eleven_segments_and_four_slow_lengths(self):
+        plan = self.tower.make_plan(self.settings, self.bed)
+        self.assertEqual(plan.center, (110, 110))
+        self.assertEqual(plan.layers_per_segment, 15)
+        self.assertEqual([face.name for face in plan.faces], ["rear", "right", "front", "left"])
+        self.assertEqual([face.slow_length_mm for face in plan.faces], [2, 4, 8, 16])
+        self.assertEqual([segment.coefficient for segment in plan.segments], [i / 100 for i in range(11)])
+        self.assertAlmostEqual(plan.segments[0].first_z_mm, 0.4)
+        self.assertAlmostEqual(plan.segments[-1].first_z_mm, 30.2)
+        gcode = self.render(self.settings)
+        self.assertEqual(gcode.count("; CHANGE_LAYER"), 165)
+        self.assertEqual(gcode.count("SET_PRESSURE_ADVANCE ADVANCE="), 11)
+        self.assertIn("; Z_HEIGHT: 30.200\n; LAYER_HEIGHT: 0.200\nSET_PRESSURE_ADVANCE ADVANCE=0.1", gcode)
+        self.assertIn("; FEATURE: Outer wall", gcode)
+
+    def test_commands_for_three_firmwares_and_smoothing_limit(self):
+        for firmware, command in (("marlin", "M900 K0.1"), ("klipper", "SET_PRESSURE_ADVANCE ADVANCE=0.1"),
+                                  ("rrf", "M572 D0 S0.1")):
+            with self.subTest(firmware=firmware):
+                self.assertIn(command, self.render(replace(self.settings, firmware=firmware)))
+        smoothing = replace(self.settings, goal=self.tower.Goal.SMOOTH_TIME, goal_start=0.02, goal_end=0.05)
+        lines = [line for line in self.render(smoothing).splitlines() if "SMOOTH_TIME=" in line]
+        self.assertEqual([line.split("=")[1] for line in lines[:4]], ["0.02", "0.03", "0.04", "0.05"])
+        with self.assertRaises(self.error) as rejected:
+            self.render(replace(smoothing, firmware="marlin"))
+        self.assertEqual(rejected.exception.field, "goal")
+
+    def test_acceleration_sweeps_the_four_faces_in_order(self):
+        settings = replace(self.settings, goal=self.tower.Goal.ACCELERATION, goal_start=1000, goal_end=10000)
+        gcode = self.render(settings)
+        commands = [line.split()[1] for line in gcode.splitlines() if line.startswith("M204 S")]
+        self.assertEqual(commands[:5], ["S5000", "S1000", "S4000", "S7000", "S10000"])
+
+    def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(self):
+        settings = replace(self.settings, goal=self.tower.Goal.FLOW, goal_start=8, goal_end=32, flow_percent=95,
+                           acceleration_mm_s2=2000)
+        plan = self.tower.make_plan(settings, self.bed)
+        self.assertEqual(plan.layers_per_segment, 10)
+        cross_section = ((0.6 - 0.3) * 0.3 + pi * 0.3**2 / 4) * 0.95
+        for face, target in zip(plan.faces, (8, 16, 24, 32)):
+            self.assertAlmostEqual(face.fast_speed_mm_s, target / cross_section, delta=0.00001)
+            self.assertAlmostEqual(face.commanded_flow_mm3_s, face.fast_speed_mm_s * cross_section)
+        self.assertGreater(plan.tower_width_mm, settings.tower_width_mm)
+        gcode = self.render(settings)
+        self.assertIn("M221 S100", gcode)
+        self.assertIn(f"F{plan.faces[0].fast_speed_mm_s * 60:.3f}", gcode)
+        with self.assertRaises(self.error) as rejected:
+            self.render(replace(settings, goal_start=2))
+        self.assertEqual(rejected.exception.field, "flow_start_mm3_s")
+
+    def test_flow_multiplier_preserves_retraction_in_both_extrusion_modes(self):
+        for relative in (True, False):
+            with self.subTest(relative=relative):
+                settings = replace(self.settings, relative_extrusion=relative,
+                                   retract_length_mm=1, retract_speed_mm_s=35, deretract_speed_mm_s=35)
+                baseline = self.render(settings)
+                reduced = self.render(replace(settings, flow_percent=80))
+                for gcode in (baseline, reduced):
+                    pairs = re.findall(r"^G1 E(-?[\d.]+) F2100\.000$", gcode, re.M)
+                    self.assertEqual(list(map(float, pairs[:2])), [-1, 1 if relative else 0])
+                deposited = r"^G1 [XY][\d.]+ E([\d.]+) "
+                self.assertAlmostEqual(float(re.search(deposited, reduced, re.M)[1]) /
+                                       float(re.search(deposited, baseline, re.M)[1]), 0.8, places=5)
+
+    def test_deretraction_follows_the_final_retract_speed_only_at_zero(self):
+        settings = replace(self.settings, retract_length_mm=1, retract_speed_mm_s=20, relative_extrusion=True)
+        for recovery_mm_s, feedrate in ((0, "1200.000"), (30, "1800.000")):
+            with self.subTest(recovery_mm_s=recovery_mm_s):
+                gcode = self.render(replace(settings, deretract_speed_mm_s=recovery_mm_s))
+                self.assertIn("G1 E-1.00000 F1200.000", gcode)
+                self.assertIn(f"G1 E1.00000 F{feedrate}", gcode)
+
+    def test_narrow_pa_sweep_is_distinct_at_firmware_precision(self):
+        settings = replace(self.settings, firmware="marlin", pa_start=0.002, pa_end=0.003)
+        commands = [line for line in self.render(settings).splitlines() if line.startswith("M900 K")]
+        self.assertEqual(commands, [f"M900 K{index / 10000:g}" for index in range(20, 31)])
+        tiny = self.render(replace(settings, pa_start=0.000001, pa_end=0.000002, segment_count=2))
+        self.assertIn("M900 K0.000001", tiny)
+        with self.assertRaisesRegex(self.error, "error.pa_resolution"):
+            self.render(replace(settings, pa_end=0.002001))
+        constant = self.tower.make_plan(replace(settings, pa_end=0.002), self.bed)
+        self.assertEqual({segment.coefficient for segment in constant.segments}, {0.002})
+
+    def test_estimates_speed_on_fast_portions_and_limits_flow_derived_speed(self):
+        short_tower = replace(self.settings, tower_width_mm=20, slow_speed_mm_s=5,
+                              fast_speed_mm_s=1000, acceleration_mm_s2=500)
+        plan = self.tower.make_plan(short_tower, self.bed)
+        self.assertTrue(all(face.reachable_speed_mm_s < 100 for face in plan.faces))
+        limits = self.tower.make_plan(self.settings, self.bed, axis_speed_limits_mm_s=(90, 120))
+        self.assertEqual([min(face.fast_speed_mm_s, face.reachable_speed_mm_s) for face in limits.faces],
+                         [90, 100, 90, 100])
+        with self.assertRaisesRegex(self.error, "error.flow_speed_limit"):
+            self.tower.make_plan(replace(self.settings, goal=self.tower.Goal.FLOW, goal_start=160,
+                                         goal_end=180, acceleration_mm_s2=50000), self.bed)
+
+    def test_fit_checks_purge_raft_z_and_tower_height(self):
+        centered_bed = type(self.bed)(tuple(
+            (105 * cos(index * pi / 16), 105 * sin(index * pi / 16)) for index in range(32)
+        ))
+        plan = self.tower.make_plan(self.settings, centered_bed)
+        self.assertEqual(plan.center, (0, 0))
+        self.assertTrue(centered_bed.contains(plan.envelope))
+        self.assertTrue(all(centered_bed.contains(self.tower.bounds(path, width / 2)) for path, width in (
+            (plan.raft_outline + plan.raft_fill, plan.raft_line_width_mm), (plan.purge_path, plan.purge_line_width_mm),
+        )))
+        for override, field in (({"z_offset_mm": -0.2}, "z_offset_mm"),
+                                ({"printable_height_mm": 30}, "segment_count"),
+                                ({"tower_width_mm": 220}, "tower_width_mm")):
+            with self.subTest(field=field), self.assertRaises(self.error) as rejected:
+                self.render(replace(self.settings, **override))
+            self.assertEqual(rejected.exception.field, field)
+        with self.assertRaisesRegex(self.error, "error.motion_zero_z"):
+            self.render(replace(self.settings, z_offset_mm=-0.1999))
+
+    def test_rejects_an_oversized_tower_before_building_its_paths(self):
+        settings = replace(self.settings, nozzle_diameter_mm=0.1, segment_height_mm=100,
+                           segment_count=100, perimeter_count=10, printable_height_mm=0)
+        with patch.object(self.tower, "diagonal_zigzag") as zigzag:
+            with self.assertRaisesRegex(self.error, "error.tower_budget") as error:
+                self.tower.make_plan(settings, self.bed)
+            zigzag.assert_not_called()
+        self.assertEqual(error.exception.field, "segment_count")
+        self.assertEqual(error.exception.values["layers"], 200_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
