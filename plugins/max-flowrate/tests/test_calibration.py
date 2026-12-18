@@ -8,36 +8,49 @@ import re
 import runpy
 import sys
 import tempfile
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-# Import the pure modules from the standalone wheel layout, so this suite also
-# checks the same relative imports and packaged catalogs Orca will see.
+# Import the pure modules from the collection wheel, so this suite checks the
+# same relative imports and packaged catalogs Orca will see.
 _plugin_directory = Path(__file__).resolve().parents[1]
 _build = runpy.run_path(str(_plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
 _installation = tempfile.TemporaryDirectory()
 _extracted = Path(_installation.name) / "installed"
-with ZipFile(_build(_plugin_directory, Path(_installation.name))) as archive:
+with ZipFile(_build(_plugin_directory.parent / "k3d-calibrators", Path(_installation.name))) as archive:
     archive.extractall(_extracted)
 sys.path.insert(0, str(_extracted))
+_fake_orca = ModuleType("orca")
+_fake_orca.base = type("PluginBase", (), {})
+_fake_orca.plugin = lambda cls: cls
+_fake_orca.register_capability = lambda *arguments: None
+_fake_orca.pages = SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {}))
+_fake_orca.slicing = SimpleNamespace(
+    SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}),
+    Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
+)
+_fake_orca.host = SimpleNamespace(plugin=SimpleNamespace(storage=lambda: _installation.name))
+_fake_orca.LifecycleEvent = SimpleNamespace(PresetSelected="preset_selected")
+_fake_orca.ExecutionResult = SimpleNamespace(success=lambda *a, **k: ("success", a, k))
 try:
-    from k3d_max_flowrate.common.geometry import Rectangle
-    from k3d_max_flowrate.common.locale import host_locale
-    from k3d_max_flowrate.common.motion import MotionWriter
-    from k3d_max_flowrate.common.orca_workspace import resolve_workspace
-    from k3d_max_flowrate.common.preview import deliver_copydata, orca_argument_list
-    from k3d_max_flowrate.max_flowrate.domain.calibration import Settings, flow_steps, make_plan
-    from k3d_max_flowrate.max_flowrate.domain.errors import CalibrationError
-    from k3d_max_flowrate.max_flowrate.domain.geometry import Bed
-    from k3d_max_flowrate.max_flowrate.gcode.renderer import generate_gcode
-    from k3d_max_flowrate.max_flowrate.gcode.templates import render_template
-    from k3d_max_flowrate.max_flowrate.integration.orca_settings import (
-        machine_gcode, nullable_number_at, orca_boolean, read_snapshot,
-    )
-    from k3d_max_flowrate.max_flowrate.parameters import FIELDS, resolve_fields
-    from k3d_max_flowrate.max_flowrate.ui.localization import CATALOGS, messages, read_translation
+    with patch.dict(sys.modules, {"orca": _fake_orca}):
+        from k3d_calibrators.common.geometry import Rectangle
+        from k3d_calibrators.common.locale import host_locale
+        from k3d_calibrators.common.motion import MotionWriter
+        from k3d_calibrators.common.orca_workspace import resolve_workspace
+        from k3d_calibrators.common.preview import deliver_copydata, orca_argument_list
+        from k3d_calibrators.max_flowrate.domain.calibration import Settings, flow_steps, make_plan, minimum_fitting_step
+        from k3d_calibrators.max_flowrate.domain.errors import CalibrationError
+        from k3d_calibrators.max_flowrate.domain.geometry import Bed
+        from k3d_calibrators.max_flowrate.gcode.renderer import generate_gcode, render_body
+        from k3d_calibrators.max_flowrate.gcode.templates import render_template
+        from k3d_calibrators.max_flowrate.integration.orca_settings import (
+            machine_gcode, nullable_number_at, orca_boolean, read_snapshot,
+        )
+        from k3d_calibrators.max_flowrate.parameters import FIELDS, resolve_fields
+        from k3d_calibrators.max_flowrate.ui.localization import CATALOGS, messages, read_translation
 finally:
     sys.path.remove(str(_extracted))
 
@@ -122,6 +135,21 @@ class CalibrationTests(unittest.TestCase):
         with self.assertRaisesRegex(CalibrationError, "error.motion_zero_z"):
             render(replace(BASE_SETTINGS, z_offset_mm=-0.3741))
 
+    def test_omitted_samples_are_kept_and_step_is_computed(self):
+        settings = replace(BASE_SETTINGS, end_flow_mm3_s=40, flow_step_mm3_s=0.1)
+        plan = make_plan(settings, RECTANGULAR_BED)
+        self.assertGreater(plan.omitted_count, 0)
+        self.assertEqual(len(plan.omitted), plan.omitted_count)
+        flows = flow_steps(5, 40, 0.1)
+        self.assertEqual(plan.omitted[0].nominal_flow_mm3_s, flows[len(plan.samples)])
+        step = minimum_fitting_step(settings, RECTANGULAR_BED)
+        self.assertIsInstance(step, int)
+        self.assertEqual(make_plan(replace(settings, flow_step_mm3_s=float(step)),
+                                   RECTANGULAR_BED).omitted_count, 0)
+        if step > 1:
+            self.assertGreater(make_plan(replace(settings, flow_step_mm3_s=float(step - 1)),
+                                         RECTANGULAR_BED).omitted_count, 0)
+
     def test_firmware_hooks_and_start_template(self):
         klipper = replace(BASE_SETTINGS, firmware="klipper", firmware_retraction=True)
         output = render(klipper, object_definition=True)
@@ -144,6 +172,20 @@ class CalibrationTests(unittest.TestCase):
         # Orca matches even an incidental mention anywhere in a generated comment.
         self.assertNotIn("OrcaSlicer", output)
         self.assertNotIn("; CONFIG_BLOCK_START", output)
+
+    def test_body_selects_the_test_tool_only_on_a_multi_tool_printer(self):
+        plan = make_plan(BASE_SETTINGS, RECTANGULAR_BED)
+        self.assertNotIn("Select the calibration tool", render())
+        for tool_index in (0, 1):
+            with self.subTest(tool_index=tool_index):
+                output = generate_gcode(BASE_SETTINGS, plan, tool_index=tool_index, filament_index=0,
+                                        klipper_object_definition=False, tool_count=2)
+                self.assertIn(f"T{tool_index} ; Select the calibration tool", output)
+                self.assertLess(output.index(f"T{tool_index} ;"), output.index("G21 ; Use millimeters"))
+        # The slicing step splices only the body, so the choice must already be in it.
+        body = render_body(BASE_SETTINGS, plan, klipper_object_definition=False, tool_index=1, tool_count=2)
+        self.assertIn("T1 ; Select the calibration tool", body)
+        self.assertNotIn("G28", body)
 
 
 class Preset:
@@ -170,6 +212,7 @@ class Bundle:
             "filament_retraction_speed": "nil,45", "retraction_speed": [35, 40], "deretraction_speed": [0, 0],
             "machine_start_gcode": r"G28\nM109 S$HOTTEMP", "machine_end_gcode": r"M104 S0\nM140 S0",
             "belt_printer": "0", "use_relative_e_distances": "1", "use_firmware_retraction": "0",
+            "slicing_pipeline_plugin": getattr(self, "slicing_pipeline", None),
         }.get(key)
 
 
@@ -278,6 +321,9 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_locale_fallback_and_stable_ui_ids(self):
         self.assertEqual(CATALOGS["en"].keys(), CATALOGS["ru"].keys())
+        for key in ("tool.select", "tool.select_help", "error.tool"):
+            self.assertIn(key, CATALOGS["en"])
+            self.assertIn(key, CATALOGS["ru"])
         for field in FIELDS:
             self.assertIn("field." + field.key, CATALOGS["en"])
             self.assertIn("help." + field.key, CATALOGS["en"])
@@ -310,6 +356,80 @@ class IntegrationContractTests(unittest.TestCase):
         self.assertEqual(host_locale(SimpleNamespace(), "ru-RU"), ("ru-RU", "auto.webview"))
         self.assertEqual(host_locale(SimpleNamespace(), None), ("en", "auto.webview"))
 
+    def test_tool_selection_reads_the_chosen_tool_and_keeps_it_across_views(self):
+        with tempfile.TemporaryDirectory() as directory:
+            class FakePage:
+                def __init__(self):
+                    self.responses = []
+
+                def post_message(self, response):
+                    self.responses.append(response)
+
+            bundle = Bundle()
+            host = SimpleNamespace(
+                preset_bundle=lambda: bundle,
+                model=lambda: SimpleNamespace(objects=lambda: []),
+                plugin=SimpleNamespace(storage=lambda: directory),
+                ui=SimpleNamespace(message=Mock()),
+            )
+            fake_orca = SimpleNamespace(
+                host=host, pages=SimpleNamespace(PagesPluginCapabilityBase=FakePage),
+                slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
+                                        Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")),
+                plugin=lambda cls: cls, base=object, register_capability=lambda *arguments: None,
+                LifecycleEvent=SimpleNamespace(PresetSelected="preset_selected"),
+                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
+            )
+
+            def drop_modules():
+                # A module keeps the fake orca it was imported with, so every
+                # test that patches orca has to import its own copy.
+                for name in [key for key in sys.modules if key.startswith("k3d_calibrators")]:
+                    del sys.modules[name]
+
+            drop_modules()
+            self.addCleanup(drop_modules)
+            with patch.dict(sys.modules, {"orca": fake_orca}), \
+                    patch.object(sys, "path", [str(_extracted), *sys.path]):
+                controller_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.controller")
+                page_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.page")
+                page = page_module.MaxFlowratePage()
+                other_page = page_module.MaxFlowratePage()
+            self.addCleanup(setattr, controller_module.SESSION, "tool_index", None)
+
+            page.on_message({"type": "resume", "webview_locale": "ru-RU"})
+            state = self.last_state(page)
+            self.assertEqual(state["tool_count"], 2)
+            self.assertEqual(state["tool_diameters"], [0.4, 0.6])
+            self.assertEqual(state["tool_index"], 0)
+            self.assertEqual(state["nozzle_diameter_mm"], 0.4)
+            self.assertEqual(state["values"]["retract_length_mm"][0], 1.2)
+
+            page.on_message({"type": "select_tool", "tool": 1, "webview_locale": "ru-RU"})
+            state = self.last_state(page)
+            self.assertEqual(state["tool_index"], 1)
+            self.assertEqual(state["nozzle_diameter_mm"], 0.6)
+            self.assertEqual(state["values"]["retract_length_mm"][0], 1.5)
+
+            # The choice lives in the shared session, so the other view keeps it.
+            other_page.on_message({"type": "resume", "webview_locale": "ru-RU"})
+            self.assertEqual(self.last_state(other_page)["tool_index"], 1)
+
+            page.on_message({"type": "select_tool", "tool": 5, "webview_locale": "ru-RU"})
+            error = page.responses[-1]
+            self.assertEqual(error["type"], "errors")
+            self.assertIsNone(error["items"][0]["field"])
+            self.assertIn("инструмент", error["items"][0]["message"].lower())
+
+            # A rejected choice is forgotten, so a refresh falls back to the mapping.
+            page.on_message({"type": "refresh", "webview_locale": "ru-RU"})
+            self.assertEqual(self.last_state(page)["tool_index"], 0)
+
+    @staticmethod
+    def last_state(page):
+        """Return the newest state message a fake page received."""
+        return next(message for message in reversed(page.responses) if message.get("type") == "state")
+
     def test_page_saves_then_opens_only_for_empty_project(self):
         with tempfile.TemporaryDirectory() as directory:
             objects = [object()]
@@ -340,27 +460,58 @@ class IntegrationContractTests(unittest.TestCase):
                 plugin=SimpleNamespace(storage=lambda: directory),
                 ui=SimpleNamespace(message=dialog),
             )
-            registered_capabilities = []
             fake_orca = SimpleNamespace(
                 host=host, pages=SimpleNamespace(PagesPluginCapabilityBase=PageBase),
-                plugin=lambda cls: cls, base=object, register_capability=registered_capabilities.append,
+                slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
+                                        Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")),
+                plugin=lambda cls: cls, base=object, register_capability=lambda *arguments: None,
                 LifecycleEvent=SimpleNamespace(PresetSelected="preset_selected"),
+                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
             )
-            with patch.dict(sys.modules, {"orca": fake_orca}):
-                entry = importlib.import_module("k3d_max_flowrate.standalone")
-                controller = importlib.import_module("k3d_max_flowrate.max_flowrate.ui.controller")
-                entry.K3DMaxFlowratePlugin().register_capabilities()
-                (page_type,) = registered_capabilities
-                page = page_type()
-            with patch.object(controller, "open_in_current_preview") as preview:
+            with patch.dict(sys.modules, {"orca": fake_orca}), \
+                    patch.object(sys, "path", [str(_extracted), *sys.path]):
+                for name in [key for key in sys.modules if key.startswith("k3d_calibrators")]:
+                    del sys.modules[name]
+                controller = importlib.import_module("k3d_calibrators.max_flowrate.ui.controller")
+                page_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.page")
+                page = page_module.MaxFlowratePage()
+            with patch.object(controller, "open_in_current_orca") as opened:
                 html = page.get_ui()
                 self.assertIn('id="generate"', html)
-                self.assertIn("shareFieldEdit", html)
+                self.assertIn('id="step-tool"', html)
+                self.assertIn('id="step-settings"', html)
+                self.assertIn('id="step-generate"', html)
+                self.assertIn('id="step-print"', html)
+                self.assertIn('id="step-done"', html)
+                self.assertIn('id="analysis-reference"', html)
+                self.assertIn('id="analysis-reference-mass"', html)
+                self.assertIn('id="analysis-table"', html)
+                self.assertIn('id="analysis-reset"', html)
+                self.assertIn('id="analysis-load"', html)
+                self.assertIn('id="analysis-save"', html)
+                self.assertIn('id="analysis-file-input"', html)
+                self.assertIn('id="analysis-status"', html)
+                self.assertIn('id="build-stamp"', html)
+                done_start = html.index('id="step-done"')
+                done_end = html.index('</details>', done_start)
+                self.assertNotIn('step-state', html[done_start:done_end])
+                self.assertIn('id="prepare-again"', html)
+                self.assertIn('id="print-done"', html)
+                self.assertIn('id="reset-preparation"', html)
+                self.assertIn('id="flag-prepared"', html)
+                self.assertIn('id="flag-plate"', html)
+                self.assertIn('id="flag-pipeline"', html)
+                self.assertIn('id="preparation-note"', html)
+                self.assertIn('id="check-again"', html)
+                # Пустой стол и пайплайн проверяются цепочкой перед генерацией.
+                self.assertNotIn('id="step-plate"', html)
+                self.assertNotIn('id="step-pipeline"', html)
+                self.assertLess(html.index('id="step-tool"'), html.index('id="step-settings"'))
                 self.assertIn("<style>", html)
-                self.assertIn('<dd id="profile-tool">', html)
-                self.assertIn('<dd id="profile-filament">', html)
-                self.assertNotIn('<select id="tool"', html)
-                self.assertNotIn('<select id="filament"', html)
+                self.assertIn('id="tool-choice"', html)
+                self.assertIn('id="profile-filament"', html)
+                self.assertNotIn('id="start_gcode"', html)
+                self.assertNotIn('id="end_gcode"', html)
                 request = {"type": "generate", "webview_locale": "ru-RU",
                            "overrides": {"print_speed_mm_s": 40, "retract_speed_mm_s": 20}}
                 page.on_message({"type": "refresh", "webview_locale": "ru-RU", "filament_index": 1, "tool_index": 0})
@@ -385,61 +536,114 @@ class IntegrationContractTests(unittest.TestCase):
                 new_revision = page.responses[-1]["revision"]
                 page.on_message(request | {"base_revision": base_revision})
                 self.assertTrue(page.responses[-1]["requires_refresh"])
-                preview.assert_not_called()
+                opened.assert_not_called()
                 dialog.assert_not_called()
                 page.on_message({"type": "refresh"})
                 self.assertEqual(page.responses[-1]["settings_revision"], new_revision)
                 self.assertEqual(page.responses[-1]["tool_index"], 0)
                 self.assertEqual(page.responses[-1]["nozzle_diameter_mm"], 0.4)
                 self.assertEqual(page.responses[-1]["values"]["nozzle_temperature_c"][0], 215)
-                page.on_message(request)
-                dialog.assert_called_once()
-                preview.assert_not_called()
-                self.assertFalse((Path(directory) / "jobs").exists())
-                self.assertEqual(page.responses[-1]["type"], "errors")
+
+                # The wizard checks the plate and the slicing pipeline separately.
+                page.on_message({"type": "check_plate"})
+                self.assertEqual(page.responses[-1]["step"], "plate")
+                self.assertFalse(page.responses[-1]["ok"])
+                self.assertTrue(page.responses[-1]["hint"])
+                page.on_message({"type": "check_pipeline"})
+                self.assertEqual(page.responses[-1]["step"], "pipeline")
+                self.assertFalse(page.responses[-1]["ok"])
+                self.assertTrue(page.responses[-1]["hint"])
 
                 objects.clear()
+                bundle.slicing_pipeline = '"K3D Kalibrators"'
+                page.on_message({"type": "check_plate"})
+                self.assertTrue(page.responses[-1]["ok"])
+                self.assertFalse(page.responses[-1]["hint"])
+                page.on_message({"type": "check_pipeline"})
+                self.assertTrue(page.responses[-1]["ok"])
+                bundle.slicing_pipeline = ["Other step", "K3D Max Flowrate"]
+                page.on_message({"type": "check_pipeline"})
+                self.assertTrue(page.responses[-1]["ok"])
+
+                # A model on the plate still blocks generation, as before.
+                objects.append(object())
+                page.on_message(request)
+                dialog.assert_called_once()
+                opened.assert_not_called()
+                objects.clear()
+
                 page.on_message(request | {"overrides": {
                     "bed_polygon": [[300, 300], [535, 300], [535, 535], [300, 535]],
                 }})
-                preview.assert_not_called()
+                opened.assert_not_called()
                 self.assertFalse((Path(directory) / "jobs").exists())
                 self.assertEqual(page.responses[-1]["type"], "errors")
-                page.on_message(request)
-                self.assertFalse(page.responses[-2]["warnings"])
-                preview.assert_called_once()
-                output_path = preview.call_args.args[0]
-                gcode = output_path.read_text(encoding="utf-8")
-                self.assertIn("Nominal test range", gcode)
-                self.assertIn("G1 E-1.20000 F1200.000", gcode)
-                self.assertIn("G1 E1.20000 F1200.000", gcode)
-                self.assertEqual(page.responses[-1]["type"], "status")
-                self.assertIn(str(output_path), page.responses[-1]["message"])
 
-                preview.reset_mock()
+                page.on_message(request)
+                samples = [item for item in page.responses if item.get("type") == "samples"][-1]
+                self.assertFalse(samples["warnings"])
+                self.assertEqual(page.responses[-1]["type"], "wizard_done")
+                body_path = Path(directory) / "max_flowrate_body.gcode"
+                self.assertTrue(body_path.is_file())
+                body = body_path.read_text(encoding="utf-8")
+                self.assertIn("Nominal test range", body)
+                self.assertIn("G1 E-1.20000 F1200.000", body)
+                self.assertIn("G1 E1.20000 F1200.000", body)
+                self.assertNotIn("EXECUTABLE_BLOCK", body)
+
+                placeholder = Path(directory) / "k3d_max_flowrate_5-25_d2.3mf"
+                self.assertTrue(placeholder.is_file())
+                with ZipFile(placeholder) as archive:
+                    settings = archive.read("Metadata/model_settings.config").decode("utf-8")
+                self.assertIn('key="extruder" value="1"', settings)
+                opened.assert_called_once()
+                self.assertEqual(Path(opened.call_args.args[0]), placeholder)
+
+                opened.reset_mock()
                 page.on_message(request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 0.5}})
-                preview.assert_not_called()
+                opened.assert_not_called()
                 self.assertEqual(page.responses[-1]["items"][0]["field"], "deretract_speed_mm_s")
                 page.on_message(request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 30}})
-                preview.assert_called_once()
-                gcode = preview.call_args.args[0].read_text(encoding="utf-8")
+                gcode = (Path(directory) / "max_flowrate_body.gcode").read_text(encoding="utf-8")
                 self.assertIn("G1 E-1.20000 F1200.000", gcode)
                 self.assertIn("G1 E1.20000 F1800.000", gcode)
 
-                preview.reset_mock()
+                opened.reset_mock()
                 slow_request = request | {"overrides": {"print_speed_mm_s": 20}}
                 page.on_message(slow_request)
-                results = page.responses[-1]
-                self.assertTrue(results["requires_confirmation"])
-                self.assertIn("max_extrude_cross_section", results["warnings"][0])
-                self.assertIn("40 мм/с", results["warnings"][1])
+                results = [r for r in page.responses if r.get("type") == "samples"][-1]
+                self.assertFalse(results["requires_confirmation"])
+                self.assertEqual(results["warnings"], [])
                 self.assertEqual(results["columns"], ["number", "flow", "cross_section", "width", "height", "speed"])
+                self.assertEqual(results["filament_per_sample_mm"], 200)
                 self.assertAlmostEqual(results["rows"][0][2], 0.25)
                 self.assertAlmostEqual(results["rows"][-1][2], 1.25)
-                preview.assert_not_called()
-                page.on_message(slow_request | {"accepted_plan_id": results["plan_id"]})
-                preview.assert_called_once()
+                opened.assert_called_once()
+                self.assertEqual(page.responses[-1]["type"], "wizard_done")
 
+                page.on_message({"type": "preparation_status"})
+                self.assertEqual(page.responses[-1], {"type": "preparation", "prepared": True})
+                page.on_message({"type": "reset_preparation"})
+                self.assertEqual(page.responses[-1], {"type": "preparation", "prepared": False})
+                self.assertFalse((Path(directory) / "max_flowrate_body.gcode").exists())
+
+                objects.append(SimpleNamespace(name="k3d_max_flowrate_5-25_d2.3mf"))
+                page.on_message({"type": "check_plate"})
+                self.assertFalse(page.responses[-1]["ok"])
+
+                with patch.object(controller, "save_text_file", return_value="C:/tmp/report.csv") as saved:
+                    page.on_message({"type": "save_analysis_csv", "content": "a,b",
+                                     "filename": "report.csv", "title": "Save CSV"})
+                    saved.assert_called_once()
+                    self.assertEqual(page.responses[-1],
+                                     {"type": "analysis_saved", "ok": True, "path": "C:/tmp/report.csv"})
+
+                with patch.object(controller, "open_text_file", return_value=("C:/tmp/report.csv", "a,b")) as opened:
+                    page.on_message({"type": "load_analysis_csv", "title": "Load CSV"})
+                    opened.assert_called_once_with("Load CSV")
+                    self.assertEqual(page.responses[-1],
+                                     {"type": "analysis_load", "ok": True,
+                                      "path": "C:/tmp/report.csv", "content": "a,b"})
 
 if __name__ == "__main__":
     unittest.main()

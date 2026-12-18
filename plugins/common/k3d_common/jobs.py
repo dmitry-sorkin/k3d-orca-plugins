@@ -32,7 +32,8 @@ def save_job(storage: str | Path, gcode: str, filename_prefix: str) -> Path:
     output = job_directory / f"{filename_prefix}_{uuid4().hex[:10]}.gcode"
     temporary = output.with_suffix(".tmp")
     try:
-        temporary.write_text(gcode, encoding="utf-8", newline="\n")
+        with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(gcode)
         temporary.replace(output)
     finally:
         temporary.unlink(missing_ok=True)

@@ -6,7 +6,7 @@ A [K3D method](https://k3d.tech/calibrations/max_flowrate/calibrator/) test that
 
 ## Installation and use
 
-1. Install the [collection](../../README.en.md#installation) and open Max Flowrate. For a standalone installation, [build the wheel](#build) and select it in Orca's plugin manager.
+1. Install the [collection](../../README.en.md#installation) and open Max Flowrate.
 2. Select the printer, process, and material in Orca. The test uses filament slot 1 and its assigned tool. Start G-code must select that tool, preheat, and home the printer.
 3. Set the flow range. Each field shows its units, help, and value source. When Orca settings change, the page offers to **Update values**. Manual overrides are kept. **Refresh from Orca** is always available. The plugin checks for changes again before calculation and generation.
 4. Review the start and end G-code. Click **Calculate samples**. If only part of the range fits, confirm the listed steps.
@@ -49,16 +49,16 @@ Open **Language and translations** next to the page title. Russian and English a
 
 See the [Russian](max_flowrate/ui/i18n/ru.json) and [English](max_flowrate/ui/i18n/en.json) catalogs for message IDs. Preserve interpolation tokens such as {path} and {count}. Loaded translations persist in plugin settings. Use **Clear custom translations** to remove them.
 
-## Build
+## Build and test
 
-From the orca-plugins root, run:
+Max Flowrate is built only as part of the collection wheel, from the orca-plugins root:
 
 ~~~powershell
-python tools/build_wheel.py plugins/max-flowrate
+python tools/build_wheel.py plugins/k3d-calibrators
 ~~~
 
 The build requires Python 3.11+. From plugins/max-flowrate, run **python -B -m unittest discover -s tests -v**. See the [developer notes](DEVELOPMENT.md) for the method, settings, and firmware adapters and the [project conventions](../../CALIBRATOR_CONVENTIONS.md) for future calibrators.
 
-Based on K3D v0.7 by Dmitry Sorkin, Kekht, and YTKAB0BP. Licensed under [GPL-3.0](LICENSE).
+Based on K3D v0.7 by Dmitry Sorkin, Kekht, and YTKAB0BP. Licensed under [GPL-3.0](../../LICENSE).
 
 [Building the API reference](../../docs/README.en.md#build-the-api-reference)

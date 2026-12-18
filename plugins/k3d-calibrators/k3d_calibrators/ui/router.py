@@ -8,7 +8,7 @@ from typing import Any
 import orca
 
 from ..accuracy.ui.notifications import ACCURACY_NOTIFICATIONS
-from ..catalog import CALIBRATORS, PageController
+from ..catalog import CALIBRATORS, VISIBLE_KEYS, PageController
 from ..common.assets import render_page
 from ..common.locale import built_in_language, host_locale, load_catalogs
 
@@ -39,7 +39,11 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
 
     def get_name(self) -> str:
         """Return the stable capability name for the collection tab."""
-        return "K3D Calibrators"
+        return "K3D Kalibrators"
+
+    def get_icon(self) -> str:
+        """Return the tab icon bundled with the plugin."""
+        return str(Path(__file__).with_name("assets") / "kalibrators.svg")
 
     def get_ui(self) -> str:
         """Bundle inactive calculator templates and mount functions into the catalog."""
@@ -106,6 +110,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                     {"key": calibrator.key, "label": strings[calibrator.key],
                      "in_development": calibrator.in_development}
                     for calibrator in CALIBRATORS.values()
+                    if calibrator.key in VISIBLE_KEYS
                 ],
             })
         elif action == "open":

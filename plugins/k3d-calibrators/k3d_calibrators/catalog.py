@@ -56,3 +56,6 @@ ACCURACY = Calibrator("accuracy", "K3D Accuracy", AccuracyController, ACCURACY_V
 
 CALIBRATORS = {calibrator.key: calibrator for calibrator in (MAX_FLOWRATE, PRESSURE_ADVANCE, RETRACTION, ACCURACY)}
 """Catalog order and route lookup, using the same stable keys."""
+
+VISIBLE_KEYS = (MAX_FLOWRATE.key,)
+"""Calibrators shown in the catalog; the others stay bundled and hidden for now."""

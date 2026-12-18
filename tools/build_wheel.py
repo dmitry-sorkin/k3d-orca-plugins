@@ -3,6 +3,7 @@
 import argparse
 import base64
 import csv
+from datetime import datetime
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -25,7 +26,7 @@ def package_files(source: Path, destination: Path) -> dict[str, bytes]:
     }
 
 
-def build(plugin_directory: Path, output_directory: Path) -> Path:
+def build(plugin_directory: Path, output_directory: Path, build_id: str | None = None) -> Path:
     """Build a pure Python Orca wheel from project metadata and configured components.
 
     Component source directories become private subpackages under the entry
@@ -37,6 +38,7 @@ def build(plugin_directory: Path, output_directory: Path) -> Path:
     project = configuration["project"]
     distribution = re.sub(r"[-_.]+", "_", project["name"]).lower()
     version = project["version"]
+    build_id = build_id or datetime.now().strftime("%d%m%Y%H%M")
     package = plugin_directory / distribution
     dist_info = f"{distribution}-{version}.dist-info"
     files = package_files(package, Path(distribution))
@@ -50,6 +52,11 @@ def build(plugin_directory: Path, output_directory: Path) -> Path:
         if files.keys() & component_files.keys():
             raise ValueError(f"Component would overwrite a file: {name}")
         files.update(component_files)
+    if "common" in components:
+        files[(Path(distribution) / "common" / "build_info.py").as_posix()] = (
+            '"""Generated build stamp."""\n\n'
+            f'BUILD_ID = "{build_id}"\n'
+        ).encode()
     metadata = [
         "Metadata-Version: 2.4", f"Name: {project['name']}", f"Version: {version}",
         f"Summary: {project['description']}", f"Requires-Python: {project['requires-python']}",

@@ -1,22 +1,27 @@
-"""Register the K3D collection and its individually switchable Orca pages."""
+"""Register the K3D collection as the plugin's only Orca page."""
 
 import orca
 
-from .accuracy.ui.page import AccuracyPage
-from .max_flowrate.ui.page import MaxFlowratePage
-from .pressure_advance.ui.page import PressureAdvancePage
-from .retraction.ui.page import RetractionPage
+from .max_flowrate.pipeline import MaxFlowratePipeline
 from .ui.router import CalibratorsPage
 
 
 @orca.plugin
 class K3DCalibratorsPlugin(orca.base):
-    """Orca entry point for the catalog and the K3D calibrators."""
+    """Orca entry point for the catalog and the K3D calibrators.
+
+    The wheel exposes a single page: every calibrator is a tab inside
+    «K3D Calibrators» instead of a separate Orca tab. The slicing capability
+    is not a tab: it completes an exported plate with the calibrator's body.
+    """
 
     def register_capabilities(self) -> None:
-        """Register the Pages in tab order, retaining their stable names."""
+        """Register the collection page and the Max Flowrate slicing step.
+
+        No permissions are declared up front: the slicing step asks Orca for the
+        `tools` permission on its first use, and without it the calibrator falls
+        back to the standalone file. Declaring it here would have made a denied
+        prompt abort the plugin load.
+        """
         orca.register_capability(CalibratorsPage)
-        orca.register_capability(MaxFlowratePage)
-        orca.register_capability(PressureAdvancePage)
-        orca.register_capability(RetractionPage)
-        orca.register_capability(AccuracyPage)
+        orca.register_capability(MaxFlowratePipeline)

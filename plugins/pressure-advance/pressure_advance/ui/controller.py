@@ -1,4 +1,4 @@
-"""Use the shared Orca form and render a K3D Pressure Advance tower."""
+"""Guide the user through the five preparation steps of the Pressure Advance test."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -8,22 +8,24 @@ from typing import Any
 
 import orca
 
-from ...common.assets import CALIBRATION_VIEW
+from ...common.assets import CalculatorView
 from ...common.calibrator import CalibrationController, CalibrationNote, CalibrationOutput, ResultTable
 from ...common.errors import CalibrationError
 from ...common.firmware import pressure_advance_value
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
+from ...common.placeholder import name_token, write_placeholder
+from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
-from ..domain.calibration import Goal, make_plan, rounded
-from ..gcode.renderer import generate_gcode
+from ...common.translations import format_message
+from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
+from ..gcode.renderer import render_body
 from ..integration.orca_settings import read_pa_snapshot
 from ..parameters import FIELDS, settings_and_bed
 
-
-VIEW = CALIBRATION_VIEW
-"""WebView component shared by the catalog and the dedicated Orca tab."""
+VIEW = CalculatorView(Path(__file__).with_name("assets"))
+"""Wizard page shipped by this calibrator instead of the shared form."""
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 """English and Russian text for the pressure advance form."""
@@ -31,22 +33,192 @@ CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 SESSION = CalibrationSession(FIELDS)
 """One Pressure Advance draft across the catalog and dedicated tab."""
 
+PIPELINE_KEY = "slicing_pipeline_plugin"
+"""Print setting that lists the slicing-pipeline capabilities to run."""
+
+CAPABILITY_NAME = "K3D Kalibrators"
+"""Name of the shared post-processing step, used by every calibrator."""
+
+LEGACY_NAMES = (CAPABILITY_NAME, "K3D Calibrators", "K3D Max Flowrate")
+"""Names accepted in the pipeline setting: the current one and the old one."""
+
+BODY_NAME = "pressure_advance_body.gcode"
+"""Body this calibrator arms for the next exported plate."""
+
+GOAL_SUFFIX = {Goal.ACCELERATION: "accel", Goal.FLOW: "flowrate", Goal.SMOOTH_TIME: "smoothing"}
+"""Goal names used in the placeholder model name."""
+
+
+def pa_model_name(settings: Settings) -> str:
+    """Return the placeholder name for a pressure advance frame.
+
+    The base part is the swept coefficient range with its per-segment step; an
+    extra goal appends its own name and the range it sweeps, for example
+    ``k3d_pa_0-0.1_d0.01_accel_500-2000``.
+    """
+    count = max(1, int(settings.segment_count) - 1)
+    step = (settings.pa_end - settings.pa_start) / count
+    name = f"k3d_pa_{settings.pa_start:g}-{settings.pa_end:g}_d{step:g}"
+    suffix = GOAL_SUFFIX.get(settings.goal)
+    low, high = settings.goal_start, settings.goal_end
+    if suffix and low is not None and high is not None:
+        name += f"_{suffix}_{low:g}-{high:g}"
+    # The throwaway suffix must be last: Orca trims the exported name at its last dot.
+    return name + ".3mf"
+
 
 class PressureAdvanceController(CalibrationController):
-    """Resolve Orca settings and publish a Pressure Advance plan and G-code."""
+    """Resolve Orca settings and publish a Pressure Advance plan and body."""
 
     methodology_url = "https://k3d.tech/calibrations/la/"
     fields = FIELDS
     catalogs = CATALOGS
     preferences_filename = "pressure_advance_language.json"
 
-    def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession | None = None) -> None:
+    def __init__(self, post_message: Callable[[dict[str, Any]], None],
+                 session: CalibrationSession | None = None) -> None:
         super().__init__(post_message, SESSION if session is None else session)
+        # The base stores the host callback as an instance attribute, which
+        # shadows any method of the same name. Wrap it to log the reply types.
+        self.post_message = self.logged_reply(post_message)
+        self.body_gcode = ""
+        """Test body without machine start and end G-code, prepared by build_output."""
+        self.footprint: tuple[float, float, float, float] | None = None
+        """XY box the prepared tower occupies, filled by build_output."""
+        self.model_name = ""
+        """Placeholder name for the prepared tower, filled by build_output."""
+        self.extruder_slot = 1
+        """One-based filament slot of the chosen tool, filled by build_output."""
 
     @staticmethod
-    def current_snapshot() -> OrcaSnapshot:
-        """Read the first filament slot and the tool mapped to it."""
-        return read_pa_snapshot(orca.host.preset_bundle())
+    def get_ui() -> str:
+        """Assemble the wizard page from this calibrator's packaged assets."""
+        return VIEW.document()
+
+    def current_snapshot(self) -> OrcaSnapshot:
+        """Read the tool chosen on the page and its machine limits."""
+        return read_pa_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
+
+    # --- preparation checks -------------------------------------------------
+
+    @staticmethod
+    def pipeline_ready() -> bool:
+        """Tell whether the shared calibration step is selected in the pipeline.
+
+        The setting can only be edited from a Script worker, so the page may
+        check it but never change it.
+        """
+        raw = orca.host.preset_bundle().full_config_value(PIPELINE_KEY)
+        if isinstance(raw, str):
+            text = raw.strip()
+            entries = None
+            if text.startswith("[") and text.endswith("]"):
+                try:
+                    import json
+                    parsed = json.loads(text)
+                    if isinstance(parsed, list):
+                        entries = [str(item) for item in parsed]
+                except Exception:  # noqa: BLE001 - fall back to the separator split
+                    entries = None
+            if entries is None:
+                entries = [part for part in text.replace(",", ";").split(";") if part.strip()]
+        elif isinstance(raw, (list, tuple)):
+            entries = [str(item) for item in raw]
+        else:
+            entries = [] if raw is None else [str(raw)]
+        wanted = {name.casefold() for name in LEGACY_NAMES}
+        mentions = ("k3d calibrators", "k3d kalibrators", "max flowrate")
+        if isinstance(raw, str) and any(hint in raw.casefold() for hint in mentions):
+            return True
+        for entry in entries:
+            cleaned = str(entry).strip().strip('"').strip("'").strip()
+            name = cleaned.split(";;")[-1].strip().strip('"').strip("'").strip().casefold()
+            if name in wanted or any(hint in name for hint in mentions):
+                return True
+        return False
+
+    @staticmethod
+    def plate_is_empty() -> bool:
+        """Tell whether the project has no model that would be replaced."""
+        return not orca.host.model().objects()
+
+    def on_message(self, message: Any) -> None:
+        """Answer the wizard checks, then defer everything else to the base."""
+        if isinstance(message, dict):
+            self.log_action(str(message.get("type")))
+        if isinstance(message, dict) and message.get("type") in {"check_plate", "check_pipeline"}:
+            self.answer_check(str(message["type"]))
+            return
+        super().on_message(message)
+
+    def logged_reply(self, post: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+        """Return a callback that logs the reply type and then sends it."""
+        def send(message: dict[str, Any]) -> None:
+            try:
+                kind = message.get("type") if isinstance(message, dict) else type(message).__name__
+                detail = ""
+                if isinstance(message, dict) and message.get("type") == "errors":
+                    detail = " " + "; ".join(str(item.get("message")) for item in message.get("items", []))
+                elif isinstance(message, dict) and message.get("type") == "status":
+                    detail = " " + str(message.get("message"))
+                self.log_action(f"-> {kind}{detail}")
+            except Exception:  # noqa: BLE001 - diagnostics must never break a reply
+                pass
+            post(message)
+
+        return send
+
+    @staticmethod
+    def log_action(action: str) -> None:
+        """Append one line per wizard action, for diagnosing silence."""
+        try:
+            directory = Path(orca.host.plugin.storage())
+            directory.mkdir(parents=True, exist_ok=True)
+            with (directory / "wizard_log.txt").open("a", encoding="utf-8") as stream:
+                stream.write(f"{action}\n")
+        except Exception:  # noqa: BLE001 - logging must never break the page
+            return
+
+    def answer_check(self, action: str) -> None:
+        """Report one preparation check with its error text and a hint."""
+        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
+        if action == "check_plate":
+            try:
+                empty = self.plate_is_empty()
+            except Exception as error:  # noqa: BLE001 - the host may be between projects
+                self.post_message({"type": "wizard_check", "step": "plate", "ok": False,
+                                   "message": format_message(catalog, "wizard.plate.error"),
+                                   "hint": str(error) or type(error).__name__})
+                return
+            self.post_message({
+                "type": "wizard_check", "step": "plate", "ok": empty,
+                "message": format_message(catalog, "wizard.plate.ok" if empty else "wizard.plate.error"),
+                "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
+            })
+            return
+        try:
+            ready = self.pipeline_ready()
+        except Exception as error:  # noqa: BLE001 - presets may still be loading
+            self.post_message({"type": "wizard_check", "step": "pipeline", "ok": False,
+                               "message": format_message(catalog, "wizard.pipeline.error"),
+                               "hint": str(error) or type(error).__name__})
+            return
+        self.post_message({
+            "type": "wizard_check", "step": "pipeline", "ok": ready,
+            "message": format_message(catalog, "wizard.pipeline.ok" if ready else "wizard.pipeline.error"),
+            "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
+        })
+
+    # --- calculation and publishing -----------------------------------------
+
+    def require_empty_project(self, catalog: dict[str, str]) -> bool:
+        """Allow preparing the test with models on the plate.
+
+        Nothing is opened in the viewer any more: the body waits in plugin
+        storage and the next slice of the user's own plate consumes it, so an
+        occupied project is the normal case rather than a reason to refuse.
+        """
+        return True
 
     def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Report segment coefficients and the actual settings of the four faces."""
@@ -64,8 +236,12 @@ class PressureAdvanceController(CalibrationController):
                                     for axis in "xy")
         plan = make_plan(settings, workspace.bed, axis_speed_limits_mm_s=speed_limits,
                          axis_acceleration_limits_mm_s2=acceleration_limits)
-        gcode = generate_gcode(settings, plan, tool_index=snapshot.tool_index, filament_index=snapshot.filament_index,
-                               workspace=workspace)
+        # The slicer writes the machine start and end G-code, so only the body
+        # that replaces the sliced model motion is rendered here.
+        self.body_gcode = self.render_test_body(settings, plan, workspace, snapshot)
+        self.footprint = (plan.envelope.min_x, plan.envelope.min_y, plan.envelope.max_x, plan.envelope.max_y)
+        self.model_name = pa_model_name(settings)
+        self.extruder_slot = snapshot.filament_index + 1
 
         sections = ResultTable(("segment", "pa", "z"), tuple(
             (segment.number, pressure_advance_value(segment.coefficient), rounded(segment.first_z_mm, 3))
@@ -93,4 +269,62 @@ class PressureAdvanceController(CalibrationController):
         if speed_limited:
             notes.append(CalibrationNote("result.speed_unreachable", {}))
         prefix = f"K3D_PA_{plan.segments[0].coefficient:g}-{plan.segments[-1].coefficient:g}_{settings.goal.value}"
-        return CalibrationOutput(gcode, prefix, sections, secondary=faces, notes=tuple(notes))
+        return CalibrationOutput(self.body_gcode, prefix, sections, secondary=faces, notes=tuple(notes))
+
+    @staticmethod
+    def render_test_body(settings: Settings, plan: Plan, workspace: Any, snapshot: OrcaSnapshot) -> str:
+        """Render the motion that replaces the sliced model in an Orca export."""
+        return render_body(settings, plan, tool_index=snapshot.tool_index, workspace=workspace,
+                           tool_count=snapshot.tool_count)
+
+    def confirm_ready(self, catalog: dict[str, str]) -> bool:
+        """Re-check the plate and the pipeline right before publishing."""
+        try:
+            empty = self.plate_is_empty()
+        except Exception:  # noqa: BLE001 - the host may be between projects
+            empty = False
+        if not empty:
+            self.post_message({
+                "type": "wizard_check", "step": "plate", "ok": False,
+                "message": format_message(catalog, "wizard.plate.occupied"),
+                "hint": format_message(catalog, "wizard.plate.hint"),
+            })
+            return False
+        try:
+            ready = self.pipeline_ready()
+        except Exception:  # noqa: BLE001 - presets may still be loading
+            ready = False
+        if not ready:
+            self.post_message({
+                "type": "wizard_check", "step": "pipeline", "ok": False,
+                "message": format_message(catalog, "wizard.pipeline.changed"),
+                "hint": format_message(catalog, "wizard.pipeline.hint"),
+            })
+            return False
+        return True
+
+    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
+        """Arm the next slice, then put the placeholder model on the plate.
+
+        The body is written first, so the flag that the next slice is a
+        calibration exists before any model appears and the user cannot slice an
+        empty plate in between. Opening the model then replaces the project, and
+        the shared slicing step splices the body into the exported G-code.
+        """
+        if not self.confirm_ready(catalog):
+            return
+        storage = Path(orca.host.plugin.storage())
+        storage.mkdir(parents=True, exist_ok=True)
+        with (storage / BODY_NAME).open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write(self.body_gcode)
+        if self.footprint is None or not self.model_name:
+            raise RuntimeError("The calibration footprint is unknown")
+        placeholder = write_placeholder(storage, self.model_name, self.footprint,
+                                        extruder_slot=self.extruder_slot)
+        open_in_current_orca(placeholder)
+        self.post_message({
+            "type": "wizard_done",
+            "message": format_message(catalog, "wizard.generate.done"),
+            "hint": format_message(catalog, "wizard.generate.hint"),
+            "path": str(placeholder),
+        })

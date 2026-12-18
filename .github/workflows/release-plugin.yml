@@ -39,7 +39,7 @@ jobs:
               raise SystemExit(f"Tag {tag!r} does not match the plugin version. Expected {expected!r}.")
           PY
 
-      - name: Test standalone Max Flowrate
+      - name: Test Max Flowrate
         run: python -B -m unittest discover -s plugins/max-flowrate/tests -v
 
       - name: Test the calibrator collection

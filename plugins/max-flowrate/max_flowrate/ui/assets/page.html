@@ -1,0 +1,167 @@
+<main class="calibration wizard">
+  <header class="page-heading">
+    <div class="page-title">
+      <h1 data-message="title"></h1>
+      <p id="profile" class="context"></p>
+    </div>
+    <div class="heading-actions">
+      <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
+      <details class="preferences">
+        <summary class="button button-secondary"><span data-message="view.preferences"></span></summary>
+        <div class="preferences-content panel">
+          <label for="language" data-message="language"></label>
+          <select id="language"></select>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li class="step-item">
+      <details id="step-tool" class="step" open>
+        <summary>
+          <span class="step-title" data-message="wizard.step.tool"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <div id="tool-choice" class="tool-choice" hidden>
+            <label for="tool-select" data-message="tool.select"></label>
+            <select id="tool-select"></select>
+          </div>
+          <dl class="profile-details">
+            <div>
+              <dt data-message="filament"></dt>
+              <dd id="profile-filament"></dd>
+            </div>
+          </dl>
+          <p id="tool-error" class="step-error" hidden></p>
+          <div class="step-actions">
+            <button id="tool-next" class="button button-primary" type="button" data-message="wizard.next"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-settings" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.settings"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <table id="test-fields" class="params"><tbody></tbody></table>
+          <p id="settings-error" class="step-error" hidden></p>
+          <div class="step-actions">
+            <button id="settings-defaults" class="button button-quiet" type="button" data-message="wizard.defaults"></button>
+            <button id="settings-next" class="button button-primary" type="button" data-message="wizard.next"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-generate" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.generate"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <p id="generate-message" class="step-hint" hidden></p>
+          <div class="preparation-checks">
+            <span id="flag-prepared" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.prepared"></span></span>
+            <span id="flag-plate" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.plate"></span></span>
+            <span id="flag-pipeline" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.pipeline"></span></span>
+          </div>
+          <p id="preparation-note" class="step-hint"></p>
+          <div class="step-actions">
+            <button id="check-again" class="button button-quiet" type="button" data-message="wizard.check_again"></button>
+            <button id="reset-preparation" class="button button-quiet" type="button" data-message="wizard.reset_preparation" disabled></button>
+            <button id="generate" class="button button-primary" type="button" data-message="wizard.generate" disabled></button>
+          </div>
+          <p id="status" role="status"></p>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-print" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.print"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <p class="step-hint" data-message="wizard.print.note"></p>
+          <section id="results" class="results" hidden>
+            <div class="table-container"><table id="samples"></table></div>
+            <p id="calibration-notes" class="profile-note" hidden></p>
+            <p id="omitted" role="status" hidden></p>
+          </section>
+          <div class="step-actions">
+            <button id="prepare-again" class="button button-secondary" type="button" data-message="wizard.prepare_again"></button>
+            <button id="print-done" class="button button-primary" type="button" data-message="wizard.print_done"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-done" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.done"></span>
+        </summary>
+        <div class="step-body">
+          <table id="analysis-reference" class="params">
+            <tbody>
+              <tr class="param">
+                <th class="param-name">
+                  <label for="analysis-reference-mass" id="analysis-reference-label"></label>
+                  <small class="help" data-message="analysis.reference.help"></small>
+                </th>
+                <td class="param-input">
+                  <input id="analysis-reference-mass" type="text" inputmode="decimal">
+                </td>
+                <td class="param-unit" data-message="analysis.unit.grams"></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="table-container">
+            <table id="analysis-table"></table>
+          </div>
+          <div class="analysis-chart">
+            <div class="analysis-chart-bar">
+              <div class="analysis-chart-controls">
+                <label id="analysis-chart-scale-icon" class="analysis-chart-scale-icon" for="analysis-chart-min">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="10.5" cy="10.5" r="6.5"></circle>
+                    <line x1="15.5" y1="15.5" x2="21" y2="21"></line>
+                    <line x1="8" y1="10.5" x2="13" y2="10.5"></line>
+                    <line x1="10.5" y1="8" x2="10.5" y2="13"></line>
+                  </svg>
+                </label>
+                <input id="analysis-chart-min" type="text" inputmode="decimal" value="88">
+                <span>–</span>
+                <input id="analysis-chart-max" type="text" inputmode="decimal" value="102">
+                <span data-message="analysis.unit.percent"></span>
+              </div>
+              <div class="analysis-chart-legend">
+                <span class="legend-item"><span class="legend-swatch legend-green"></span><span data-message="analysis.legend.engineering"></span></span>
+                <span class="legend-item"><span class="legend-swatch legend-blue"></span><span data-message="analysis.legend.art"></span></span>
+                <span class="legend-item"><span class="legend-swatch legend-yellow"></span><span data-message="analysis.legend.not_recommended"></span></span>
+                <span class="legend-item"><span class="legend-swatch legend-red"></span><span data-message="analysis.legend.mor_exceeded"></span></span>
+              </div>
+            </div>
+            <svg id="analysis-chart" viewBox="0 0 640 280" preserveAspectRatio="xMidYMid meet" role="img"></svg>
+          </div>
+          <div class="step-actions">
+            <button id="analysis-reset" class="button button-secondary" type="button" data-message="analysis.reset"></button>
+            <button id="analysis-load" class="button button-secondary" type="button" data-message="analysis.load"></button>
+            <button id="analysis-save" class="button button-primary" type="button" data-message="analysis.save"></button>
+          </div>
+          <input id="analysis-file-input" type="file" accept=".csv,text/csv" hidden>
+          <p id="analysis-status" class="profile-note" role="status" hidden></p>
+        </div>
+      </details>
+    </li>
+  </ol>
+  <div id="build-stamp" class="build-stamp" aria-hidden="true"></div>
+</main>

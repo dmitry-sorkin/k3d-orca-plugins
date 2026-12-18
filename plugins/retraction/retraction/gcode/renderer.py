@@ -47,13 +47,15 @@ def layer_tags(z_mm: float, layer_height_mm: float) -> tuple[str, ...]:
 
 
 def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int,
-                   workspace: Workspace | None = None) -> str:
+                   workspace: Workspace | None = None, tool_count: int = 1) -> str:
     """Print the purge, both rafts and all wall layers using explicit G1 E moves.
 
     Start G-code homes and selects the tool. Honor the active E mode after
     startup and reset the extruder coordinate. Set the fixed PA coefficient
     after startup unless the caller puts the command at a specific location
-    with $LA. Pure Z moves never change the retraction sweep.
+    with $LA. Pure Z moves never change the retraction sweep. On a multi-tool
+    printer the test selects tool_index itself, because the machine start can
+    leave another tool active.
     """
     firmware = FIRMWARES[settings.firmware]
     pa_command = "" if settings.pressure_advance is None else firmware.pressure_advance(settings.pressure_advance)
@@ -70,6 +72,8 @@ def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_
         lines.append(f"; Segment {segment.number}: Z {segment.first_z_mm:g} mm, "
                      f"retract {segment.retract_length_mm:g} mm at {segment.retract_speed_mm_s:g} mm/s")
     lines.extend(start)
+    if tool_count > 1:
+        lines.append(f"T{tool_index} ; Select the calibration tool")
     lines.extend(("G21 ; Use millimeters", "G90 ; Absolute XYZ coordinates",
                   "M83 ; Relative E coordinates" if settings.relative_extrusion else "M82 ; Absolute E coordinates",
                   "G92 E0 ; Reset the extruder coordinate"))

@@ -23,8 +23,11 @@ class RetractionTests(unittest.TestCase):
         extracted = Path(installation.name)
         with ZipFile(builder(directory, extracted)) as archive:
             archive.extractall(extracted)
-        fake_orca = SimpleNamespace(base=object, plugin=lambda cls: cls,
-                                    pages=SimpleNamespace(PagesPluginCapabilityBase=object))
+        fake_orca = SimpleNamespace(
+            base=object, plugin=lambda cls: cls,
+            pages=SimpleNamespace(PagesPluginCapabilityBase=object),
+            slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
+                                    Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")))
         with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(extracted), *sys.path]):
             cls.domain = importlib.import_module("k3d_calibrators.retraction.domain.calibration")
             cls.renderer = importlib.import_module("k3d_calibrators.retraction.gcode.renderer")
@@ -127,6 +130,14 @@ class RetractionTests(unittest.TestCase):
         self.assertAlmostEqual(snapshot.values["outer_wall_line_width_mm"][0], 0.66)
         self.assertEqual(snapshot.values["pressure_advance"], (0.07, "pressure_advance"))
 
+        # The tool chosen on the page decides which retraction vector is read:
+        # filament_map maps the slot to T1 here, the explicit choice is T0.
+        self.assertEqual(snapshot.tool_index, 1)
+        self.assertEqual(snapshot.values["retract_speed_top_mm_s"], (30, "retraction_speed"))
+        chosen = self.integration.read_retraction_snapshot(bundle, tool_index=0)
+        self.assertEqual(chosen.tool_index, 0)
+        self.assertEqual(chosen.values["retract_speed_top_mm_s"], (20, "retraction_speed"))
+
     def test_limits_and_translation_coverage(self):
         for override, field in (({"z_offset_mm": -0.25}, "z_offset_mm"),
                                 ({"layer_height_mm": 0.31}, "layer_height_mm"),
@@ -153,6 +164,13 @@ class RetractionTests(unittest.TestCase):
                 self.domain.make_plan(settings, self.bed)
             zigzag.assert_not_called()
         self.assertEqual(error.exception.values["layers"], 40_000)
+
+    def test_multi_tool_printer_selects_the_test_tool(self):
+        plan = self.domain.make_plan(self.settings, self.bed)
+        self.assertNotIn("Select the calibration tool", self.render(self.settings))
+        gcode = self.renderer.generate_gcode(self.settings, plan, tool_index=1, filament_index=0, tool_count=2)
+        self.assertIn("T1 ; Select the calibration tool", gcode)
+        self.assertLess(gcode.index("T1 ;"), gcode.index("G21 ; Use millimeters"))
 
 
 if __name__ == "__main__":

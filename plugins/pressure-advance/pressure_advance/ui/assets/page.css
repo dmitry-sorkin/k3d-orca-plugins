@@ -1,0 +1,135 @@
+:host {
+  display: block;
+  --surface: var(--orca-bg, Canvas);
+  --ink: var(--orca-fg, CanvasText);
+  --muted: var(--orca-muted, color-mix(in srgb, var(--ink) 72%, var(--surface)));
+  --accent: var(--orca-accent, #007c74);
+  --accent-ink: var(--orca-accent-fg, #fff);
+  --border: var(--orca-border, color-mix(in srgb, var(--ink) 17%, var(--surface)));
+  --page: color-mix(in srgb, var(--ink) 3%, var(--surface));
+  --soft: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  --ok: light-dark(#1a7f37, #4ac26b);
+  --error: light-dark(#a52f27, #f2a098);
+  --warning: light-dark(#77500d, #f0cb83);
+  min-height: 100%;
+  color: var(--ink);
+  background: var(--page);
+  font: 1rem/1.45 var(--orca-font, system-ui, sans-serif);
+}
+
+.calibration, .calibration * { box-sizing: border-box; }
+.calibration { width: min(100%, 1080px); margin: auto; padding: clamp(16px, 3vw, 40px); }
+.calibration :is(h1, h2, p) { margin: 0; }
+.calibration h1 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.15; }
+
+.page-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 14px 26px; margin-bottom: 22px; }
+.page-title { min-width: 0; padding-inline-start: 14px; border-inline-start: 3px solid var(--accent); }
+.calibration .context { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.heading-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+.calibration #methodology { text-decoration: none; }
+
+.preferences { position: relative; z-index: 3; max-width: 100%; }
+.preferences-content { position: absolute; inset: calc(100% + 8px) 0 auto auto; display: grid; gap: 8px; width: min(290px, 84vw); box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 12%, transparent); }
+.calibration .preferences summary { list-style: none; cursor: pointer; }
+.calibration .preferences summary::-webkit-details-marker { display: none; }
+
+.calibration .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; font-weight: 600; text-align: center; cursor: pointer; }
+.calibration .button-secondary { color: var(--ink); border-color: var(--border); background: var(--surface); }
+.calibration .button-primary { color: var(--accent-ink); background: var(--accent); }
+.calibration .button-quiet { color: var(--muted); }
+.calibration .button:hover:not(:disabled) { background: var(--soft); }
+.calibration .button-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+.calibration .button:disabled { opacity: .5; cursor: default; }
+
+.steps { list-style: none; display: grid; gap: 12px; margin: 0; padding: 0; }
+.step { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.step > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+.step > summary::-webkit-details-marker { display: none; }
+.step-title { min-width: 0; overflow-wrap: anywhere; }
+.step:not([open]) > summary:hover { background: var(--soft); border-radius: 12px; }
+
+.step-state {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.step-state .step-glyph { display: block; }
+.step-state[data-state="ok"] { border-color: var(--ok); background: var(--ok); color: #fff; }
+.step-state[data-state="ok"] .step-glyph::before { content: "✓"; }
+.step-state[data-state="error"] { border-color: var(--error); background: var(--error); color: #fff; }
+.step-state[data-state="error"] .step-glyph::before { content: "✕"; }
+
+.step-body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.field { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.field label { font-weight: 600; overflow-wrap: anywhere; }
+.field small { color: var(--muted); font-size: .84rem; overflow-wrap: anywhere; }
+.calibration :is(input, select, textarea) { width: 100%; min-height: 34px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--surface); font: inherit; }
+.calibration .field-error { color: var(--error); }
+.calibration .field-error:empty { display: none; }
+
+.advanced { border-top: 1px solid var(--border); padding-top: 10px; }
+.advanced > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.advanced > .form-grid { margin-top: 10px; }
+
+.step-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.step-error { color: var(--error); white-space: pre-line; }
+.step-hint { color: var(--muted); white-space: pre-line; }
+.calibration #status { color: var(--muted); white-space: pre-line; }
+.calibration #status:empty { display: none; }
+
+.profile-details { display: grid; gap: 6px; margin: 0; }
+.profile-details dt { color: var(--muted); font-size: .86rem; }
+.profile-details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.tool-choice { display: grid; gap: 4px; }
+.tool-choice label { color: var(--muted); font-size: .86rem; }
+
+.table-container { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.calibration table { width: 100%; border-collapse: collapse; }
+.calibration th, .calibration td { padding: 7px 10px; text-align: end; }
+.calibration th { background: var(--soft); font-size: .83rem; }
+.calibration tbody > tr + tr { border-top: 1px solid var(--border); }
+.calibration #omitted { color: var(--warning); white-space: pre-line; }
+.calibration [hidden] { display: none !important; }
+
+@media (max-width: 620px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* Номер шага слева: крупная полупрозрачная цифра, по центру блока. */
+.steps { counter-reset: step; }
+.step-item { position: relative; padding-left: 64px; }
+.step-item::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  text-align: center;
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1;
+  color: currentColor;
+  opacity: .16;
+  pointer-events: none;
+  user-select: none;
+}

@@ -6,14 +6,15 @@ from typing import Any
 from .profiles import OrcaSnapshot, at, nullable_number_at, read_snapshot
 
 
-def read_tower_snapshot(bundle: Any) -> OrcaSnapshot:
+def read_tower_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot:
     """Add shared tower profile defaults to the shared merged configuration.
 
     Cool the tower with the selected filament's maximum fan setting and
     convert its extrusion ratio to M221 percent. Prefer outer-wall
     acceleration, resolving percentages against the normal acceleration.
+    Pass tool_index to read the vectors of a tool chosen on the page.
     """
-    snapshot = read_snapshot(bundle)
+    snapshot = read_snapshot(bundle, tool_index=tool_index)
     values = dict(snapshot.values)
 
     def config(key: str) -> Any:

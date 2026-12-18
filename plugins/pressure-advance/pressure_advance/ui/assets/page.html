@@ -1,0 +1,119 @@
+<main class="calibration wizard">
+  <header class="page-heading">
+    <div class="page-title">
+      <h1 data-message="title"></h1>
+      <p id="profile" class="context"></p>
+    </div>
+    <div class="heading-actions">
+      <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
+      <details class="preferences">
+        <summary class="button button-secondary"><span data-message="view.preferences"></span></summary>
+        <div class="preferences-content panel">
+          <label for="language" data-message="language"></label>
+          <select id="language"></select>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li class="step-item">
+      <details id="step-settings" class="step" open>
+        <summary>
+          <span class="step-title" data-message="wizard.step.settings"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <div id="test-fields" class="form-grid"></div>
+          <details class="advanced">
+            <summary data-message="wizard.extras"></summary>
+            <div id="extra-fields" class="form-grid"></div>
+          </details>
+          <p id="settings-error" class="step-error" hidden></p>
+          <div class="step-actions">
+            <button id="settings-defaults" class="button button-quiet" type="button" data-message="wizard.defaults"></button>
+            <button id="settings-next" class="button button-primary" type="button" data-message="wizard.next"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-tool" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.tool"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <div id="tool-choice" class="tool-choice" hidden>
+            <label for="tool-select" data-message="tool.select"></label>
+            <select id="tool-select"></select>
+          </div>
+          <dl class="profile-details">
+            <div>
+              <dt data-message="filament"></dt>
+              <dd id="profile-filament"></dd>
+            </div>
+          </dl>
+          <p id="tool-error" class="step-error" hidden></p>
+          <div class="step-actions">
+            <button id="tool-next" class="button button-primary" type="button" data-message="wizard.next"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-plate" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.plate"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <p id="plate-message"></p>
+          <p id="plate-hint" class="step-hint" hidden></p>
+          <div class="step-actions">
+            <button id="plate-check" class="button button-secondary" type="button" data-message="wizard.recheck"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-pipeline" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.pipeline"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <p id="pipeline-message"></p>
+          <p id="pipeline-hint" class="step-hint" hidden></p>
+          <div class="step-actions">
+            <button id="pipeline-check" class="button button-secondary" type="button" data-message="wizard.recheck"></button>
+          </div>
+        </div>
+      </details>
+    </li>
+
+    <li class="step-item">
+      <details id="step-generate" class="step">
+        <summary>
+          <span class="step-title" data-message="wizard.step.generate"></span>
+          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
+        </summary>
+        <div class="step-body">
+          <p id="generate-message" class="step-hint" hidden></p>
+          <section id="results" class="results" hidden>
+            <div class="table-container"><table id="samples"></table></div>
+            <p id="calibration-notes" class="profile-note" hidden></p>
+            <p id="omitted" role="status" hidden></p>
+          </section>
+          <div class="step-actions">
+            <button id="generate" class="button button-primary" type="button" data-message="wizard.generate"></button>
+          </div>
+          <p id="status" role="status"></p>
+        </div>
+      </details>
+    </li>
+  </ol>
+</main>

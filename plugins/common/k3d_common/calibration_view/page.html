@@ -14,16 +14,13 @@
           <h2 id="profile-heading" data-message="view.profile"></h2>
           <button id="refresh" class="button button-secondary" type="button" data-message="refresh"></button>
         </div>
-        <dl class="profile-details">
-          <div>
-            <dt data-message="tool"></dt>
-            <dd id="profile-tool"></dd>
-          </div>
-          <div>
-            <dt data-message="filament"></dt>
-            <dd id="profile-filament"></dd>
-          </div>
-        </dl>
+        <div class="profile-row">
+          <label class="profile-label tool-only" for="tool-select" data-message="tool.select" hidden></label>
+          <span class="profile-label" data-message="filament"></span>
+          <select id="tool-select" class="tool-only" hidden></select>
+          <span id="profile-filament" class="profile-value"></span>
+          <small class="tool-only" data-message="tool.select_help" hidden></small>
+        </div>
         <p class="profile-note" data-message="view.profile_sync"></p>
         <p id="profile-material-note" class="profile-note" data-message="view.profile_first_filament" hidden></p>
       </section>

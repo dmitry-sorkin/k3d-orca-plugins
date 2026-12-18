@@ -2,7 +2,7 @@
 
 [Русский](README.md)
 
-OrcaSlicer plugins based on the calibration methods from [K3D](https://k3d.tech/). Open a tool from **K3D Calibrators**, its dedicated tab, or Orca's **Space** search.
+OrcaSlicer plugins based on the calibration methods from [K3D](https://k3d.tech/). The plugin adds a single **K3D Calibrators** tab. Currently only Max Flowrate is shown there; the other calibrators are bundled but hidden. A calibrator can also be reached through Orca's **Space** search.
 
 | Calibrator | Features |
 | --- | --- |

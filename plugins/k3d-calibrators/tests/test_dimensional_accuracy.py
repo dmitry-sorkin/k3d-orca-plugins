@@ -24,7 +24,9 @@ class AccuracyTests(TestCase):
         with ZipFile(build(package, path)) as archive:
             archive.extractall(path)
         orca = SimpleNamespace(base=object, plugin=lambda entry: entry,
-                               pages=SimpleNamespace(PagesPluginCapabilityBase=object))
+                               pages=SimpleNamespace(PagesPluginCapabilityBase=object),
+                               slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
+                                                       Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")))
         with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(path), *sys.path]):
             cls.calc = import_module("k3d_calibrators.accuracy.calculation")
             cls.project = import_module("k3d_calibrators.accuracy.integration.project")

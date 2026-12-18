@@ -7,16 +7,17 @@ from ...common.profiles import OrcaSnapshot, at, nullable_number_at, orca_boolea
 from ...common.tower_profiles import read_tower_snapshot
 
 
-def read_retraction_snapshot(bundle: Any) -> OrcaSnapshot:
+def read_retraction_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot:
     """Resolve line widths, speeds and material settings from the selected profiles.
 
     Orca expresses line-width percentages against the active nozzle. A
     zero line width inherits the general width, then the nozzle diameter.
     Use the effective retract length as the bottom endpoint and the effective
     retract speed as both endpoints. PA stays at its machine start value
-    when the filament does not enable it.
+    when the filament does not enable it. Pass tool_index to read the vectors
+    of a tool chosen on the page.
     """
-    snapshot = read_tower_snapshot(bundle)
+    snapshot = read_tower_snapshot(bundle, tool_index=tool_index)
     values = dict(snapshot.values)
     tool_index = snapshot.tool_index
     filament_index = snapshot.filament_index

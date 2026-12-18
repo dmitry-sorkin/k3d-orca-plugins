@@ -12,7 +12,7 @@ The Pressure Advance and Retraction planners check an upper estimate for wall G-
 
 Dimensional Accuracy keeps workbook formulas, 3MF archive handling and WebView code separate. `export_3mf_copy()` captures the active project with unsaved overrides. Instance scales and object contour settings are written to the copy. The calculator checks the prediction from the K3D formula and the settings rounded for Orca. Saved results are checked again before application. Both **K3D Calibrators** and **K3D Accuracy** forward project events to `AccuracyNotifications`, which shows a single notification for the current set of discrepancies.
 
-The wheel builder places component directories next to each other under the plugin's entry package. For example, plugins/max-flowrate/max_flowrate/ui/controller.py becomes k3d_calibrators.max_flowrate.ui.controller in the collection wheel. The standalone wheel embeds the same implementation under k3d_max_flowrate.max_flowrate. The API reference follows the collection's package layout and documents the standalone entry point as well.
+The wheel builder places component directories next to each other under the plugin's entry package. For example, plugins/max-flowrate/max_flowrate/ui/controller.py becomes k3d_calibrators.max_flowrate.ui.controller in the collection wheel. The API reference follows this package layout.
 
 ## Build and update a local OrcaSlicer installation
 
@@ -34,7 +34,7 @@ python -m venv .venv-docs
 .\.venv-docs\Scripts\python.exe tools/build_docs.py
 ~~~
 
-Open **build/api/index.html** from the repository root. pdoc renders signatures and English docstrings from both wheels and links between modules and classes. The build supplies a minimal Orca module to import the page classes offline. Documentation dependencies live in the virtual environment.
+Open **build/api/index.html** from the repository root. pdoc renders signatures and English docstrings from the built wheel and links between modules and classes. The build supplies a minimal Orca module to import the page classes offline. Documentation dependencies live in the virtual environment.
 
 ## Run the tests
 

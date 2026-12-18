@@ -4,6 +4,7 @@ import importlib
 import json
 from math import pi
 from pathlib import Path
+import re
 import runpy
 import sys
 import tempfile
@@ -39,6 +40,8 @@ class CollectionTests(unittest.TestCase):
                 for extension in ("html", "css", "js"):
                     self.assertIn(f"k3d_calibrators/ui/assets/page.{extension}", paths)
                     self.assertIn(f"k3d_calibrators/common/calibration_view/page.{extension}", paths)
+                build_info = archive.read("k3d_calibrators/common/build_info.py").decode()
+                self.assertRegex(build_info, r'BUILD_ID = "\d{12}"')
 
             plugin_classes = []
             registered_capabilities = []
@@ -55,6 +58,7 @@ class CollectionTests(unittest.TestCase):
                 "machine_start_gcode": "G28", "machine_end_gcode": "M104 S0",
                 "default_acceleration": 5000, "outer_wall_acceleration": "60%",
                 "filament_flow_ratio": [0.98], "fan_max_speed": [75],
+                "slicing_pipeline_plugin": ["K3D Kalibrators"],
             }
             bundle = SimpleNamespace(
                 current_printer_preset=lambda: SimpleNamespace(name="Test Printer"),
@@ -70,6 +74,9 @@ class CollectionTests(unittest.TestCase):
             fake_orca = SimpleNamespace(
                 base=object, plugin=register_plugin, register_capability=registered_capabilities.append,
                 pages=SimpleNamespace(PagesPluginCapabilityBase=PagesBase),
+                slicing=SimpleNamespace(SlicingPipelineCapabilityBase=PagesBase,
+                                        Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")),
+                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
                 LifecycleEvent=lifecycle,
                 host=SimpleNamespace(plugin=SimpleNamespace(storage=storage), preset_bundle=lambda: bundle,
                                      model=lambda: SimpleNamespace(objects=model_objects, id=lambda: 1),
@@ -81,10 +88,17 @@ class CollectionTests(unittest.TestCase):
                 collection = importlib.import_module("k3d_calibrators")
                 self.assertEqual(plugin_classes, [collection.K3DCalibratorsPlugin])
                 collection.K3DCalibratorsPlugin().register_capabilities()
-                router, flow_page, pa_page, retract_page, accuracy_page = [capability() for capability in registered_capabilities]
-                self.assertEqual([page.get_name() for page in (router, flow_page, pa_page, retract_page, accuracy_page)], [
-                    "K3D Calibrators", "K3D Max Flowrate", "K3D Pressure Advance", "K3D Retraction", "K3D Accuracy",
-                ])
+                router, pipeline = [capability() for capability in registered_capabilities]
+                self.assertEqual([router.get_name()], ["K3D Kalibrators"])
+                self.assertEqual(pipeline.get_name(), "K3D Kalibrators")
+                # The wheel exposes one page; the per-calibrator pages stay
+                # importable, so their views can still be checked directly.
+                pages = [importlib.import_module(f"k3d_calibrators.{package}.ui.page").__dict__[name]()
+                         for package, name in (("max_flowrate", "MaxFlowratePage"),
+                                               ("pressure_advance", "PressureAdvancePage"),
+                                               ("retraction", "RetractionPage"),
+                                               ("accuracy", "AccuracyPage"))]
+                flow_page, pa_page, retract_page, accuracy_page = pages
                 self.assertIn('id="generate"', flow_page.get_ui())
                 self.assertIn('id="generate"', pa_page.get_ui())
                 self.assertIn('id="generate"', retract_page.get_ui())
@@ -99,7 +113,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(accuracy_page.messages[-1]["strings"]["title"], "Точность печати K3D")
                 self.assertIn("к исходному контуру Orca", accuracy_page.messages[-1]["strings"]["contour_explanation"])
                 storage.reset_mock()
-                for page, script_function in ((router, "showRoute"), (flow_page, "shareFieldEdit"), (pa_page, "orcaBridge")):
+                for page, script_function in ((router, "showRoute"), (flow_page, "mountPage"), (pa_page, "orcaBridge")):
                     html = page.get_ui()
                     self.assertIn("<style>", html)
                     self.assertIn("<script>", html)
@@ -112,14 +126,17 @@ class CollectionTests(unittest.TestCase):
                 self.assertIn('<template id="calculator-accuracy">', catalog_html)
                 self.assertIn('attachShadow({mode: "open"})', catalog_html)
                 self.assertIn('id="choices" role="tablist"', catalog_html)
+                self.assertIn('id="step-settings"', catalog_html)
+                self.assertIn('id="tool-select"', catalog_html)
+                self.assertIn('class="step-state"', catalog_html)
                 self.assertNotIn('id="back"', catalog_html)
                 self.assertNotIn("iframe", catalog_html)
                 self.assertNotIn("<!-- calculator templates -->", catalog_html)
                 router.on_message({"type": "ready", "locale": "ru-RU"})
                 self.assertEqual([item["key"] for item in router.messages[-1]["items"]],
-                                 ["max-flowrate", "pressure-advance", "retraction", "accuracy"])
-                self.assertFalse(router.messages[-1]["items"][1]["in_development"])
-                self.assertEqual(router.messages[-1]["strings"]["title"], "Калибраторы K3D")
+                                 ["max-flowrate"])
+                self.assertFalse(router.messages[-1]["items"][0]["in_development"])
+                self.assertEqual(router.messages[-1]["strings"]["title"], "K3D Kalibrators")
                 router.on_message({"type": "open", "key": "pressure-advance"})
                 self.assertEqual(router.messages[-1], {"type": "route", "key": "pressure-advance", "route_id": 1})
                 router.on_message({"type": "route_message", "route_id": 1,
@@ -138,27 +155,66 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(pa_state["values"]["fan_percent"], [75, "fan_max_speed"])
 
                 generation = {"type": "generate", "webview_locale": "ru-RU", "overrides": {"bed_temperature_c": 60}}
+                pa_controller_module = importlib.import_module("k3d_calibrators.pressure_advance.ui.controller")
+                # A model on the plate is refused right before publishing, without
+                # writing a body or opening the placeholder.
                 model_objects.return_value = [object()]
-                pa_page.on_message(generation)
-                warning.assert_called_once()
-                self.assertEqual(pa_page.messages[-1]["type"], "errors")
-                self.assertFalse((directory / "jobs").exists())
+                with patch.object(pa_controller_module, "open_in_current_orca") as opened:
+                    pa_page.on_message(generation)
+                    self.assertEqual(pa_page.messages[-1]["type"], "wizard_check")
+                    self.assertEqual(pa_page.messages[-1]["step"], "plate")
+                    self.assertFalse(pa_page.messages[-1]["ok"])
+                    opened.assert_not_called()
+                    self.assertFalse((Path(directory) / "pressure_advance_body.gcode").exists())
+
+                    model_objects.return_value = []
+                    pa_page.on_message(generation)
+                    pa_page.on_message(generation | {"accepted_plan_id": pa_page.messages[-1].get("plan_id")})
+                self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
+                body_path = Path(directory) / "pressure_advance_body.gcode"
+                self.assertTrue(body_path.is_file())
+                body = body_path.read_text(encoding="utf-8")
+                self.assertIn("SET_PRESSURE_ADVANCE", body)
+                self.assertIn("; generated by K3D PA Calibrator", body)
+                self.assertNotIn("EXECUTABLE_BLOCK", body)
+                # A pipeline that lost the step is refused before publishing too.
+                orca_values["slicing_pipeline_plugin"] = ["VOSTOK Fast Tool Swaps"]
+                with patch.object(pa_controller_module, "open_in_current_orca") as opened_again:
+                    pa_page.on_message(generation)
+                    refusal = pa_page.messages[-1]
+                    self.assertEqual(refusal["type"], "wizard_check")
+                    self.assertEqual(refusal["step"], "pipeline")
+                    self.assertFalse(refusal["ok"])
+                    opened_again.assert_not_called()
+                orca_values["slicing_pipeline_plugin"] = ["K3D Kalibrators"]
+
+                placeholders = sorted(Path(directory).glob("k3d_pa_*.3mf"))
+                self.assertEqual(len(placeholders), 1)
+                placeholder = placeholders[0]
+                self.assertRegex(placeholder.name, r"^k3d_pa_[0-9.]+-[0-9.]+_d[0-9.]+(\.x)?(_(accel|flowrate|smoothing)_"
+                                                  r"[0-9.]+-[0-9.]+)?\.3mf$")
+                self.assertEqual(Path(opened.call_args.args[0]), placeholder)
 
                 model_objects.return_value = []
-                preview = type(pa_page.controller)
-                with patch.object(preview, "show_preview") as open_preview:
-                    pa_page.on_message(generation)
-                    open_preview.assert_called_once()
-                    path = open_preview.call_args.args[0]
-                self.assertIn("SET_PRESSURE_ADVANCE ADVANCE=0.1", path.read_text(encoding="utf-8"))
-                results = pa_page.messages[-2]
+                pa_page.on_message({"type": "check_plate", "webview_locale": "ru-RU"})
+                self.assertTrue(pa_page.messages[-1]["ok"])
+                model_objects.return_value = [object()]
+                pa_page.on_message({"type": "check_plate", "webview_locale": "ru-RU"})
+                self.assertFalse(pa_page.messages[-1]["ok"])
+                pa_page.on_message({"type": "check_pipeline", "webview_locale": "ru-RU"})
+                pipelined = pa_page.messages[-1]
+                self.assertEqual(pipelined["step"], "pipeline")
+                model_objects.return_value = []
+
+                results = [m for m in pa_page.messages if m.get("type") == "samples"][-1]
                 self.assertEqual(results["columns"], ["segment", "pa", "z"])
                 self.assertEqual(len(results["rows"]), 11)
                 self.assertEqual(len(results["secondary"]["rows"]), 4)
+
                 orca_values["machine_max_speed_x"] = [90, 30]
                 pa_page.on_message({"type": "inspect", "webview_locale": "ru-RU",
                                     "overrides": {"bed_temperature_c": 60}})
-                limited = pa_page.messages[-1]
+                limited = [m for m in pa_page.messages if m.get("type") == "samples"][-1]
                 self.assertEqual(limited["secondary"]["columns"][-1], "reachable_speed")
                 self.assertEqual([face[-1] for face in limited["secondary"]["rows"]], [90, 100, 90, 100])
                 self.assertTrue(any("расчётного пика" in note for note in limited["notes"]))
@@ -169,7 +225,8 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(router.messages[-1], {"type": "route", "key": "max-flowrate", "route_id": 2})
                 router.on_message({"type": "route_message", "route_id": 2,
                                    "payload": {"type": "refresh", "webview_locale": "ru-RU"}})
-                storage.assert_called_once()
+                # storage() is also read by the single-extruder diagnostic probe.
+                self.assertTrue(storage.called)
                 self.assertEqual(router.messages[-1]["payload"]["type"], "state")
                 self.assertEqual(router.messages[-1]["payload"]["profile"][0], "Test Printer")
                 self.assertEqual(router.messages[-1]["payload"]["methodology_url"],
@@ -200,7 +257,7 @@ class CollectionTests(unittest.TestCase):
                     "language": "ru", "custom": {"ru": {"title": "Проверка перевода"}},
                 })
                 flow_page.on_message({"type": "clear_translations", "webview_locale": "ru-RU"})
-                self.assertEqual(router.messages[-1]["payload"]["catalog"]["title"], "Объёмный расход K3D")
+                self.assertEqual(router.messages[-1]["payload"]["catalog"]["title"], "Калибровка максимального объёмного расхода")
 
                 live_edit = {"type": "edit_draft", "key": "deretract_speed_mm_s", "value": "0,5", "edit_id": 1}
                 flow_page.on_message(live_edit)

@@ -249,6 +249,20 @@ function mountPage(root, orcaBridge) {
     }
   }
 
+  function renderToolChoice(next) {
+    // A single-extruder printer keeps the profile card exactly as before.
+    const count = next.tool_count ?? 1;
+    const toolOnly = root.querySelectorAll(".tool-only");
+    for (const control of toolOnly) control.hidden = count < 2;
+    if (count < 2) return;
+    const diameters = next.tool_diameters ?? [];
+    const choices = Array.from({length: count}, (_, index) => {
+      const diameter = diameters[index];
+      return [String(index), diameter == null ? "T" + index : "T" + index + " · " + diameter + " mm"];
+    });
+    options(element("tool-select"), choices, String(next.tool_index));
+  }
+
   function renderState(next) {
     state = next;
     root.host.lang = next.locale;
@@ -263,11 +277,9 @@ function mountPage(root, orcaBridge) {
     element("profile").textContent = next.profile.filter(Boolean).join(" · ");
     options(element("language"), [["auto", text(next.auto_language_label)], ...next.languages.map(key =>
       [key, ({ru: "Русский", en: "English"})[key] || key])], next.language);
-    const tool = "T" + next.tool_index;
-    const diameter = next.nozzle_diameter_mm;
-    element("profile-tool").textContent = diameter == null ? tool : tool + " · " + diameter + " mm";
     element("profile-filament").textContent = next.filament_name || text("view.filament_missing");
     element("profile-material-note").hidden = !next.multiple_filaments;
+    renderToolChoice(next);
     element("clear-translations").hidden = !next.has_translations;
     renderFields(next.fields);
     syncVisibility();
@@ -347,6 +359,8 @@ function mountPage(root, orcaBridge) {
       }
       status(message.items.map(item => item.message).join("\n"), true);
       enableControls();
+      // A rejected tool choice must not stay in the selector.
+      if (state) renderToolChoice(state);
       firstInvalid?.focus();
     } else if (message.type === "samples") {
       status("");
@@ -386,6 +400,10 @@ function mountPage(root, orcaBridge) {
     syncReset();
   };
   element("language").onchange = event => { clearValidation(); request("language", {language: event.target.value}); };
+  element("tool-select").onchange = event => {
+    clearValidation();
+    request("select_tool", {tool: Number(event.target.value)});
+  };
   element("clear-translations").onclick = () => { clearValidation(); request("clear_translations"); };
   element("translation").onclick = () => element("translation-file").click();
   element("translation-file").onchange = async event => {

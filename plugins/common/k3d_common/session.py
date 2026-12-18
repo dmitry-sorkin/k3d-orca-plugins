@@ -4,6 +4,7 @@ import json
 from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
 
+from .build_info import BUILD_ID
 from .errors import CalibrationError
 from .forms import Field, parse_field
 from .profiles import OrcaSnapshot
@@ -23,6 +24,8 @@ class CalibrationSession:
     def __init__(self, fields: tuple[Field, ...]) -> None:
         self.fields_by_key = {field.key: field for field in fields}
         self.snapshot: OrcaSnapshot | None = None
+        self.tool_index: int | None = None
+        """Tool chosen on the page. None keeps the tool Orca maps to the filament."""
         self.form_state: dict[str, Any] = {}
         self.draft: dict[str, bool | str] = {}
         self.draft_errors: dict[str, dict[str, Any]] = {}
@@ -84,6 +87,7 @@ class CalibrationSession:
         """Combine a confirmed snapshot with a copy of the current manual draft."""
         return self.form_state | {
             "type": kind,
+            "build": BUILD_ID,
             "draft": dict(self.draft),
             "draft_errors": dict(self.draft_errors),
             "translation_loaded": translation_loaded,

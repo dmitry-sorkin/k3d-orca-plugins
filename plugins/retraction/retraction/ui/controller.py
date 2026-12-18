@@ -37,10 +37,9 @@ class RetractionController(CalibrationController):
     def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession | None = None) -> None:
         super().__init__(post_message, SESSION if session is None else session)
 
-    @staticmethod
-    def current_snapshot() -> OrcaSnapshot:
-        """Read the first project filament slot and its mapped printer tool."""
-        return read_retraction_snapshot(orca.host.preset_bundle())
+    def current_snapshot(self) -> OrcaSnapshot:
+        """Read the tool chosen on the page instead of the mapped one."""
+        return read_retraction_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
 
     def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Return actual retraction values for every segment from bottom to top."""
@@ -52,7 +51,7 @@ class RetractionController(CalibrationController):
             settings = replace(settings, printable_height_mm=workspace.maximum_z_mm)
         plan = make_plan(settings, workspace.bed)
         gcode = generate_gcode(settings, plan, tool_index=snapshot.tool_index, filament_index=snapshot.filament_index,
-                               workspace=workspace)
+                               workspace=workspace, tool_count=len(snapshot.tool_diameters))
         rows = tuple((segment.number, segment.first_z_mm, segment.retract_length_mm, segment.retract_speed_mm_s)
                      for segment in plan.segments)
         speed_and_length = ResultTable(("segment", "z", "retract_length", "retract_speed"), rows)

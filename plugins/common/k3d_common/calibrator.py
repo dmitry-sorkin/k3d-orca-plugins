@@ -1,8 +1,9 @@
 """Shared Orca Pages protocol for calibrators with a profile, form and G-code job."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
+import json
 from pathlib import Path
 from typing import Any
 import webbrowser
@@ -49,6 +50,8 @@ class CalibrationOutput:
     omitted_count: int = 0
     notes: tuple[CalibrationNote, ...] = ()
     warnings: tuple[CalibrationNote, ...] = ()
+    extra: dict[str, object] = field(default_factory=dict)
+    """Additional JSON fields for the samples message, e.g. omitted rows info."""
 
 
 _lifecycle_events = getattr(orca, "LifecycleEvent", None)
@@ -97,10 +100,29 @@ class CalibrationController:
         if event in SETTINGS_EVENTS:
             self.post_message({"type": "settings_event"})
 
-    @staticmethod
-    def current_snapshot() -> OrcaSnapshot:
-        """Read Orca's first filament slot and the tool mapped to it."""
-        return read_snapshot(orca.host.preset_bundle())
+    def current_snapshot(self) -> OrcaSnapshot:
+        """Read the tool chosen on the page, or the tool Orca maps to the filament.
+
+        The chosen tool drives every profile vector: nozzle diameter, travel
+        speed, acceleration, printable height, retraction and machine limits.
+        """
+        return read_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
+
+    def select_tool(self, message: dict[str, Any]) -> OrcaSnapshot:
+        """Take the tool chosen on the page and return its snapshot.
+
+        A rejected choice is forgotten so the next read falls back to the
+        filament mapping instead of silently showing another tool.
+        """
+        tool = message.get("tool")
+        if type(tool) is not int or tool < 0:
+            raise CalibrationError("error.tool")
+        self.session.tool_index = tool
+        snapshot = self.current_snapshot()
+        if snapshot.tool_index != tool:
+            self.session.tool_index = None
+            raise CalibrationError("error.tool")
+        return snapshot
 
     def check_settings(self, message: dict[str, Any]) -> None:
         """Compare a form's confirmed revision with the current Orca revision.
@@ -165,7 +187,7 @@ class CalibrationController:
         if action in {"edit_draft", "clear_draft"}:
             self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
             return
-        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate"}:
+        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate", "select_tool"}:
             return
         catalog = messages(self.catalogs, "en", "auto", {})
         try:
@@ -179,7 +201,10 @@ class CalibrationController:
 
             shared_snapshot = self.session.snapshot
             use_confirmed = shared_snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
-            snapshot = shared_snapshot if use_confirmed else self.current_snapshot()
+            if action == "select_tool":
+                snapshot = self.select_tool(message)
+            else:
+                snapshot = shared_snapshot if use_confirmed else self.current_snapshot()
             revision = snapshot.revision()
             base_revision = message.get("base_revision")
             if action in {"inspect", "generate"} and base_revision and revision != base_revision:
@@ -243,6 +268,8 @@ class CalibrationController:
                        preferences: TranslationState, app_language: str, auto_language_label: str,
                        translation_loaded: bool) -> None:
         """Store the rendered settings and broadcast changes to both open views."""
+        if snapshot.tool_count < 2:
+            self.write_tool_probe()
         custom = preferences["custom"]
         locale = normalize_locale(app_language if preferences["language"] == "auto" else preferences["language"])
         base_locale = locale.split("-")[0]
@@ -257,6 +284,8 @@ class CalibrationController:
             "has_translations": bool(custom),
             "profile": [snapshot.printer_name, snapshot.process_name, snapshot.plate_name],
             "tool_index": snapshot.tool_index,
+            "tool_count": snapshot.tool_count,
+            "tool_diameters": list(snapshot.tool_diameters),
             "nozzle_diameter_mm": snapshot.tool_diameters[snapshot.tool_index],
             "filament_name": snapshot.filament_names[snapshot.filament_index],
             "multiple_filaments": len(snapshot.filament_names) > 1,
@@ -291,11 +320,38 @@ class CalibrationController:
             "notes": [format_message(catalog, note.key, **note.values) for note in output.notes],
             "warnings": [format_message(catalog, note.key, **note.values) for note in output.warnings],
             "requires_confirmation": requires_confirmation,
+            **output.extra,
         })
         if action != "generate" or (requires_confirmation and plan_id != message.get("accepted_plan_id")):
             return
         if not self.require_empty_project(catalog):
             return
+        self.publish_job(output, catalog)
+
+    @staticmethod
+    def write_tool_probe() -> None:
+        """Record why the page sees a single extruder, for a bug report.
+
+        Only the profile keys that declare extruders are written, and only
+        while the count is one, so a multi-extruder printer never produces it.
+        """
+        keys = ("nozzle_diameter", "extruder_printable_height", "filament_map",
+                "extruder_offset", "printer_extruder_id", "single_extruder_multi_material")
+        try:
+            bundle = orca.host.preset_bundle()
+            probe = {key: bundle.full_config_value(key) for key in keys}
+            probe["printer"] = bundle.current_printer_preset().name
+            path = Path(orca.host.plugin.storage()) / "tool_probe.json"
+            path.write_text(json.dumps(probe, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        except Exception:  # noqa: BLE001 - diagnostics must never break the form
+            return
+
+    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
+        """Write a completed job and open it in Preview.
+
+        A calibrator whose machine start and end G-code must come from the
+        slicer overrides this to hand the body to a slicing step instead.
+        """
         path = save_job(orca.host.plugin.storage(), output.gcode, output.filename_prefix)
         try:
             self.show_preview(path)

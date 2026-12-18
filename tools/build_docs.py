@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def build_docs(output: Path) -> None:
-    """Render both entry points and all implementation modules in the collection.
+    """Render the collection entry point and all implementation modules.
 
     pdoc imports packages to resolve annotations and cross-references. Provide
     only the Orca types and decorator needed to import the page classes. Use
@@ -34,15 +34,13 @@ def build_docs(output: Path) -> None:
     with TemporaryDirectory() as temporary_directory:
         temporary = Path(temporary_directory)
         installed = temporary / "site-packages"
-        for project in ("k3d-calibrators", "max-flowrate"):
-            wheel = build(PROJECT_ROOT / "plugins" / project, temporary)
-            with ZipFile(wheel) as archive:
-                archive.extractall(installed)
+        wheel = build(PROJECT_ROOT / "plugins" / "k3d-calibrators", temporary)
+        with ZipFile(wheel) as archive:
+            archive.extractall(installed)
 
         with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(installed), *sys.path]):
             render.configure(docformat="markdown", show_source=False)
-            pdoc.pdoc("k3d_calibrators", "k3d_max_flowrate",
-                      r"!^k3d_max_flowrate\.(common|max_flowrate)(\.|$)", output_directory=output)
+            pdoc.pdoc("k3d_calibrators", output_directory=output)
 
 
 if __name__ == "__main__":

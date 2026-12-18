@@ -20,11 +20,26 @@ PLATE_TEMPERATURE_KEYS = {
 }
 
 
+def vector(value: Any) -> tuple[Any, ...]:
+    """Return a profile value as a tuple of per-extruder entries.
+
+    Orca returns vectors as lists, but some keys reach the plugin as CSV text
+    with `,` or `;` between the entries. Splitting it here keeps the extruder
+    count and the per-tool reads correct either way.
+    """
+    if isinstance(value, (list, tuple)):
+        return tuple(value)
+    if isinstance(value, str) and (";" in value or "," in value):
+        return tuple(part.strip() for part in re.split(r"[;,]", value))
+    return (value,)
+
+
 def at(value: Any, index: int) -> Any:
     """Return a scalar or select a vector element, inheriting a single shared entry."""
-    if isinstance(value, (list, tuple)):
-        return value[index] if 0 <= index < len(value) else value[0] if len(value) == 1 else None
-    return value
+    entries = vector(value)
+    if len(entries) > 1:
+        return entries[index] if 0 <= index < len(entries) else None
+    return entries[0]
 
 
 def nullable_number_at(value: object, index: int) -> float | None:
@@ -93,6 +108,9 @@ class OrcaSnapshot:
     workspace_config: dict[str, Any] = field(default_factory=dict)
     """Raw Orca geometry used to validate G-code independently of form edits."""
 
+    tool_count: int = 1
+    """Number of extruders the profile declares, at least one."""
+
     def revision(self) -> str:
         """Hash the effective settings, selections and labels for change detection.
 
@@ -103,7 +121,7 @@ class OrcaSnapshot:
         return sha256(normalized.encode("ascii")).hexdigest()
 
 
-def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: int = 0) -> OrcaSnapshot:
+def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: int | None = None) -> OrcaSnapshot:
     """Read the active merged presets and project overrides through Orca's bundle.
 
     Read each config key at most once per snapshot. By default, use the
@@ -123,16 +141,42 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
 
     printer = bundle.current_printer_preset()
     process = bundle.current_process_preset()
-    tool_diameters = config("nozzle_diameter")
-    tool_diameters = tuple(tool_diameters) if isinstance(tool_diameters, (list, tuple)) else (tool_diameters,)
-    tool_diameters = tool_diameters or (None,)
+    tool_diameters = vector(config("nozzle_diameter")) or (None,)
+    # The nozzle vector is the usual source of the extruder count, but a
+    # single-nozzle profile still lists its extruders in other vectors, and
+    # filament_map is one-based. Take the widest source so a multi-extruder
+    # printer offers every tool on the page.
+    extruder_heights = vector(config("extruder_printable_height"))
+    filament_map = vector(config("filament_map"))
+    filament_map = filament_map if isinstance(filament_map, (list, tuple)) else ()
+    mapped_tools = [int(value) for value in filament_map
+                    if str(value).strip().isdigit() and int(str(value).strip()) > 0]
+    tool_count = max(1, len(tool_diameters), len(extruder_heights), max(mapped_tools, default=0))
+    if len(tool_diameters) < tool_count:
+        tool_diameters = tool_diameters + (None,) * (tool_count - len(tool_diameters))
     filament_names = tuple(bundle.current_filament_preset_names()) or ("",)
+    slot_given = type(filament_index) is int
+    requested_tool = tool_index if type(tool_index) is int and 0 <= tool_index < tool_count else None
     if type(filament_index) is not int or not 0 <= filament_index < len(filament_names):
+        # The filament slot follows the chosen tool: on a multi-extruder printer
+        # each tool can carry a different material preset, and temperatures,
+        # filament diameter and retraction must come from that tool's slot.
         filament_index = 0
-    if type(tool_index) is not int or not 0 <= tool_index < len(tool_diameters):
+        if requested_tool is not None:
+            slot = next((slot for slot, mapped in enumerate(filament_map)
+                         if str(mapped).strip() == str(requested_tool + 1)), None)
+            if slot is None and len(filament_names) > requested_tool:
+                # Without a usable filament_map the materials are listed in
+                # tool order, one slot per extruder.
+                slot = requested_tool
+            filament_index = slot if slot is not None else 0
+    if requested_tool is not None:
+        tool_index = requested_tool
+    else:
         # Orca stores physical tool mappings one-based.
         mapped_tool = at(config("filament_map"), filament_index)
-        tool_index = mapped_tool - 1 if isinstance(mapped_tool, int) and 1 <= mapped_tool <= len(tool_diameters) else 0
+        mapped_tool = int(mapped_tool) if str(mapped_tool).strip().isdigit() else 0
+        tool_index = mapped_tool - 1 if 1 <= mapped_tool <= len(tool_diameters) else 0
     result = {}
 
     def include(field, source, value):
@@ -197,11 +241,17 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
         ("deretract_speed_mm_s", "deretraction_speed"),
     ):
         material_key = "filament_" + key
-        include(field, material_key, nullable_number_at(config(material_key), filament_index))
+        material_value = nullable_number_at(config(material_key), filament_index)
+        # A material retraction length of zero means "use the printer value",
+        # so it must not shadow the per-tool number read below.
+        if (field == "retract_length_mm" and requested_tool is not None and not slot_given
+                and not material_value):
+            material_value = None
+        include(field, material_key, material_value)
         if field not in result:
             first(field, (key,), tool_index)
     for field, key in (("start_gcode", "machine_start_gcode"), ("end_gcode", "machine_end_gcode")):
         include(field, key, machine_gcode(config(key)))
     return OrcaSnapshot(result, printer_name, process.name, plate_name, tool_diameters,
                         filament_names, tool_index, filament_index,
-                        orca_boolean(config("belt_printer")) is True, workspace_config)
+                        orca_boolean(config("belt_printer")) is True, workspace_config, tool_count)
