@@ -982,7 +982,7 @@ function mountPage(root, orcaBridge) {
     let reference = "";
     let length = null;
     const referenceRow = metadata.find(item =>
-      !/мор|mor/.test(item.lower) &&
+      !/мор|mor|mvf/.test(item.lower) &&
       /масс|mass|филамент|filament/.test(item.lower) &&
       item.value !== ""
     );
@@ -992,7 +992,7 @@ function mountPage(root, orcaBridge) {
       if (match) length = Number(match[1].replace(",", "."));
     } else {
       const fallback = metadata.find(item =>
-        !/мор|mor/.test(item.lower) && item.value !== "" && Number.isFinite(readNumber(item.value))
+        !/мор|mor|mvf/.test(item.lower) && item.value !== "" && Number.isFinite(readNumber(item.value))
       );
       if (fallback) reference = fallback.value;
     }
