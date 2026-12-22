@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+import base64
 import webbrowser
 
 import orca
@@ -21,7 +22,7 @@ from ..gcode.renderer import render_body
 from ..parameters import FIELDS, settings_and_bed
 from ..pipeline import pending_path
 from .localization import CATALOGS
-from .save_dialog import open_text_file, save_text_file
+from .save_dialog import open_text_file, save_png_file, save_text_file
 from .session import SESSION, MaxFlowrateSession
 
 VIEW = CalculatorView(Path(__file__).with_name("assets"))
@@ -179,6 +180,9 @@ class MaxFlowrateController(CalibrationController):
             if kind == "load_analysis_csv":
                 self.load_analysis_csv(message)
                 return
+            if kind == "save_analysis_image":
+                self.save_analysis_image(message)
+                return
             if kind == "open_support":
                 self.open_support(message.get("site"))
                 return
@@ -236,6 +240,30 @@ class MaxFlowrateController(CalibrationController):
             self.post_message({"type": "analysis_saved", "ok": False, "cancelled": True})
             return
         self.post_message({"type": "analysis_saved", "ok": True, "path": path})
+
+    def save_analysis_image(self, message: dict[str, Any]) -> None:
+        """Ask for a save location and write the PNG exported by the analysis page."""
+        try:
+            content = base64.b64decode(str(message.get("content") or ""), validate=True)
+            path = save_png_file(
+                str(message.get("filename") or "k3d_max_flowrate_analysis.png"),
+                content,
+                str(message.get("title") or ""),
+            )
+        except NotImplementedError as error:
+            self.post_message({
+                "type": "analysis_image_saved", "ok": False, "unsupported": True, "error": str(error),
+            })
+            return
+        except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
+            self.post_message({
+                "type": "analysis_image_saved", "ok": False, "error": str(error) or type(error).__name__,
+            })
+            return
+        if path is None:
+            self.post_message({"type": "analysis_image_saved", "ok": False, "cancelled": True})
+            return
+        self.post_message({"type": "analysis_image_saved", "ok": True, "path": path})
 
     def load_analysis_csv(self, message: dict[str, Any]) -> None:
         """Ask for a CSV path, read it, and send its text back to the analysis page."""

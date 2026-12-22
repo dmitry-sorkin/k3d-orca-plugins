@@ -1,6 +1,7 @@
 """Regression cases for the K3D geometry and the emitted machine state."""
 
 from dataclasses import replace
+import base64
 import importlib
 from math import cos, pi, sin
 from pathlib import Path
@@ -488,7 +489,8 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertIn('id="analysis-table"', html)
                 self.assertIn('id="analysis-reset"', html)
                 self.assertIn('id="analysis-load"', html)
-                self.assertIn('id="analysis-save"', html)
+                self.assertIn('id="analysis-save-csv"', html)
+                self.assertIn('id="analysis-save-image"', html)
                 self.assertIn('id="analysis-file-input"', html)
                 self.assertIn('id="analysis-status"', html)
                 self.assertIn('id="build-stamp"', html)
@@ -516,6 +518,8 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertIn("<style>", html)
                 self.assertIn('id="tool-choice"', html)
                 self.assertIn('id="profile-filament"', html)
+                self.assertIn('id="profile-printer"', html)
+                self.assertIn('id="profile-process"', html)
                 self.assertNotIn('id="start_gcode"', html)
                 self.assertNotIn('id="end_gcode"', html)
                 with patch.object(controller.webbrowser, "open_new_tab", return_value=True) as open_support:
@@ -661,6 +665,15 @@ class IntegrationContractTests(unittest.TestCase):
                     saved.assert_called_once()
                     self.assertEqual(page.responses[-1],
                                      {"type": "analysis_saved", "ok": True, "path": "C:/tmp/report.csv"})
+
+                png = b"\x89PNG\r\n\x1a\n" + b"test"
+                with patch.object(controller, "save_png_file", return_value="C:/tmp/report.png") as saved:
+                    page.on_message({"type": "save_analysis_image",
+                                     "content": base64.b64encode(png).decode("ascii"),
+                                     "filename": "report.png", "title": "Save image"})
+                    saved.assert_called_once_with("report.png", png, "Save image")
+                    self.assertEqual(page.responses[-1],
+                                     {"type": "analysis_image_saved", "ok": True, "path": "C:/tmp/report.png"})
 
                 with patch.object(controller, "open_text_file", return_value=("C:/tmp/report.csv", "a,b")) as opened:
                     page.on_message({"type": "load_analysis_csv", "title": "Load CSV"})

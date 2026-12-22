@@ -6,12 +6,8 @@ import sys
 from pathlib import Path
 
 
-def save_text_file(suggested_name: str, content: str, title: str = "") -> str | None:
-    """Ask the user where to save a CSV with the native Windows dialog.
-
-    Returns the selected path, or None when the dialog is cancelled. Raises
-    NotImplementedError on platforms without a native dialog implementation.
-    """
+def _save_file_path(suggested_name: str, title: str, file_filter: str, extension: str) -> Path | None:
+    """Ask for a save path with the native Windows dialog."""
     if sys.platform != "win32":
         raise NotImplementedError("Native save dialog is only available on Windows.")
 
@@ -52,9 +48,9 @@ def save_text_file(suggested_name: str, content: str, title: str = "") -> str | 
     comdlg32.GetSaveFileNameW.restype = wintypes.BOOL
 
     file_buffer = ctypes.create_unicode_buffer(suggested_name, 32768)
-    filter_buffer = ctypes.create_unicode_buffer("CSV (*.csv)\0*.csv\0All files (*.*)\0*.*\0\0")
+    filter_buffer = ctypes.create_unicode_buffer(file_filter)
     title_buffer = ctypes.create_unicode_buffer(title)
-    extension_buffer = ctypes.create_unicode_buffer("csv")
+    extension_buffer = ctypes.create_unicode_buffer(extension)
 
     dialog = OpenFileNameW()
     dialog.lStructSize = ctypes.sizeof(OpenFileNameW)
@@ -71,8 +67,30 @@ def save_text_file(suggested_name: str, content: str, title: str = "") -> str | 
 
     if not comdlg32.GetSaveFileNameW(ctypes.byref(dialog)):
         return None
-    path = Path(file_buffer.value)
+    return Path(file_buffer.value)
+
+
+def save_text_file(suggested_name: str, content: str, title: str = "") -> str | None:
+    """Ask the user where to save a CSV with the native Windows dialog.
+
+    Returns the selected path, or None when the dialog is cancelled. Raises
+    NotImplementedError on platforms without a native dialog implementation.
+    """
+    path = _save_file_path(suggested_name, title, "CSV (*.csv)\0*.csv\0All files (*.*)\0*.*\0\0", "csv")
+    if path is None:
+        return None
     path.write_text(content, encoding="utf-8", newline="")
+    return str(path)
+
+
+def save_png_file(suggested_name: str, content: bytes, title: str = "") -> str | None:
+    """Ask the user where to save a PNG with the native Windows dialog."""
+    if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("The image is not a PNG file.")
+    path = _save_file_path(suggested_name, title, "PNG (*.png)\0*.png\0All files (*.*)\0*.*\0\0", "png")
+    if path is None:
+        return None
+    path.write_bytes(content)
     return str(path)
 
 

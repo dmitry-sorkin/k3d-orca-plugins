@@ -6,6 +6,7 @@ function mountPage(root, orcaBridge) {
   const fieldErrors = new Map();
   const editors = new Map();
   const stepAnimations = new WeakMap();
+  let stepOpenRequest = 0;
   const overrides = Object.create(null);
   let state;
   let pending;
@@ -22,6 +23,7 @@ function mountPage(root, orcaBridge) {
   let analysisStates = [];
   let analysisMor = Infinity;
   let pendingAnalysisSave = null;
+  let pendingAnalysisImage = null;
   const bandRank = {green: 0, blue: 1, yellow: 2, red: 3};
   const CROSS_SECTION_LIMIT = 0.64;
   let chartMin = 88;
@@ -63,59 +65,91 @@ function mountPage(root, orcaBridge) {
     return details ? details.querySelector(".step-state") : null;
   }
 
+  async function openStepExclusive(details) {
+    if (!details) return;
+    const request = ++stepOpenRequest;
+    for (const other of root.querySelectorAll("details.step")) {
+      if (other === details || !other.open) continue;
+      await animateStep(other, false);
+      if (request !== stepOpenRequest) return;
+    }
+    if (request !== stepOpenRequest) return;
+    await animateStep(details, true);
+  }
+
   function animateStep(details, open) {
-    // Already in the requested state: do not flash the panel by re-running it.
-    if (open && details.open && details.dataset.closing !== "1") return;
-    if (!open && (!details.open || details.dataset.closing === "1")) return;
-    const body = details.querySelector(":scope > .step-body");
-    const running = stepAnimations.get(details);
-    if (running) running.cancel();
-    delete details.dataset.closing;
-    if (!body || typeof body.animate !== "function") {
-      details.open = open;
-      return;
-    }
-    const startHeight = body.getBoundingClientRect().height;
-    if (open) {
-      details.open = true;
-      body.style.overflow = "hidden";
-      body.style.height = "";
-      body.style.opacity = "";
-      const fullHeight = body.scrollHeight;
-      const from = startHeight > 0 && startHeight < fullHeight ? startHeight : 0;
-      body.style.height = `${from}px`;
-      body.style.opacity = from ? "1" : "0";
-      const animation = body.animate(
-        [{height: `${from}px`, opacity: from ? 1 : 0}, {height: `${fullHeight}px`, opacity: 1}],
-        {duration: 170, easing: "cubic-bezier(.2, .7, .3, 1)"}
-      );
-      stepAnimations.set(details, animation);
-      animation.onfinish = () => {
+    return new Promise(resolve => {
+      const running = stepAnimations.get(details);
+      // Already in the requested state: do not flash the panel by re-running it.
+      if (open && details.open && details.dataset.closing !== "1") {
+        resolve();
+        return;
+      }
+      if (!open && (!details.open || details.dataset.closing === "1")) {
+        if (details.dataset.closing === "1" && running) {
+          running.finished.catch(() => {}).then(() => resolve());
+        } else {
+          resolve();
+        }
+        return;
+      }
+      if (running) running.cancel();
+      delete details.dataset.closing;
+      const body = details.querySelector(":scope > .step-body");
+      if (!body || typeof body.animate !== "function") {
+        details.open = open;
+        resolve();
+        return;
+      }
+      const startHeight = body.getBoundingClientRect().height;
+      if (open) {
+        details.open = true;
+        body.style.overflow = "hidden";
         body.style.height = "";
         body.style.opacity = "";
-        body.style.overflow = "";
-        stepAnimations.delete(details);
-      };
-    } else {
-      if (!details.open) return;
-      const from = startHeight || body.scrollHeight;
-      body.style.overflow = "hidden";
-      body.style.height = `${from}px`;
-      details.dataset.closing = "1";
-      const animation = body.animate(
-        [{height: `${from}px`, opacity: 1}, {height: "0px", opacity: 0}],
-        {duration: 140, easing: "cubic-bezier(.4, 0, .7, 1)"}
-      );
-      stepAnimations.set(details, animation);
-      animation.onfinish = () => {
-        details.open = false;
-        delete details.dataset.closing;
-        body.style.height = "";
-        body.style.opacity = "";
-        body.style.overflow = "";
-        stepAnimations.delete(details);
-      };
-    }
+        const fullHeight = body.scrollHeight;
+        const from = startHeight > 0 && startHeight < fullHeight ? startHeight : 0;
+        body.style.height = `${from}px`;
+        body.style.opacity = from ? "1" : "0";
+        const animation = body.animate(
+          [{height: `${from}px`, opacity: from ? 1 : 0}, {height: `${fullHeight}px`, opacity: 1}],
+          {duration: 170, easing: "cubic-bezier(.2, .7, .3, 1)"}
+        );
+        stepAnimations.set(details, animation);
+        animation.onfinish = () => {
+          body.style.height = "";
+          body.style.opacity = "";
+          body.style.overflow = "";
+          stepAnimations.delete(details);
+          resolve();
+        };
+        animation.oncancel = () => resolve();
+      } else {
+        if (!details.open) {
+          resolve();
+          return;
+        }
+        const from = startHeight || body.scrollHeight;
+        body.style.overflow = "hidden";
+        body.style.height = `${from}px`;
+        details.dataset.closing = "1";
+        const animation = body.animate(
+          [{height: `${from}px`, opacity: 1}, {height: "0px", opacity: 0}],
+          {duration: 140, easing: "cubic-bezier(.4, 0, .7, 1)"}
+        );
+        stepAnimations.set(details, animation);
+        animation.onfinish = () => {
+          details.open = false;
+          delete details.dataset.closing;
+          body.style.height = "";
+          body.style.opacity = "";
+          body.style.overflow = "";
+          stepAnimations.delete(details);
+          resolve();
+        };
+        animation.oncancel = () => resolve();
+      }
+    });
   }
 
   function setStepBadge(step, mode) {
@@ -127,12 +161,12 @@ function mountPage(root, orcaBridge) {
 
   function setStep(step, mode) {
     setStepBadge(step, mode);
-    if (mode === "error") animateStep(element(`step-${step}`), true);
-    if (mode === "ok") animateStep(element(`step-${step}`), false);
+    if (mode === "error") void openStepExclusive(element(`step-${step}`));
+    if (mode === "ok") void animateStep(element(`step-${step}`), false);
   }
 
   function openStep(step) {
-    animateStep(element(`step-${step}`), true);
+    void openStepExclusive(element(`step-${step}`));
     if (step === "done") setTimeout(renderAnalysisChart, 0);
   }
 
@@ -242,7 +276,10 @@ function mountPage(root, orcaBridge) {
     if (next.methodology_url) methodology.href = next.methodology_url;
     methodology.hidden = !next.methodology_url;
     element("profile").textContent = next.profile.filter(Boolean).join(" · ");
-    element("profile-filament").textContent = next.filament_name || text("view.filament_missing");
+    const missingProfile = text("view.filament_missing");
+    element("profile-printer").textContent = next.profile?.[0] || missingProfile;
+    element("profile-filament").textContent = next.filament_name || missingProfile;
+    element("profile-process").textContent = next.profile?.[1] || missingProfile;
     renderToolChoice(next);
     renderFields();
     renderSettingsNotices();
@@ -634,7 +671,7 @@ function mountPage(root, orcaBridge) {
     // which is why the chart labels looked larger than the page text.
     const measured = svg.getBoundingClientRect().width;
     const width = measured >= 280 ? measured : 640;
-    const height = 280, left = 64, right = 20, top = 28, bottom = 48;
+    const height = 364, left = 64, right = 20, top = 28, bottom = 48;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
@@ -673,28 +710,59 @@ function mountPage(root, orcaBridge) {
       const start = Math.min(previous.index, current.index);
       const end = Math.max(previous.index, current.index);
       let dashed = false;
-      let category = "";
+      let fallbackCategory = "";
       let rank = -1;
       for (let row = start; row <= end; row += 1) {
         const state = analysisStates[row];
         if (!state) continue;
         const rowRank = bandRank[state.category] ?? -1;
         if (rowRank > rank) {
-          category = state.category;
+          fallbackCategory = state.category;
           rank = rowRank;
         }
         if (row < end && state.skip) dashed = true;
       }
-      const classes = ["chart-line"];
-      if (category) classes.push(`chart-line-${category}`);
-      if (dashed) classes.push("chart-line-dashed");
-      svgEl("line", {
-        class: classes.join(" "),
-        x1: xPos(previous.flow).toFixed(2),
-        y1: yPos(previous.relative).toFixed(2),
-        x2: xPos(current.flow).toFixed(2),
-        y2: yPos(current.relative).toFixed(2),
-      }, series);
+      const baseClasses = ["chart-line"];
+      if (dashed) baseClasses.push("chart-line-dashed");
+      const drawLine = (fromFlow, fromRelative, toFlow, toRelative, category) => {
+        const classes = [...baseClasses];
+        if (category) classes.push(`chart-line-${category}`);
+        svgEl("line", {
+          class: classes.join(" "),
+          x1: xPos(fromFlow).toFixed(2),
+          y1: yPos(fromRelative).toFixed(2),
+          x2: xPos(toFlow).toFixed(2),
+          y2: yPos(toRelative).toFixed(2),
+        }, series);
+      };
+      const span = current.flow - previous.flow;
+      if (Number.isFinite(analysisMor) && analysisMor > 0 && span > 0) {
+        // Split only the drawing at recommendation boundaries; the data
+        // points in the table and in `points` stay unchanged.
+        const cuts = [previous.flow];
+        for (const share of [0.5, 0.9, 1]) {
+          const boundary = analysisMor * share;
+          if (boundary > previous.flow + 1e-9 && boundary < current.flow - 1e-9) cuts.push(boundary);
+        }
+        cuts.push(current.flow);
+        for (let cut = 0; cut < cuts.length - 1; cut += 1) {
+          const from = cuts[cut];
+          const to = cuts[cut + 1];
+          const fromFraction = (from - previous.flow) / span;
+          const toFraction = (to - previous.flow) / span;
+          const category = analysisCategory((from + to) / 2, analysisMor, true);
+          drawLine(
+            from, previous.relative + (current.relative - previous.relative) * fromFraction,
+            to, previous.relative + (current.relative - previous.relative) * toFraction,
+            category,
+          );
+        }
+      } else if (Number.isFinite(analysisMor) && analysisMor > 0) {
+        drawLine(previous.flow, previous.relative, current.flow, current.relative,
+                 analysisCategory(current.flow, analysisMor, true));
+      } else {
+        drawLine(previous.flow, previous.relative, current.flow, current.relative, fallbackCategory);
+      }
     }
     for (const point of points) {
       svgEl("circle", {
@@ -729,10 +797,11 @@ function mountPage(root, orcaBridge) {
   function analysisCategory(flow, mor, hasMeasurement) {
     if (!Number.isFinite(flow)) return "";
     if (!Number.isFinite(mor)) return hasMeasurement ? "green" : "";
+    if (mor <= 0) return "red";
     const ratio = (flow / mor) * 100;
     if (ratio <= 50) return "green";
-    if (ratio <= 85) return "blue";
-    if (ratio < 100) return "yellow";
+    if (ratio <= 90) return "blue";
+    if (ratio <= 100) return "yellow";
     return "red";
   }
 
@@ -773,8 +842,18 @@ function mountPage(root, orcaBridge) {
       states[index] = {flow, skip, relative, under, bad};
     }
     let mor = Infinity;
-    for (const state of states) {
-      if (state.bad && Number.isFinite(state.flow)) mor = Math.min(mor, state.flow);
+    // MOR is the point immediately before the first skipped or visibly
+    // under-extruded row.
+    for (let index = 0; index < states.length; index += 1) {
+      if (!states[index].bad) continue;
+      mor = 0;
+      for (let previous = index - 1; previous >= 0; previous -= 1) {
+        if (Number.isFinite(states[previous].flow)) {
+          mor = states[previous].flow;
+          break;
+        }
+      }
+      break;
     }
     analysisMor = mor;
     const hasMeasurement = states.some(state => Number.isFinite(state.under));
@@ -838,10 +917,19 @@ function mountPage(root, orcaBridge) {
       const rows = currentAnalysisRows();
       const index = rows.indexOf(tr);
       if (index < 0) return;
-      rows.forEach((row, rowIndex) => {
-        const box = row.querySelector(".analysis-skip-input");
-        if (box) box.checked = rowIndex >= index;
-      });
+      const boxes = rows.map(row => row.querySelector(".analysis-skip-input"));
+      const firstChecked = boxes.findIndex((box, rowIndex) =>
+        box && (rowIndex === index ? !skip.checked : box.checked));
+      if (!skip.checked && index === firstChecked) {
+        for (const box of boxes) {
+          if (box) box.checked = false;
+        }
+      } else {
+        rows.forEach((row, rowIndex) => {
+          const box = row.querySelector(".analysis-skip-input");
+          if (box) box.checked = rowIndex >= index;
+        });
+      }
       updateAnalysis();
     });
 
@@ -991,6 +1079,10 @@ function mountPage(root, orcaBridge) {
     return `k3d_max_flowrate_${first}-${last}_analysis.csv`;
   }
 
+  function analysisImageFileName() {
+    return analysisFileName().replace(/\.csv$/i, ".png");
+  }
+
   function setAnalysisStatus(message, error = false) {
     const status = element("analysis-status");
     if (!status) return;
@@ -1042,6 +1134,158 @@ function mountPage(root, orcaBridge) {
       filename: pendingAnalysisSave.name,
       title: text("analysis.save.dialog_title"),
     }));
+  }
+
+  function syncClonedInputs(source, clone) {
+    const originals = source.querySelectorAll("input, select, textarea");
+    const copies = clone.querySelectorAll("input, select, textarea");
+    const count = Math.min(originals.length, copies.length);
+    for (let index = 0; index < count; index += 1) {
+      const original = originals[index];
+      const copy = copies[index];
+      if (copy.tagName === "SELECT") {
+        copy.value = original.value;
+        for (const option of copy.options) option.selected = option.value === original.value;
+      } else if (copy.type === "checkbox" || copy.type === "radio") {
+        copy.checked = original.checked;
+        if (original.checked) copy.setAttribute("checked", "");
+        else copy.removeAttribute("checked");
+      } else {
+        copy.value = original.value;
+        copy.setAttribute("value", original.value);
+      }
+    }
+  }
+
+  async function blobToBase64(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    const chunk = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBlob(content, type) {
+    const binary = atob(content);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], {type});
+  }
+
+  function downloadPng(content, name) {
+    const url = URL.createObjectURL(base64ToBlob(content, "image/png"));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.style.display = "none";
+    root.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function saveAnalysisImageInBrowser() {
+    const pendingImage = pendingAnalysisImage;
+    if (!pendingImage) return;
+    if (typeof window.showSaveFilePicker === "function") {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: pendingImage.name,
+          types: [{description: "PNG", accept: {"image/png": [".png"]}}],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(base64ToBlob(pendingImage.content, "image/png"));
+        await writable.close();
+        setAnalysisStatus(text("analysis.save.done", {name: handle.name}));
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+      }
+    }
+    downloadPng(pendingImage.content, pendingImage.name);
+    setAnalysisStatus(text("analysis.save.downloaded"));
+  }
+
+  async function buildAnalysisImage() {
+    const step = element("step-done");
+    const page = root.querySelector("main.calibration");
+    if (!step || !page) throw new Error("analysis unavailable");
+    const width = Math.max(720, Math.round(page.getBoundingClientRect().width || 1080));
+    const wrapper = document.createElement("div");
+    wrapper.className = "calibration wizard";
+    wrapper.style.width = `${width}px`;
+    wrapper.style.margin = "0";
+    const hostStyle = getComputedStyle(root.host);
+    for (const name of [
+      "--surface", "--ink", "--muted", "--accent", "--accent-ink", "--border",
+      "--page", "--soft", "--accent-soft", "--ok", "--error", "--warning", "--info",
+    ]) {
+      const value = hostStyle.getPropertyValue(name);
+      if (value) wrapper.style.setProperty(name, value.trim());
+    }
+    wrapper.style.fontFamily = hostStyle.fontFamily;
+    wrapper.style.fontSize = hostStyle.fontSize;
+    wrapper.style.lineHeight = hostStyle.lineHeight;
+    wrapper.style.color = hostStyle.color;
+    wrapper.style.backgroundColor = hostStyle.backgroundColor;
+    const style = document.createElement("style");
+    style.textContent = [...root.querySelectorAll("style")].map(node => node.textContent).join("\n");
+    wrapper.append(style);
+    const copy = step.cloneNode(true);
+    copy.setAttribute("open", "");
+    syncClonedInputs(step, copy);
+    for (const selector of ["#analysis-reference", ".analysis-chart-controls", ".step-actions",
+                            "#analysis-status", "#analysis-file-input"]) {
+      for (const node of copy.querySelectorAll(selector)) node.remove();
+    }
+    wrapper.append(copy);
+    const staging = document.createElement("div");
+    staging.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none;";
+    document.body.append(staging);
+    staging.append(wrapper);
+    let height;
+    let svg;
+    try {
+      height = Math.max(1, Math.ceil(wrapper.getBoundingClientRect().height));
+      const markup = new XMLSerializer().serializeToString(wrapper);
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${markup}</foreignObject></svg>`;
+    } finally {
+      staging.remove();
+    }
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("Could not rasterize the analysis"));
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    });
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas is unavailable");
+    context.scale(scale, scale);
+    context.drawImage(image, 0, 0, width, height);
+    const blob = await new Promise((resolve, reject) => canvas.toBlob(
+      value => value ? resolve(value) : reject(new Error("Could not encode the PNG")), "image/png"));
+    return {blob, width: canvas.width, height: canvas.height};
+  }
+
+  async function saveAnalysisImage() {
+    setAnalysisStatus("");
+    try {
+      const {blob} = await buildAnalysisImage();
+      pendingAnalysisImage = {content: await blobToBase64(blob), name: analysisImageFileName()};
+      orcaBridge.postMessage(payload("save_analysis_image", {
+        content: pendingAnalysisImage.content,
+        filename: pendingAnalysisImage.name,
+        title: text("analysis.image.dialog_title"),
+      }));
+    } catch (error) {
+      setAnalysisStatus(text("analysis.image.save.error", {error: String(error?.message || error)}), true);
+    }
   }
 
   function loadAnalysisCsv() {
@@ -1263,6 +1507,20 @@ function mountPage(root, orcaBridge) {
       }
       return;
     }
+    if (message.type === "analysis_image_saved") {
+      if (message.ok) {
+        setAnalysisStatus(text("analysis.save.done", {name: message.path || pendingAnalysisImage?.name || ""}));
+      } else if (message.cancelled) {
+        setAnalysisStatus("");
+      } else if (message.unsupported) {
+        saveAnalysisImageInBrowser().catch(error => {
+          setAnalysisStatus(text("analysis.image.save.error", {error: String(error?.message || error)}), true);
+        });
+      } else {
+        setAnalysisStatus(text("analysis.image.save.error", {error: message.error || ""}), true);
+      }
+      return;
+    }
     if (message.type === "analysis_load") {
       if (message.ok) {
         loadAnalysisText(message.content, message.path);
@@ -1332,7 +1590,6 @@ function mountPage(root, orcaBridge) {
         setSettingsErrors(lines);
         clearSettingsErrorSlot();
         setStep("settings", "error");
-        openStep("settings");
       }
       return;
     }
@@ -1501,7 +1758,8 @@ function mountPage(root, orcaBridge) {
   }
   element("analysis-reset").onclick = resetAnalysis;
   element("analysis-load").onclick = loadAnalysisCsv;
-  element("analysis-save").onclick = saveAnalysisCsv;
+  element("analysis-save-csv").onclick = saveAnalysisCsv;
+  element("analysis-save-image").onclick = saveAnalysisImage;
   element("analysis-file-input").addEventListener("change", async event => {
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
@@ -1543,10 +1801,15 @@ function mountPage(root, orcaBridge) {
     if (!summary) continue;
     summary.addEventListener("click", event => {
       event.preventDefault();
+      stepOpenRequest += 1;
       const isOpen = details.open && details.dataset.closing !== "1";
-      animateStep(details, !isOpen);
-      if (!isOpen && details.id === "step-generate") runChecks();
-      if (!isOpen && details.id === "step-done") setTimeout(renderAnalysisChart, 0);
+      if (isOpen) {
+        void animateStep(details, false);
+        return;
+      }
+      void openStepExclusive(details);
+      if (details.id === "step-generate") runChecks();
+      if (details.id === "step-done") setTimeout(renderAnalysisChart, 0);
     });
   }
 

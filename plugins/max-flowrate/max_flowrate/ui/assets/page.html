@@ -38,12 +38,27 @@
             <label for="tool-select" data-message="tool.select"></label>
             <select id="tool-select"></select>
           </div>
-          <dl class="profile-details">
-            <div>
-              <dt data-message="filament"></dt>
-              <dd id="profile-filament"></dd>
-            </div>
-          </dl>
+          <table class="profile-details">
+            <colgroup>
+              <col>
+              <col>
+              <col>
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" data-message="profile.printer"></th>
+                <th scope="col" data-message="profile.filament"></th>
+                <th scope="col" data-message="profile.print"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td id="profile-printer"></td>
+                <td id="profile-filament"></td>
+                <td id="profile-process"></td>
+              </tr>
+            </tbody>
+          </table>
           <p id="tool-error" class="step-error" hidden></p>
           <div class="step-actions">
             <button id="tool-next" class="button button-primary" type="button" data-message="wizard.next"></button>
@@ -161,12 +176,13 @@
                 <span class="legend-item"><span class="legend-swatch legend-red"></span><span data-message="analysis.legend.mor_exceeded"></span></span>
               </div>
             </div>
-            <svg id="analysis-chart" viewBox="0 0 640 280" preserveAspectRatio="xMidYMid meet" role="img"></svg>
+            <svg id="analysis-chart" viewBox="0 0 640 364" preserveAspectRatio="xMidYMid meet" role="img"></svg>
           </div>
           <div class="step-actions">
             <button id="analysis-reset" class="button button-secondary" type="button" data-message="analysis.reset"></button>
             <button id="analysis-load" class="button button-secondary" type="button" data-message="analysis.load"></button>
-            <button id="analysis-save" class="button button-primary" type="button" data-message="analysis.save"></button>
+            <button id="analysis-save-csv" class="button button-primary" type="button" data-message="analysis.save.csv"></button>
+            <button id="analysis-save-image" class="button button-primary" type="button" data-message="analysis.save.image"></button>
           </div>
           <input id="analysis-file-input" type="file" accept=".csv,text/csv" hidden>
           <p id="analysis-status" class="profile-note" role="status" hidden></p>

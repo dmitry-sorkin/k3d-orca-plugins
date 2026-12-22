@@ -111,9 +111,12 @@
 .calibration #status { color: var(--muted); white-space: pre-line; }
 .calibration #status:empty { display: none; }
 
-.profile-details { display: grid; gap: 6px; margin: 0; }
-.profile-details dt { color: var(--muted); font-size: .86rem; }
-.profile-details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.calibration table.profile-details { width: min(100%, 840px); max-width: 100%; margin: 0 auto; table-layout: fixed; border-collapse: collapse; }
+.calibration .profile-details col { width: 33.3333%; }
+.calibration .profile-details th,
+.calibration .profile-details td { padding: 4px 12px; text-align: center; vertical-align: top; }
+.calibration .profile-details th { color: var(--muted); font-size: .86rem; font-weight: 600; background: transparent; }
+.calibration .profile-details td { font-weight: 600; overflow-wrap: anywhere; }
 .tool-choice { display: grid; gap: 4px; }
 .tool-choice label { color: var(--muted); font-size: .86rem; }
 
