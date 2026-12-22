@@ -10,6 +10,11 @@ function mountPage(root, orcaBridge) {
   let state;
   let pending;
   let lastRequest;
+  let settingsPreviewTimer;
+  let settingsPreviewDirty = false;
+  let settingsWarningSpecs = [];
+  let settingsErrors = [];
+  let buildStampClicks = 0;
   let autoAccepted = false;
   let prepared = false;
   let analysisLength;
@@ -18,6 +23,7 @@ function mountPage(root, orcaBridge) {
   let analysisMor = Infinity;
   let pendingAnalysisSave = null;
   const bandRank = {green: 0, blue: 1, yellow: 2, red: 3};
+  const CROSS_SECTION_LIMIT = 0.64;
   let chartMin = 88;
   let chartMax = 102;
   let checks = {plate: null, pipeline: null};
@@ -112,11 +118,15 @@ function mountPage(root, orcaBridge) {
     }
   }
 
-  function setStep(step, mode) {
+  function setStepBadge(step, mode) {
     const badge = stepState(step);
     if (!badge) return;
     badge.dataset.state = mode;
     badge.setAttribute("aria-label", text(`wizard.state.${mode}`));
+  }
+
+  function setStep(step, mode) {
+    setStepBadge(step, mode);
     if (mode === "error") animateStep(element(`step-${step}`), true);
     if (mode === "ok") animateStep(element(`step-${step}`), false);
   }
@@ -196,6 +206,9 @@ function mountPage(root, orcaBridge) {
       fieldErrors.delete(field.key);
       syncField(field);
       setStep("settings", "idle");
+      clearSettingsWarnings();
+      settingsPreviewDirty = true;
+      scheduleSettingsPreview();
     });
   }
 
@@ -232,6 +245,7 @@ function mountPage(root, orcaBridge) {
     element("profile-filament").textContent = next.filament_name || text("view.filament_missing");
     renderToolChoice(next);
     renderFields();
+    renderSettingsNotices();
     renderLanguage(next);
     updatePreparationUi();
     const rawLength = next.values?.filament_per_sample_mm;
@@ -279,6 +293,42 @@ function mountPage(root, orcaBridge) {
       option.value = key;
     }
     select.value = next.language;
+    const summary = element("language-summary");
+    if (summary) {
+      const label = text("view.preferences");
+      summary.setAttribute("aria-label", label);
+      summary.title = label;
+    }
+    renderLanguageFlag(next.locale);
+  }
+
+  function renderLanguageFlag(locale) {
+    const host = element("language-flag");
+    if (!host) return;
+    host.replaceChildren();
+    const language = String(locale || "en").toLowerCase().split(/[-_]/)[0];
+    if (language === "ru") {
+      const svg = svgEl("svg", {viewBox: "0 0 3 2", "aria-hidden": "true", focusable: "false"}, host);
+      svgEl("rect", {width: 3, height: 2, fill: "#fff"}, svg);
+      svgEl("rect", {y: 2 / 3, width: 3, height: 2 / 3, fill: "#0039a6"}, svg);
+      svgEl("rect", {y: 4 / 3, width: 3, height: 2 / 3, fill: "#d52b1e"}, svg);
+      return;
+    }
+    if (language === "en") {
+      const svg = svgEl("svg", {viewBox: "0 0 60 30", "aria-hidden": "true", focusable: "false"}, host);
+      svgEl("rect", {width: 60, height: 30, fill: "#012169"}, svg);
+      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#fff", "stroke-width": 6}, svg);
+      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#C8102E", "stroke-width": 2}, svg);
+      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#fff", "stroke-width": 10}, svg);
+      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#C8102E", "stroke-width": 6}, svg);
+      return;
+    }
+    const globe = svgEl("svg", {viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false"}, host);
+    svgEl("circle", {cx: 12, cy: 12, r: 10, fill: "none", stroke: "currentColor", "stroke-width": 1.7}, globe);
+    svgEl("path", {
+      d: "M2 12h20M12 2c4 4 4 16 0 20M12 2c-4 4-4 16 0 20",
+      fill: "none", stroke: "currentColor", "stroke-width": 1.7,
+    }, globe);
   }
 
   // --- requests ------------------------------------------------------------
@@ -302,6 +352,7 @@ function mountPage(root, orcaBridge) {
     for (const button of root.querySelectorAll("button")) button.disabled = false;
     updatePreparationUi();
     syncAnalysisRowActions();
+    syncSettingsNext();
   }
 
   function updatePreparationUi() {
@@ -366,6 +417,32 @@ function mountPage(root, orcaBridge) {
     runChecks();
   }
 
+  function refreshProfile() {
+    if (!state || pending || chain || document.hidden || root.host.hidden) return;
+    request("refresh");
+  }
+
+  function activatePage() {
+    refreshPreparation();
+    refreshProfile();
+  }
+
+  function scheduleSettingsPreview(delay = 400) {
+    clearTimeout(settingsPreviewTimer);
+    settingsPreviewTimer = setTimeout(runSettingsPreview, delay);
+  }
+
+  function runSettingsPreview() {
+    settingsPreviewTimer = undefined;
+    if (!settingsPreviewDirty || !state || chain) return;
+    if (pending) {
+      settingsPreviewTimer = setTimeout(runSettingsPreview, 150);
+      return;
+    }
+    settingsPreviewDirty = false;
+    request("preview");
+  }
+
   // --- tables --------------------------------------------------------------
 
   function renderTable(table, columns, rows, options = {}) {
@@ -378,7 +455,7 @@ function mountPage(root, orcaBridge) {
     const body = add(table, "tbody");
     const sectionIndex = columns.indexOf("cross_section");
     const flowIndex = columns.indexOf("flow");
-    const limit = 0.64;
+    const limit = CROSS_SECTION_LIMIT;
     const omitted = Number(options.omitted || 0);
     const firstOmitted = omitted > 0 ? rows.length - omitted : rows.length;
     let fallbackStep = 1;
@@ -425,6 +502,93 @@ function mountPage(root, orcaBridge) {
         }
       });
     }
+  }
+
+  function settingsWarnings(message) {
+    const columns = message.columns || [];
+    const rows = message.rows || [];
+    const sectionIndex = columns.indexOf("cross_section");
+    const flowIndex = columns.indexOf("flow");
+    let peakFlow = 0;
+    let maxSection = 0;
+    for (const values of rows) {
+      if (flowIndex >= 0) {
+        const flow = Number(values[flowIndex]);
+        if (Number.isFinite(flow)) peakFlow = Math.max(peakFlow, flow);
+      }
+      if (sectionIndex >= 0) {
+        const section = Number(values[sectionIndex]);
+        if (Number.isFinite(section)) maxSection = Math.max(maxSection, section);
+      }
+    }
+    const warnings = [];
+    if (maxSection > CROSS_SECTION_LIMIT) {
+      const speed = Math.ceil(peakFlow / CROSS_SECTION_LIMIT / 10 - 1e-9) * 10;
+      warnings.push({key: "result.cross_section_tooltip", values: {speed}});
+    }
+    if (Number(message.omitted) > 0) {
+      let fallbackStep = 1;
+      if (rows.length && flowIndex >= 0) {
+        let low = Infinity, high = -Infinity;
+        for (const values of rows) {
+          const flow = Number(values[flowIndex]);
+          if (Number.isFinite(flow)) {
+            low = Math.min(low, flow);
+            high = Math.max(high, flow);
+          }
+        }
+        if (Number.isFinite(low) && Number.isFinite(high)) {
+          fallbackStep = Math.max(1, Math.ceil(high - low));
+        }
+      }
+      warnings.push({key: "wizard.settings.fit_warning",
+                     values: {step: message.required_step ?? fallbackStep}});
+    }
+    return warnings;
+  }
+
+  function renderSettingsNotices() {
+    const host = element("settings-warnings");
+    if (!host) return;
+    host.replaceChildren();
+    for (const warning of settingsWarningSpecs) {
+      add(host, "p", text(warning.key, warning.values), "settings-warning");
+    }
+    for (const message of settingsErrors) add(host, "p", message, "settings-warning is-error");
+    host.hidden = !settingsWarningSpecs.length && !settingsErrors.length;
+    syncSettingsNext();
+  }
+
+  function renderSettingsWarnings(warnings) {
+    settingsWarningSpecs = warnings;
+    renderSettingsNotices();
+  }
+
+  function clearSettingsWarnings() {
+    settingsWarningSpecs = [];
+    renderSettingsNotices();
+  }
+
+  function setSettingsErrors(messages) {
+    settingsErrors = messages;
+    renderSettingsNotices();
+  }
+
+  function clearSettingsErrors() {
+    settingsErrors = [];
+    renderSettingsNotices();
+  }
+
+  function syncSettingsNext() {
+    const next = element("settings-next");
+    if (next) next.disabled = Boolean(pending) || settingsErrors.length > 0;
+  }
+
+  function clearSettingsErrorSlot() {
+    const slot = element("settings-error");
+    if (!slot) return;
+    slot.textContent = "";
+    slot.hidden = true;
   }
 
   function readNumber(value) {
@@ -1153,20 +1317,42 @@ function mountPage(root, orcaBridge) {
       release();
       disarmOnError();
       const lines = message.items.map(item => item.message);
-      element("status").textContent = lines.join("\n");
-      for (const item of message.items) {
-        if (item.field && editors.has(item.field)) fieldErrors.set(item.field, item.message);
+      if (action === "generate") {
+        element("status").textContent = lines.join("\n");
+        for (const item of message.items) {
+          if (item.field && editors.has(item.field)) fieldErrors.set(item.field, item.message);
+        }
+        for (const field of state.fields) syncField(field);
+        setStep("generate", "error");
+      } else {
+        element("status").textContent = "";
+        fieldErrors.clear();
+        for (const field of state.fields) syncField(field);
+        clearSettingsWarnings();
+        setSettingsErrors(lines);
+        clearSettingsErrorSlot();
+        setStep("settings", "error");
+        openStep("settings");
       }
-      for (const field of state.fields) syncField(field);
-      if (action === "generate") setStep("generate", "error");
-      else stepError("settings", lines.join("\n"));
       return;
     }
     if (message.type === "samples") {
-      const action = lastRequest;
-      release();
-      element("status").textContent = "";
-      const needsConfirmation = renderSamples(message);
+    const action = lastRequest;
+    release();
+    element("status").textContent = "";
+    if (message.preview) {
+      const previewWarnings = settingsWarnings(message);
+      clearSettingsErrors();
+      renderSettingsWarnings(previewWarnings);
+      clearSettingsErrorSlot();
+      setStepBadge("settings", "ok");
+      return;
+    }
+    const needsConfirmation = renderSamples(message);
+      const warnings = settingsWarnings(message);
+      clearSettingsErrors();
+      renderSettingsWarnings(warnings);
+      clearSettingsErrorSlot();
       if (action === "generate") {
         // The wizard already showed the plan; a partial range must not stop the
         // generation the user asked for, so confirm it in one more request.
@@ -1176,8 +1362,13 @@ function mountPage(root, orcaBridge) {
         }
         return;
       }
-      // A partially fitting plan still means the settings are valid: show the
-      // sample table and let the user continue, instead of freezing the wizard.
+      if (warnings.length) {
+        setStepBadge("settings", "ok");
+        openStep("settings");
+        return;
+      }
+      // The settings produced a valid plan without warnings: move on to the
+      // slicing preparation checks.
       setStep("settings", "ok");
       openStep("generate");
       runChecks();
@@ -1199,8 +1390,14 @@ function mountPage(root, orcaBridge) {
       element("status").textContent = [message.message, message.detail].filter(Boolean).join("\n");
       return;
     }
-    if (message.type === "settings_check" || message.type === "settings_event") {
+    if (message.type === "settings_check") {
       release();
+      return;
+    }
+    if (message.type === "settings_event") {
+      const canRefresh = !pending && !chain;
+      release();
+      if (canRefresh) refreshProfile();
       return;
     }
   }
@@ -1229,13 +1426,32 @@ function mountPage(root, orcaBridge) {
     event.preventDefault();
     orcaBridge.postMessage({type: "open_methodology"});
   };
+  for (const link of root.querySelectorAll("[data-support]")) {
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      const menu = link.closest("details");
+      if (menu) menu.open = false;
+      orcaBridge.postMessage({type: "open_support", site: link.dataset.support});
+    }, {signal});
+  }
   element("settings-defaults").onclick = () => {
     for (const key of Object.keys(overrides)) delete overrides[key];
     fieldErrors.clear();
     setStep("settings", "idle");
+    clearSettingsWarnings();
     for (const field of state.fields) syncField(field);
+    settingsPreviewDirty = true;
+    scheduleSettingsPreview();
   };
-  element("settings-next").onclick = () => request("inspect");
+  element("settings-next").onclick = () => {
+    clearTimeout(settingsPreviewTimer);
+    settingsPreviewTimer = undefined;
+    settingsPreviewDirty = false;
+    clearSettingsWarnings();
+    element("settings-error").textContent = "";
+    element("settings-error").hidden = true;
+    request("inspect");
+  };
   element("tool-next").onclick = () => {
     setStep("tool", "ok");
     openStep("settings");
@@ -1298,12 +1514,29 @@ function mountPage(root, orcaBridge) {
   }, {signal});
   element("check-again").onclick = runChecks;
   element("language").onchange = event => request("language", {language: event.target.value});
-  window.addEventListener("focus", refreshPreparation, {signal});
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshPreparation();
+  element("build-stamp").addEventListener("click", () => {
+    if (typeof orcaBridge.revealCalibrators !== "function") return;
+    buildStampClicks += 1;
+    if (buildStampClicks >= 5) {
+      buildStampClicks = 0;
+      orcaBridge.revealCalibrators();
+    }
   }, {signal});
-  root.host.addEventListener("calculator-activated", refreshPreparation, {signal});
-  root.host.addEventListener("pointerenter", refreshPreparation, {signal});
+  window.addEventListener("focus", activatePage, {signal});
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) activatePage();
+  }, {signal});
+  root.host.addEventListener("calculator-activated", activatePage, {signal});
+  root.host.addEventListener("pointerenter", activatePage, {signal});
+
+  const settingsDetails = element("step-settings");
+  if (settingsDetails) {
+    settingsDetails.addEventListener("toggle", () => {
+      if (!settingsDetails.open) return;
+      settingsPreviewDirty = true;
+      runSettingsPreview();
+    }, {signal});
+  }
 
   for (const details of root.querySelectorAll("details.step")) {
     const summary = details.querySelector(":scope > summary");
@@ -1330,8 +1563,9 @@ function mountPage(root, orcaBridge) {
   }, 1000);
   signal.addEventListener("abort", () => clearInterval(pollTimer), {once: true});
 
-  request("resume");
+  request("refresh");
   return () => {
     lifetime.abort();
+    clearTimeout(settingsPreviewTimer);
   };
 }

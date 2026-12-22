@@ -492,6 +492,12 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertIn('id="analysis-file-input"', html)
                 self.assertIn('id="analysis-status"', html)
                 self.assertIn('id="build-stamp"', html)
+                self.assertIn('id="settings-warnings"', html)
+                self.assertIn('id="support"', html)
+                self.assertIn('id="language-flag"', html)
+                for site in ("boosty", "donatex", "donate.stream"):
+                    self.assertIn(f'data-support="{site}"', html)
+                self.assertLess(html.index('id="support"'), html.index('id="methodology"'))
                 done_start = html.index('id="step-done"')
                 done_end = html.index('</details>', done_start)
                 self.assertNotIn('step-state', html[done_start:done_end])
@@ -512,6 +518,9 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertIn('id="profile-filament"', html)
                 self.assertNotIn('id="start_gcode"', html)
                 self.assertNotIn('id="end_gcode"', html)
+                with patch.object(controller.webbrowser, "open_new_tab", return_value=True) as open_support:
+                    page.on_message({"type": "open_support", "site": "boosty"})
+                    open_support.assert_called_once_with("https://boosty.to/dmitrysorkin/donate")
                 request = {"type": "generate", "webview_locale": "ru-RU",
                            "overrides": {"print_speed_mm_s": 40, "retract_speed_mm_s": 20}}
                 page.on_message({"type": "refresh", "webview_locale": "ru-RU", "filament_index": 1, "tool_index": 0})
@@ -525,6 +534,21 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertTrue(page.responses[-1]["multiple_filaments"])
                 self.assertEqual(page.responses[-1]["values"]["nozzle_temperature_c"][0], 215)
                 base_revision = page.responses[-1]["settings_revision"]
+                preview_start = len(page.responses)
+                page.on_message({"type": "preview", "webview_locale": "ru-RU"})
+                self.assertEqual(page.responses[-1]["type"], "samples")
+                self.assertTrue(page.responses[-1]["preview"])
+                self.assertFalse(any(item.get("type") == "state" for item in page.responses[preview_start:]))
+                page.on_message({"type": "preview", "webview_locale": "ru-RU",
+                                 "overrides": {"start_flow_mm3_s": "abc"}})
+                self.assertEqual(page.responses[-1]["type"], "errors")
+                self.assertEqual(page.responses[-1]["items"][0]["message"],
+                                 "Начальный расход: неправильный формат")
+                page.on_message({"type": "preview", "webview_locale": "ru-RU",
+                                 "overrides": {"start_flow_mm3_s": "999"}})
+                self.assertEqual(page.responses[-1]["type"], "errors")
+                self.assertEqual(page.responses[-1]["items"][0]["message"],
+                                 "Начальный расход: неправильное значение. Допустимый диапазон: 1–50")
                 page.on_lifecycle_event("preset_selected", None)
                 self.assertEqual(page.responses[-1], {"type": "settings_event"})
                 page.on_message({"type": "check_settings", "base_revision": base_revision})

@@ -187,7 +187,7 @@ class CalibrationController:
         if action in {"edit_draft", "clear_draft"}:
             self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
             return
-        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate", "select_tool"}:
+        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate", "select_tool", "preview"}:
             return
         catalog = messages(self.catalogs, "en", "auto", {})
         try:
@@ -212,6 +212,9 @@ class CalibrationController:
                 # Do not generate a job with values the form has not shown.
                 self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision,
                                    "requires_refresh": True})
+                return
+            if action == "preview":
+                self.calculate(message, action, snapshot, catalog)
                 return
             self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
                                 translation_loaded)
@@ -314,6 +317,7 @@ class CalibrationController:
         requires_confirmation = bool(output.omitted_count or output.warnings)
         self.post_message({
             "type": "samples", "plan_id": plan_id, "omitted": output.omitted_count,
+            "preview": action == "preview",
             "columns": list(output.samples.columns), "rows": [list(row) for row in output.samples.rows],
             "secondary": ({"columns": list(output.secondary.columns), "rows": [list(row) for row in output.secondary.rows]}
                           if output.secondary is not None else None),

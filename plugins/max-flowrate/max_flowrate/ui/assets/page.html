@@ -5,9 +5,19 @@
       <p id="profile" class="context"></p>
     </div>
     <div class="heading-actions">
+      <details id="support" class="support">
+        <summary class="button button-secondary" data-message="support.button"></summary>
+        <div class="support-content panel">
+          <a href="https://boosty.to/dmitrysorkin/donate" target="_blank" rel="noopener noreferrer" data-support="boosty">Boosty</a>
+          <a href="https://donatex.gg/donate/dmitry_sorkin" target="_blank" rel="noopener noreferrer" data-support="donatex">Donatex</a>
+          <a href="https://donate.stream/dmitrysorkin" target="_blank" rel="noopener noreferrer" data-support="donate.stream">Donate.stream</a>
+        </div>
+      </details>
       <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
       <details class="preferences">
-        <summary class="button button-secondary"><span data-message="view.preferences"></span></summary>
+        <summary id="language-summary" class="button button-secondary" aria-label="Language and translations">
+          <span id="language-flag" class="language-flag" aria-hidden="true"></span>
+        </summary>
         <div class="preferences-content panel">
           <label for="language" data-message="language"></label>
           <select id="language"></select>
@@ -52,6 +62,7 @@
           <table id="test-fields" class="params"><tbody></tbody></table>
           <p id="settings-error" class="step-error" hidden></p>
           <div class="step-actions">
+            <div id="settings-warnings" class="settings-warnings" role="status" hidden></div>
             <button id="settings-defaults" class="button button-quiet" type="button" data-message="wizard.defaults"></button>
             <button id="settings-next" class="button button-primary" type="button" data-message="wizard.next"></button>
           </div>

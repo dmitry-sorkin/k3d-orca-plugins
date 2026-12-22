@@ -108,9 +108,9 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                 "strings": strings,
                 "items": [
                     {"key": calibrator.key, "label": strings[calibrator.key],
-                     "in_development": calibrator.in_development}
+                     "in_development": calibrator.in_development,
+                     "hidden": calibrator.key not in VISIBLE_KEYS}
                     for calibrator in CALIBRATORS.values()
-                    if calibrator.key in VISIBLE_KEYS
                 ],
             })
         elif action == "open":

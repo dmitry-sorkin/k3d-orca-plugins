@@ -133,9 +133,11 @@ class CollectionTests(unittest.TestCase):
                 self.assertNotIn("iframe", catalog_html)
                 self.assertNotIn("<!-- calculator templates -->", catalog_html)
                 router.on_message({"type": "ready", "locale": "ru-RU"})
-                self.assertEqual([item["key"] for item in router.messages[-1]["items"]],
-                                 ["max-flowrate"])
-                self.assertFalse(router.messages[-1]["items"][0]["in_development"])
+                items = router.messages[-1]["items"]
+                self.assertEqual([item["key"] for item in items],
+                                 ["max-flowrate", "pressure-advance", "retraction", "accuracy"])
+                self.assertEqual([item["hidden"] for item in items], [False, True, True, True])
+                self.assertFalse(items[0]["in_development"])
                 self.assertEqual(router.messages[-1]["strings"]["title"], "K3D Kalibrators")
                 router.on_message({"type": "open", "key": "pressure-advance"})
                 self.assertEqual(router.messages[-1], {"type": "route", "key": "pressure-advance", "route_id": 1})

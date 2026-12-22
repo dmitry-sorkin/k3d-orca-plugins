@@ -3,11 +3,13 @@
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+import webbrowser
 
 import orca
 
 from ...common.assets import CalculatorView
 from ...common.calibrator import CalibrationController, CalibrationOutput, ResultTable
+from ...common.errors import CalibrationError
 from ...common.orca_workspace import resolve_workspace
 from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
@@ -33,6 +35,13 @@ CAPABILITY_NAME = "K3D Kalibrators"
 
 LEGACY_NAMES = (CAPABILITY_NAME, "K3D Calibrators", "K3D Max Flowrate")
 """Names accepted in the pipeline setting: the current one and the old one."""
+
+SUPPORT_URLS = {
+    "boosty": "https://boosty.to/dmitrysorkin/donate",
+    "donatex": "https://donatex.gg/donate/dmitry_sorkin",
+    "donate.stream": "https://donate.stream/dmitrysorkin",
+}
+"""Allow-listed project support pages the wizard may open."""
 
 
 class MaxFlowrateController(CalibrationController):
@@ -170,7 +179,40 @@ class MaxFlowrateController(CalibrationController):
             if kind == "load_analysis_csv":
                 self.load_analysis_csv(message)
                 return
+            if kind == "open_support":
+                self.open_support(message.get("site"))
+                return
         super().on_message(message)
+
+    @staticmethod
+    def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
+        """Use short field-prefixed messages for numeric wizard input errors."""
+        if error.key == "error.range":
+            field = catalog.get(f"field.{error.field}", error.field or "")
+            if error.values.get("format"):
+                message = format_message(catalog, "error.field_format", field=field)
+            else:
+                message = format_message(catalog, "error.field_range", field=field,
+                                         minimum=error.values.get("minimum", ""),
+                                         maximum=error.values.get("maximum", ""))
+            return {"field": error.field, "message": message}
+        return CalibrationController.localized_error(error, catalog)
+
+    def open_support(self, site: object) -> None:
+        """Open one of the fixed project-support pages in the system browser."""
+        url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
+        if url is None:
+            return
+        try:
+            if webbrowser.open_new_tab(url):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
+        self.post_message({
+            "type": "status",
+            "message": format_message(catalog, "support.unavailable", url=url),
+        })
 
     def save_analysis_csv(self, message: dict[str, Any]) -> None:
         """Ask for a save location and write the analysis CSV exported by the page."""

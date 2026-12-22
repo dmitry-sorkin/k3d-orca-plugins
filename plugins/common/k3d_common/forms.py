@@ -105,16 +105,20 @@ def parse_field(field: Field, value: object) -> object:
         return value
     try:
         number = float(str(value).replace(",", "."))
-        if not isfinite(number) or not (field.minimum <= number <= field.maximum or field.allow_zero and number == 0):
-            raise ValueError
-        if field.kind == "integer":
-            if not number.is_integer():
-                raise ValueError
-            return int(number)
-        return number
     except (TypeError, ValueError, OverflowError) as error:
         key = "error.range_or_zero" if field.allow_zero else "error.range"
-        raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum) from error
+        raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum,
+                               format=True) from error
+    if not isfinite(number) or not (field.minimum <= number <= field.maximum or field.allow_zero and number == 0):
+        key = "error.range_or_zero" if field.allow_zero else "error.range"
+        raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum)
+    if field.kind == "integer":
+        if not number.is_integer():
+            key = "error.range_or_zero" if field.allow_zero else "error.range"
+            raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum,
+                                   format=True)
+        return int(number)
+    return number
 
 
 def resolve_fields(fields: tuple[Field, ...], orca_values: dict[str, tuple[object, str]],
