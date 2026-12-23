@@ -37,6 +37,8 @@ class PressureAdvanceTests(unittest.TestCase):
             parameters = importlib.import_module("k3d_calibrators.pressure_advance.parameters")
             cls.controller_module = importlib.import_module("k3d_calibrators.pressure_advance.ui.controller")
             cls.placeholder = importlib.import_module("k3d_calibrators.common.placeholder")
+            cls.forms = forms
+            cls.parameters = parameters
         profile = {
             "firmware": "klipper", "bed_polygon": ((0, 0), (220, 0), (220, 220), (0, 220)),
             "printable_height_mm": 250, "nozzle_diameter_mm": 0.4,
@@ -47,6 +49,7 @@ class PressureAdvanceTests(unittest.TestCase):
         if errors:
             raise AssertionError([error.key for error in errors])
         cls.settings, cls.bed = parameters.settings_and_bed(values)
+        cls.values = values
 
     def render(self, settings):
         plan = self.tower.make_plan(settings, self.bed)
@@ -66,6 +69,64 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(gcode.count("SET_PRESSURE_ADVANCE ADVANCE="), 11)
         self.assertIn("; Z_HEIGHT: 30.200\n; LAYER_HEIGHT: 0.200\nSET_PRESSURE_ADVANCE ADVANCE=0.1", gcode)
         self.assertIn("; FEATURE: Outer wall", gcode)
+
+    def test_pa_step_defines_segment_count_and_perimeters_stay_fixed(self):
+        self.assertEqual(self.settings.segment_count, 11)
+        self.assertEqual(self.settings.perimeter_count, 2)
+        values = dict(self.values)
+        values["pa_step"] = 0.02
+        values["perimeter_count"] = 10
+        settings, _ = self.parameters.settings_and_bed(values)
+        self.assertEqual(settings.segment_count, 6)
+        self.assertEqual(settings.perimeter_count, 2)
+        values["pa_step"] = 0.001
+        settings, _ = self.parameters.settings_and_bed(values)
+        self.assertEqual(settings.segment_count, 101)
+        values["pa_step"] = 0.2
+        with self.assertRaises(self.error) as rejected:
+            self.parameters.settings_and_bed(values)
+        self.assertEqual(rejected.exception.key, "error.pa_step_range")
+        self.assertEqual(rejected.exception.field, "pa_step")
+
+    def test_pa_step_fields_use_profile_acceleration_and_keep_both_speeds(self):
+        fields = {field.key: field for field in self.parameters.FIELDS}
+        self.assertNotIn("segment_count", fields)
+        self.assertNotIn("perimeter_count", fields)
+        self.assertEqual(fields["pa_step"].default, 0.01)
+        self.assertEqual(fields["pa_step"].minimum, 0.001)
+        self.assertEqual(fields["pa_step"].maximum, 0.2)
+        self.assertEqual(fields["acceleration_mm_s2"].group, "printer")
+        self.assertFalse(fields["fast_speed_mm_s"].when)
+        self.assertFalse(fields["slow_speed_mm_s"].when)
+        self.assertEqual(fields["smooth_time_s"].when, ())
+        self.assertEqual(fields["goal"].default, "none")
+        keys = [field.key for field in self.parameters.FIELDS]
+        self.assertGreater(keys.index("goal"), keys.index("smooth_time_s"))
+        for key in ("smooth_start_s", "acceleration_start_mm_s2", "flow_start_mm3_s"):
+            self.assertGreater(keys.index(key), keys.index("goal"))
+
+    def test_speed_difference_is_at_least_20_mm_s(self):
+        values = dict(self.values)
+        values["slow_speed_mm_s"] = 81
+        values["fast_speed_mm_s"] = 100
+        with self.assertRaises(self.error) as rejected:
+            self.parameters.settings_and_bed(values)
+        self.assertEqual(rejected.exception.key, "error.speed_difference")
+        self.assertEqual(rejected.exception.field, "slow_speed_mm_s")
+        self.assertEqual(rejected.exception.values["minimum"], 20)
+        values["slow_speed_mm_s"] = 80
+        self.parameters.settings_and_bed(values)
+
+    def test_flow_goal_requires_20_speed_difference_and_reports_minimum_flow(self):
+        settings = replace(self.settings, goal=self.tower.Goal.FLOW, goal_start=5, goal_end=20)
+        with self.assertRaises(self.error) as rejected:
+            self.tower.make_plan(settings, self.bed)
+        self.assertEqual(rejected.exception.key, "error.flow_speed_delta")
+        self.assertEqual(rejected.exception.field, "flow_start_mm3_s")
+        self.assertEqual(rejected.exception.values["minimum"], 20)
+        required = rejected.exception.values["flow"]
+        self.assertGreater(required, 5)
+        self.render(replace(settings, goal_start=required))
 
     def test_commands_for_three_firmwares_and_smoothing_limit(self):
         for firmware, command in (("marlin", "M900 K0.1"), ("klipper", "SET_PRESSURE_ADVANCE ADVANCE=0.1"),
@@ -158,7 +219,7 @@ class PressureAdvanceTests(unittest.TestCase):
             (plan.raft_outline + plan.raft_fill, plan.raft_line_width_mm), (plan.purge_path, plan.purge_line_width_mm),
         )))
         for override, field in (({"z_offset_mm": -0.2}, "z_offset_mm"),
-                                ({"printable_height_mm": 30}, "segment_count"),
+                                ({"printable_height_mm": 30}, "pa_step"),
                                 ({"tower_width_mm": 220}, "tower_width_mm")):
             with self.subTest(field=field), self.assertRaises(self.error) as rejected:
                 self.render(replace(self.settings, **override))
@@ -173,7 +234,7 @@ class PressureAdvanceTests(unittest.TestCase):
             with self.assertRaisesRegex(self.error, "error.tower_budget") as error:
                 self.tower.make_plan(settings, self.bed)
             zigzag.assert_not_called()
-        self.assertEqual(error.exception.field, "segment_count")
+        self.assertEqual(error.exception.field, "pa_step")
         self.assertEqual(error.exception.values["layers"], 200_000)
 
     def test_multi_tool_printer_selects_the_test_tool(self):

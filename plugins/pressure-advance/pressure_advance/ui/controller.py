@@ -73,7 +73,7 @@ class PressureAdvanceController(CalibrationController):
     methodology_url = "https://k3d.tech/calibrations/la/"
     fields = FIELDS
     catalogs = CATALOGS
-    preferences_filename = "pressure_advance_language.json"
+    preferences_filename = "language.json"
 
     def __init__(self, post_message: Callable[[dict[str, Any]], None],
                  session: CalibrationSession | None = None) -> None:
@@ -142,14 +142,72 @@ class PressureAdvanceController(CalibrationController):
         """Tell whether the project has no model that would be replaced."""
         return not orca.host.model().objects()
 
+    @staticmethod
+    def prepared_bodies() -> list[Path]:
+        """List prepared PA bodies in this and earlier plugin storage folders."""
+        own = Path(orca.host.plugin.storage()) / BODY_NAME
+        folder = own.parent
+        try:
+            found = {path for path in folder.parent.glob(f"*/{own.name}") if path.is_file()}
+        except OSError:
+            found = set()
+        if own.is_file():
+            found.add(own)
+        return sorted(found)
+
+    @classmethod
+    def preparation_ready(cls) -> bool:
+        """Tell whether a calibration body is waiting for the next slice."""
+        return bool(cls.prepared_bodies())
+
+    @classmethod
+    def reset_preparation(cls) -> None:
+        """Disarm the next slice by removing every prepared PA body."""
+        for path in cls.prepared_bodies():
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def on_lifecycle_event(self, event: object, context: object) -> None:
+        """Refresh the preparation indicator on any lifecycle change."""
+        try:
+            self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
+        except Exception:  # noqa: BLE001 - a transient host error must not break events
+            pass
+        super().on_lifecycle_event(event, context)
+
     def on_message(self, message: Any) -> None:
         """Answer the wizard checks, then defer everything else to the base."""
         if isinstance(message, dict):
             self.log_action(str(message.get("type")))
-        if isinstance(message, dict) and message.get("type") in {"check_plate", "check_pipeline"}:
-            self.answer_check(str(message["type"]))
-            return
+        if isinstance(message, dict):
+            kind = message.get("type")
+            if kind in {"check_plate", "check_pipeline"}:
+                self.answer_check(str(kind))
+                return
+            if kind == "preparation_status":
+                self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
+                return
+            if kind == "reset_preparation":
+                self.reset_preparation()
+                self.post_message({"type": "preparation", "prepared": False})
+                return
         super().on_message(message)
+
+    @staticmethod
+    def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
+        """Use short field-prefixed messages for numeric wizard input errors."""
+        if error.key == "error.range":
+            field = catalog.get(f"field.{error.field}", error.field or "")
+            if error.values.get("format"):
+                message = format_message(catalog, "error.field_format", field=field)
+            else:
+                message = format_message(catalog, "error.field_range", field=field,
+                                         minimum=error.values.get("minimum", ""),
+                                         maximum=error.values.get("maximum", ""))
+            return {"field": error.field, "message": message}
+        return CalibrationController.localized_error(error, catalog)
 
     def logged_reply(self, post: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
         """Return a callback that logs the reply type and then sends it."""
@@ -243,10 +301,35 @@ class PressureAdvanceController(CalibrationController):
         self.model_name = pa_model_name(settings)
         self.extruder_slot = snapshot.filament_index + 1
 
-        sections = ResultTable(("segment", "pa", "z"), tuple(
-            (segment.number, pressure_advance_value(segment.coefficient), rounded(segment.first_z_mm, 3))
-            for segment in plan.segments
-        ))
+        def range_text(first: float, last: float) -> str:
+            return f"{pressure_advance_value(first)}–{pressure_advance_value(last)}"
+
+        def list_text(values: object) -> str:
+            return ", ".join(pressure_advance_value(value) for value in values)
+
+        if settings.goal == Goal.SMOOTH_TIME:
+            smooth_time = list_text(face.goal_value for face in plan.faces)
+        elif settings.firmware == "klipper":
+            smooth_time = pressure_advance_value(settings.smooth_time_s)
+        else:
+            smooth_time = "—"
+        extra_column = {Goal.ACCELERATION: "acceleration", Goal.FLOW: "goal_flow"}.get(settings.goal)
+        columns = ["segment", "pa", "smooth_time"]
+        if extra_column:
+            columns.append(extra_column)
+        columns.append("height")
+        rows = []
+        for index, segment in enumerate(plan.segments):
+            if index + 1 < len(plan.segments):
+                end_z = plan.segments[index + 1].first_z_mm - plan.layer_height_mm
+            else:
+                end_z = segment.first_z_mm + (plan.layers_per_segment - 1) * plan.layer_height_mm
+            row = [segment.number, pressure_advance_value(segment.coefficient), smooth_time]
+            if extra_column:
+                row.append(list_text(face.goal_value for face in plan.faces))
+            row.append(range_text(segment.first_z_mm, end_z))
+            rows.append(tuple(row))
+        sections = ResultTable(tuple(columns), tuple(rows))
         goal_columns = {Goal.NONE: "slow_length", Goal.SMOOTH_TIME: "smooth_time", Goal.ACCELERATION: "acceleration",
                         Goal.FLOW: "commanded_flow"}
         speed_limited = any(face.reachable_speed_mm_s < face.fast_speed_mm_s for face in plan.faces)
@@ -264,8 +347,6 @@ class PressureAdvanceController(CalibrationController):
         notes = []
         if plan.tower_width_mm > settings.tower_width_mm:
             notes.append(CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)}))
-        if plan.speed_delta_low:
-            notes.append(CalibrationNote("result.speed_delta_low", {"threshold": settings.min_speed_delta_mm_s}))
         if speed_limited:
             notes.append(CalibrationNote("result.speed_unreachable", {}))
         prefix = f"K3D_PA_{plan.segments[0].coefficient:g}-{plan.segments[-1].coefficient:g}_{settings.goal.value}"
@@ -322,6 +403,7 @@ class PressureAdvanceController(CalibrationController):
         placeholder = write_placeholder(storage, self.model_name, self.footprint,
                                         extruder_slot=self.extruder_slot)
         open_in_current_orca(placeholder)
+        self.post_message({"type": "preparation", "prepared": True})
         self.post_message({
             "type": "wizard_done",
             "message": format_message(catalog, "wizard.generate.done"),

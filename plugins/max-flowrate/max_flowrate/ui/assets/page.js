@@ -20,6 +20,7 @@ function mountPage(root, orcaBridge) {
   let prepared = false;
   let analysisLength;
   let analysisSignature = "";
+  let analysisSourceRows = [];
   let analysisStates = [];
   let analysisMor = Infinity;
   let pendingAnalysisSave = null;
@@ -1021,6 +1022,7 @@ function mountPage(root, orcaBridge) {
       mass: "",
       skip: false,
     }));
+    analysisSourceRows = dataRows.map(row => ({...row}));
     rebuildAnalysisTable(dataRows);
   }
 
@@ -1436,23 +1438,18 @@ function mountPage(root, orcaBridge) {
 
   function resetAnalysis() {
     element("analysis-reference-mass").value = "";
-    const table = element("analysis-table");
-    if (table) {
-      for (const row of table.querySelectorAll("tbody tr")) {
-        const cells = row.querySelectorAll("td");
-        if (cells.length < 6) continue;
-        const mass = cells[2].querySelector("input");
-        if (mass) mass.value = "";
-        const skip = cells[3].querySelector("input");
-        if (skip) skip.checked = false;
-      }
-    }
     element("analysis-chart-min").value = "88";
     element("analysis-chart-max").value = "102";
     chartMin = 88;
     chartMax = 102;
     setAnalysisStatus("");
-    updateAnalysis();
+    const printDone = stepState("print")?.dataset.state === "ok";
+    if (printDone && analysisSourceRows.length) {
+      rebuildAnalysisTable(analysisSourceRows.map(row => ({...row})));
+    } else {
+      analysisSignature = "";
+      rebuildAnalysisTable([{number: 1, flow: "", mass: "", skip: false}]);
+    }
   }
 
   function renderSamples(message) {
@@ -1619,13 +1616,7 @@ function mountPage(root, orcaBridge) {
         }
         return;
       }
-      if (warnings.length) {
-        setStepBadge("settings", "ok");
-        openStep("settings");
-        return;
-      }
-      // The settings produced a valid plan without warnings: move on to the
-      // slicing preparation checks.
+      // Warnings are informational and must not block the calibration flow.
       setStep("settings", "ok");
       openStep("generate");
       runChecks();

@@ -16,7 +16,7 @@ from .firmware import FIRMWARES
 from .forms import Field, field_schema, resolve_fields
 from .jobs import save_job
 from .locale import host_locale, normalize_locale
-from .preferences import TranslationPreferences, TranslationState
+from .preferences import TranslationPreferences, TranslationState, notify_language_changed, register_language_listener
 from .preview import open_in_current_preview
 from .profiles import OrcaSnapshot, read_snapshot
 from .session import CalibrationSession
@@ -65,6 +65,13 @@ SETTINGS_EVENTS = tuple(
 KEEP_CONFIRMED_SETTINGS = {"resume", "language", "translation", "clear_translations"}
 """Actions that keep the last confirmed snapshot when the Orca profile changes."""
 
+SUPPORT_URLS = {
+    "boosty": "https://boosty.to/dmitrysorkin/donate",
+    "donatex": "https://donatex.gg/donate/dmitry_sorkin",
+    "donate.stream": "https://donate.stream/dmitrysorkin",
+}
+"""Allow-listed project support pages the pages may open."""
+
 
 class CalibrationController:
     """Adapt one browser view to the shared session, profiles and job renderer.
@@ -83,6 +90,8 @@ class CalibrationController:
     def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession) -> None:
         self.post_message = post_message
         self.session = session
+        self.webview_locale: str | None = None
+        register_language_listener(self)
 
     def disconnect(self) -> None:
         """Detach this view from shared notifications and retain the session draft."""
@@ -178,8 +187,13 @@ class CalibrationController:
         if not isinstance(message, dict) or not isinstance(message.get("type"), str):
             return
         action = message["type"]
+        if isinstance(message.get("webview_locale"), str):
+            self.webview_locale = message["webview_locale"]
         if action == "open_methodology":
             self.open_methodology()
+            return
+        if action == "open_support":
+            self.open_support(message.get("site"))
             return
         if action == "check_settings":
             self.check_settings(message)
@@ -216,6 +230,8 @@ class CalibrationController:
             if action == "preview":
                 self.calculate(message, action, snapshot, catalog)
                 return
+            if action in {"language", "translation", "clear_translations"}:
+                notify_language_changed(self)
             self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
                                 translation_loaded)
             if use_confirmed:
@@ -246,6 +262,22 @@ class CalibrationController:
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
         self.post_message({"type": "status", "message": format_message(catalog, "methodology.unavailable", url=url)})
 
+    def open_support(self, site: object) -> None:
+        """Open one of the fixed project-support pages in the system browser."""
+        url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
+        if url is None:
+            return
+        try:
+            if webbrowser.open_new_tab(url):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
+        self.post_message({
+            "type": "status",
+            "message": format_message(catalog, "support.unavailable", url=url),
+        })
+
     def _apply_translation_action(self, storage: TranslationPreferences, preferences: TranslationState,
                                   action: str, message: dict[str, Any]) -> bool:
         """Apply a language selection or upload and report whether to show the import status."""
@@ -264,8 +296,21 @@ class CalibrationController:
             translation_loaded = True
         elif action == "clear_translations":
             preferences.update(storage.defaults())
-            storage.save(preferences)
+        storage.save(preferences)
         return translation_loaded
+
+    def refresh_language(self) -> None:
+        """Re-render this open page after another calibrator changed the language."""
+        snapshot = self.session.snapshot
+        form_state = self.session.form_state
+        if snapshot is None or not form_state:
+            return
+        storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
+        preferences = storage.read()
+        app_language, auto_language_label = host_locale(orca.host, self.webview_locale)
+        catalog = messages(self.catalogs, app_language, preferences["language"], preferences["custom"])
+        revision = form_state.get("settings_revision") or snapshot.revision()
+        self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label, False)
 
     def _publish_state(self, snapshot: OrcaSnapshot, revision: str, catalog: dict[str, str],
                        preferences: TranslationState, app_language: str, auto_language_label: str,

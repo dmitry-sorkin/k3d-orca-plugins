@@ -3,6 +3,34 @@
 import json
 from pathlib import Path
 from typing import TypedDict
+import weakref
+
+
+_LANGUAGE_LISTENERS: "weakref.WeakSet[object]" = weakref.WeakSet()
+"""Live pages that should receive a language change made in another page."""
+
+
+def register_language_listener(listener: object) -> None:
+    """Register a page controller for cross-calibrator locale updates."""
+    _LANGUAGE_LISTENERS.add(listener)
+
+
+def notify_language_changed(source: object | None = None) -> None:
+    """Refresh every other open page after a shared language change."""
+    source_session = getattr(source, "session", None)
+    for listener in list(_LANGUAGE_LISTENERS):
+        if listener is source:
+            continue
+        if source_session is not None and getattr(listener, "session", None) is source_session:
+            # Other views share one session and receive its normal state update.
+            continue
+        refresh = getattr(listener, "refresh_language", None)
+        if refresh is None:
+            continue
+        try:
+            refresh()
+        except Exception:  # noqa: BLE001 - a hidden page must not break the active one
+            pass
 
 
 class TranslationState(TypedDict):

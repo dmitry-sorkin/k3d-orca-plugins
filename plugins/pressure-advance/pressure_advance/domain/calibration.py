@@ -8,7 +8,7 @@ The plan records the settings actually sent to the firmware after rounding.
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
-from math import inf, sqrt
+from math import ceil, inf, sqrt
 
 from ...common.errors import CalibrationError
 from ...common.extrusion import Bead
@@ -36,6 +36,9 @@ MAX_SEPARATOR_OFFSET_MM = 0.2
 
 MAX_FAST_SPEED_MM_S = 1000
 """Upper bound for explicit and flow-derived fast moves."""
+
+MIN_SPEED_DIFFERENCE_MM_S = 20
+"""Minimum gap between the slow and fast speeds in the test."""
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,25 @@ def raft_path(center: Point, raft_size_mm: float, nominal_width_mm: float) -> tu
         raise CalibrationError("error.tower_width", "tower_width_mm") from error
 
 
+def flow_start_for_speed_difference(extrusion_area_mm2: float, slow_speed_mm_s: float,
+                                    max_speed_delta_mm_s: float,
+                                    minimum_speed_delta_mm_s: float) -> float:
+    """Return the smallest initial flow giving every face the required speed gap."""
+    def difference(flow_mm3_s: float) -> float:
+        fast = commanded_speed_mm_s(flow_mm3_s / extrusion_area_mm2)
+        slow = commanded_speed_mm_s(max(slow_speed_mm_s, fast - max_speed_delta_mm_s))
+        return fast - slow
+
+    low, high = 0.0, 200.0
+    for _ in range(60):
+        mid = (low + high) / 2
+        if difference(mid) >= minimum_speed_delta_mm_s:
+            high = mid
+        else:
+            low = mid
+    return ceil(high * 10) / 10
+
+
 def make_plan(settings: Settings, bed: Bed, *,
               axis_speed_limits_mm_s: tuple[float, float] = (inf, inf),
               axis_acceleration_limits_mm_s2: tuple[float, float] = (inf, inf)) -> Plan:
@@ -178,16 +200,21 @@ def make_plan(settings: Settings, bed: Bed, *,
     layer_count = layers_per_segment * settings.segment_count
     total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
     if settings.printable_height_mm > 0 and total_height_mm > settings.printable_height_mm:
-        raise CalibrationError("error.tower_height", "segment_count", height=rounded(total_height_mm, 2),
+        raise CalibrationError("error.tower_height", "pa_step", height=rounded(total_height_mm, 2),
                                limit=settings.printable_height_mm)
     # Each face can emit three moves and one firmware setting. Allow two
     # perimeter tags and one connector, plus layer tags, Z, PA and fan.
     lines_per_wall_layer = 5 + settings.perimeter_count * (3 + len(FACE_DIRECTIONS) * 4)
-    require_tower_budget(layer_count, lines_per_wall_layer)
+    try:
+        require_tower_budget(layer_count, lines_per_wall_layer)
+    except CalibrationError as error:
+        if error.field == "segment_count":
+            raise CalibrationError(error.key, "pa_step", **error.values) from None
+        raise
 
     coefficients = steps(settings.pa_start, settings.pa_end, settings.segment_count, PRESSURE_ADVANCE_DECIMAL_PLACES)
     if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
-        raise CalibrationError("error.pa_resolution", "segment_count")
+        raise CalibrationError("error.pa_resolution", "pa_step")
 
     tower_width_mm = settings.tower_width_mm
     bead = Bead(wall_width_mm, layer_height_mm, settings.fast_speed_mm_s)
@@ -247,6 +274,14 @@ def make_plan(settings: Settings, bed: Bed, *,
     if settings.goal == Goal.FLOW and settings.goal_start != settings.goal_end:
         if len({round(face.commanded_flow_mm3_s, 3) for face in faces}) != len(faces):
             raise CalibrationError("error.goal_resolution", "goal")
+    if settings.goal == Goal.FLOW and any(
+            face.fast_speed_mm_s - face.slow_speed_mm_s < MIN_SPEED_DIFFERENCE_MM_S for face in faces):
+        required_flow = flow_start_for_speed_difference(
+            extrusion_area_mm2, settings.slow_speed_mm_s,
+            settings.max_speed_delta_mm_s, MIN_SPEED_DIFFERENCE_MM_S,
+        )
+        raise CalibrationError("error.flow_speed_delta", "flow_start_mm3_s",
+                               minimum=MIN_SPEED_DIFFERENCE_MM_S, flow=required_flow)
 
     working_area = bed.working_area()
     center = ((working_area.min_x + working_area.max_x) / 2, (working_area.min_y + working_area.max_y) / 2)

@@ -5,9 +5,19 @@
       <p id="profile" class="context"></p>
     </div>
     <div class="heading-actions">
+      <details id="support" class="support">
+        <summary class="button button-secondary" data-message="support.button"></summary>
+        <div class="support-content panel">
+          <a href="https://boosty.to/dmitrysorkin/donate" target="_blank" rel="noopener noreferrer" data-support="boosty">Boosty</a>
+          <a href="https://donatex.gg/donate/dmitry_sorkin" target="_blank" rel="noopener noreferrer" data-support="donatex">Donatex</a>
+          <a href="https://donate.stream/dmitrysorkin" target="_blank" rel="noopener noreferrer" data-support="donate.stream">Donate.stream</a>
+        </div>
+      </details>
       <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
       <details class="preferences">
-        <summary class="button button-secondary"><span data-message="view.preferences"></span></summary>
+        <summary id="language-summary" class="button button-secondary" aria-label="Language and translations">
+          <span id="language-flag" class="language-flag" aria-hidden="true"></span>
+        </summary>
         <div class="preferences-content panel">
           <label for="language" data-message="language"></label>
           <select id="language"></select>
@@ -18,28 +28,7 @@
 
   <ol class="steps">
     <li class="step-item">
-      <details id="step-settings" class="step" open>
-        <summary>
-          <span class="step-title" data-message="wizard.step.settings"></span>
-          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
-        </summary>
-        <div class="step-body">
-          <div id="test-fields" class="form-grid"></div>
-          <details class="advanced">
-            <summary data-message="wizard.extras"></summary>
-            <div id="extra-fields" class="form-grid"></div>
-          </details>
-          <p id="settings-error" class="step-error" hidden></p>
-          <div class="step-actions">
-            <button id="settings-defaults" class="button button-quiet" type="button" data-message="wizard.defaults"></button>
-            <button id="settings-next" class="button button-primary" type="button" data-message="wizard.next"></button>
-          </div>
-        </div>
-      </details>
-    </li>
-
-    <li class="step-item">
-      <details id="step-tool" class="step">
+      <details id="step-tool" class="step" open>
         <summary>
           <span class="step-title" data-message="wizard.step.tool"></span>
           <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
@@ -49,12 +38,27 @@
             <label for="tool-select" data-message="tool.select"></label>
             <select id="tool-select"></select>
           </div>
-          <dl class="profile-details">
-            <div>
-              <dt data-message="filament"></dt>
-              <dd id="profile-filament"></dd>
-            </div>
-          </dl>
+          <table class="profile-details">
+            <colgroup>
+              <col>
+              <col>
+              <col>
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" data-message="profile.printer"></th>
+                <th scope="col" data-message="profile.filament"></th>
+                <th scope="col" data-message="profile.print"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td id="profile-printer"></td>
+                <td id="profile-filament"></td>
+                <td id="profile-process"></td>
+              </tr>
+            </tbody>
+          </table>
           <p id="tool-error" class="step-error" hidden></p>
           <div class="step-actions">
             <button id="tool-next" class="button button-primary" type="button" data-message="wizard.next"></button>
@@ -64,32 +68,20 @@
     </li>
 
     <li class="step-item">
-      <details id="step-plate" class="step">
+      <details id="step-settings" class="step">
         <summary>
-          <span class="step-title" data-message="wizard.step.plate"></span>
+          <span class="step-title" data-message="wizard.step.settings"></span>
           <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
         </summary>
         <div class="step-body">
-          <p id="plate-message"></p>
-          <p id="plate-hint" class="step-hint" hidden></p>
-          <div class="step-actions">
-            <button id="plate-check" class="button button-secondary" type="button" data-message="wizard.recheck"></button>
-          </div>
-        </div>
-      </details>
-    </li>
-
-    <li class="step-item">
-      <details id="step-pipeline" class="step">
-        <summary>
-          <span class="step-title" data-message="wizard.step.pipeline"></span>
-          <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
-        </summary>
-        <div class="step-body">
-          <p id="pipeline-message"></p>
-          <p id="pipeline-hint" class="step-hint" hidden></p>
-          <div class="step-actions">
-            <button id="pipeline-check" class="button button-secondary" type="button" data-message="wizard.recheck"></button>
+          <table id="test-fields" class="params">
+            <tbody></tbody>
+    </table>
+    <p id="settings-error" class="step-error" hidden></p>
+    <div class="step-actions">
+      <div id="settings-warnings" class="settings-warnings" role="status" hidden></div>
+      <button id="settings-defaults" class="button button-quiet" type="button" data-message="wizard.defaults"></button>
+            <button id="settings-next" class="button button-primary" type="button" data-message="wizard.next"></button>
           </div>
         </div>
       </details>
@@ -102,6 +94,13 @@
           <span class="step-state" data-state="idle"><span class="step-glyph"></span></span>
         </summary>
         <div class="step-body">
+          <div class="preparation-checks">
+            <span id="flag-prepared" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.prepared"></span></span>
+            <span id="flag-plate" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.plate"></span></span>
+            <span id="flag-pipeline" class="check-flag" data-state="idle"><span class="check-dot"></span><span class="check-label" data-message="wizard.flag.pipeline"></span></span>
+          </div>
+          <p id="plate-hint" class="step-hint" hidden></p>
+          <p id="pipeline-hint" class="step-hint" hidden></p>
           <p id="generate-message" class="step-hint" hidden></p>
           <section id="results" class="results" hidden>
             <div class="table-container"><table id="samples"></table></div>
@@ -109,11 +108,15 @@
             <p id="omitted" role="status" hidden></p>
           </section>
           <div class="step-actions">
-            <button id="generate" class="button button-primary" type="button" data-message="wizard.generate"></button>
+            <span id="busy" class="busy" role="status" aria-live="polite"></span>
+            <button id="check-again" class="button button-quiet" type="button" data-message="wizard.recheck"></button>
+            <button id="reset-preparation" class="button button-quiet" type="button" data-message="wizard.reset_preparation" disabled></button>
+            <button id="generate" class="button button-primary" type="button" data-message="wizard.generate" disabled></button>
           </div>
           <p id="status" role="status"></p>
         </div>
       </details>
     </li>
   </ol>
+  <div id="build-stamp" class="build-stamp" aria-hidden="true"></div>
 </main>

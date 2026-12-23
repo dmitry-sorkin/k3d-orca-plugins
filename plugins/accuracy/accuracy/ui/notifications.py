@@ -163,7 +163,7 @@ class AccuracyNotifications:
         if not key or key == self.last_warning:
             self.last_warning = key
             return
-        saved = TranslationPreferences(storage.root).read()
+        saved = TranslationPreferences(orca.host.plugin.storage()).read()
         auto, _ = host_locale(orca.host, self.webview_locale)
         catalog = messages(CATALOGS, auto, saved["language"], saved["custom"])
         push(orca.host.ui.NotificationLevel.WarningNotificationLevel,

@@ -14,7 +14,7 @@ import orca
 from ...common.assets import CalculatorView
 from ...common.errors import CalibrationError
 from ...common.locale import host_locale, load_catalogs
-from ...common.preferences import TranslationPreferences
+from ...common.preferences import TranslationPreferences, notify_language_changed, register_language_listener
 from ...common.preview import open_in_current_orca
 from ...common.profiles import read_snapshot
 from ...common.translations import format_message, language_choices, messages, read_translation
@@ -99,6 +99,8 @@ class AccuracyController:
         self.send = send
         self.pending = None
         self.catalog = CATALOGS["en"]
+        self.webview_locale: str | None = None
+        register_language_listener(self)
 
     def get_ui(self) -> str:
         """Render the reusable form for the dedicated Orca page."""
@@ -108,6 +110,8 @@ class AccuracyController:
         """Dispatch UI actions using the current plugin callback's storage."""
         if not isinstance(message, dict) or not isinstance(message.get("type"), str):
             return
+        if isinstance(message.get("webview_locale"), str):
+            self.webview_locale = message["webview_locale"]
         try:
             storage = AccuracyStorage(orca.host.plugin.storage())
             action = message["type"]
@@ -151,7 +155,7 @@ class AccuracyController:
 
     def state(self, storage: AccuracyStorage, action: str, payload: dict) -> None:
         """Load locale and project context without resetting an active draft."""
-        preferences = TranslationPreferences(storage.root)
+        preferences = TranslationPreferences(orca.host.plugin.storage())
         saved = preferences.read()
         if action == "language" and payload.get("language") in ["auto", *language_choices(saved["custom"])]:
             saved["language"] = payload["language"]
@@ -166,11 +170,18 @@ class AccuracyController:
             preferences.save(saved)
         auto, _ = host_locale(orca.host, payload.get("webview_locale"))
         self.catalog = messages(CATALOGS, auto, saved["language"], saved["custom"])
+        if action in {"language", "translation", "clear_translations"}:
+            notify_language_changed(self)
         self.send({"type": "state", "strings": self.catalog, "language": saved["language"],
                    "languages": language_choices(saved["custom"]), "history": self.history(storage),
                    "profile": profile(), "dimensions": [asdict(item) for item in DIMENSIONS],
                    "has_translations": bool(saved["custom"]), "methodology_url": METHOD,
                    **({"images": DIMENSION_GUIDE} if action == "ready" else {})})
+
+    def refresh_language(self) -> None:
+        """Re-render this open page after another calibrator changed the language."""
+        storage = AccuracyStorage(orca.host.plugin.storage())
+        self.state(storage, "refresh", {"webview_locale": self.webview_locale})
 
     @staticmethod
     def history(storage: AccuracyStorage) -> list[dict]:

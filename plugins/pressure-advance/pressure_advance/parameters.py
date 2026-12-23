@@ -1,9 +1,12 @@
 """Form schema, defaults and conditional inputs for the PA tower."""
 
+from decimal import Decimal, ROUND_HALF_UP
+
 from ..common.firmware import FIRMWARES
 from ..common.forms import Field
 from ..common.geometry import Bed
-from .domain.calibration import MAX_FAST_SPEED_MM_S, Goal, Settings
+from ..common.errors import CalibrationError
+from .domain.calibration import MAX_FAST_SPEED_MM_S, MIN_SPEED_DIFFERENCE_MM_S, Goal, Settings
 
 
 FIELDS = (
@@ -14,6 +17,7 @@ FIELDS = (
     Field("nozzle_diameter_mm", "printer", "number", "mm", 0.1, 2),
     Field("z_offset_mm", "printer", "number", "mm", -0.5, 0.5, 0),
     Field("travel_speed_mm_s", "printer", "number", "mm/s", 5, 1000, 200),
+    Field("acceleration_mm_s2", "printer", "number", "mm/s²", 500, 50000, 5000),
     Field("relative_extrusion", "printer", "boolean", default=True),
     Field("firmware_retraction", "printer", "boolean", default=False),
     Field("klipper_object_definition", "printer", "boolean", default=False, when=(("firmware", ("klipper",)),)),
@@ -28,15 +32,11 @@ FIELDS = (
     Field("flow_percent", "filament", "number", "%", 1, 200, 100),
     Field("pa_start", "test", "number", "", 0, 2, 0),
     Field("pa_end", "test", "number", "", 0, 2, 0.1),
-    Field("segment_count", "test", "integer", "", 2, 100, 11),
-    Field("goal", "test", "choice", default=Goal.NONE.value, choices=tuple(goal.value for goal in Goal)),
+    Field("pa_step", "test", "number", "", 0.001, 0.2, 0.01),
     Field("slow_speed_mm_s", "test", "number", "mm/s", 5, 500, 30),
-    Field("fast_speed_mm_s", "test", "number", "mm/s", 5, MAX_FAST_SPEED_MM_S, 100,
-          when=(("goal", ("none", "smooth_time", "acceleration")),)),
-    Field("acceleration_mm_s2", "test", "number", "mm/s²", 500, 50000, 5000),
-    Field("smooth_time_s", "test", "number", "s", 0.005, 0.2, 0.04,
-          when=(("firmware", ("klipper",)), ("goal", ("none", "acceleration", "flow")))),
-    Field("perimeter_count", "test", "integer", "", 1, 10, 2),
+    Field("fast_speed_mm_s", "test", "number", "mm/s", 5, MAX_FAST_SPEED_MM_S, 100),
+    Field("smooth_time_s", "test", "number", "s", 0.005, 0.2, 0.04),
+    Field("goal", "test", "choice", default=Goal.NONE.value, choices=tuple(goal.value for goal in Goal)),
     Field("smooth_start_s", "test", "number", "s", 0.005, 0.2, 0.02, when=(("goal", ("smooth_time",)),)),
     Field("smooth_end_s", "test", "number", "s", 0.005, 0.2, 0.05, when=(("goal", ("smooth_time",)),)),
     Field("acceleration_start_mm_s2", "test", "number", "mm/s²", 500, 50000, 1000, when=(("goal", ("acceleration",)),)),
@@ -47,7 +47,7 @@ FIELDS = (
     Field("layer_height_limit_mm", "advanced", "number", "mm", 0.1, 10, 0.3),
     Field("tower_width_mm", "advanced", "number", "mm", 10, 1000, 40),
     Field("slow_line_length_mm", "advanced", "number", "mm", 0.1, 1000, 2),
-    Field("min_speed_delta_mm_s", "advanced", "number", "mm/s", 0, 1000, 10),
+    Field("min_speed_delta_mm_s", "advanced", "number", "mm/s", 0, 1000, 20),
     Field("max_speed_delta_mm_s", "advanced", "number", "mm/s", 10, 1000, 100, when=(("goal", ("flow",)),)),
     Field("start_gcode", "machine_code", "code"),
     Field("end_gcode", "machine_code", "code"),
@@ -68,6 +68,16 @@ def settings_and_bed(values: dict[str, object]) -> tuple[Settings, Bed]:
     bed = Bed(options.pop("bed_polygon"), options.pop("bed_exclusions"))
     goal = Goal(options.pop("goal"))
     options["goal"] = goal
+    if float(options["fast_speed_mm_s"]) - float(options["slow_speed_mm_s"]) < MIN_SPEED_DIFFERENCE_MM_S:
+        raise CalibrationError("error.speed_difference", "slow_speed_mm_s",
+                               minimum=MIN_SPEED_DIFFERENCE_MM_S)
+    options["perimeter_count"] = 2
+    pa_step = Decimal(str(options.pop("pa_step")))
+    span = abs(Decimal(str(options["pa_end"])) - Decimal(str(options["pa_start"])))
+    if span and pa_step > span:
+        raise CalibrationError("error.pa_step_range", "pa_step")
+    segment_count = max(2, int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1)
+    options["segment_count"] = segment_count
     options["goal_start"], options["goal_end"] = (None, None)
     for candidate, (start, end) in GOAL_FIELDS.items():
         bounds = options.pop(start), options.pop(end)
