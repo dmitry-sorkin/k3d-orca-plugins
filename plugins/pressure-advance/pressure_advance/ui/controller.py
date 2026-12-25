@@ -182,6 +182,11 @@ class PressureAdvanceController(CalibrationController):
             except OSError:
                 pass
 
+    @property
+    def waiting_for_model(self) -> bool:
+        """Keep receiving ObjectAdded while another calculator is visible."""
+        return self._pending_import is not None
+
     def on_lifecycle_event(self, event: object, context: object) -> None:
         """Verify the macOS import before arming, then refresh the indicator."""
         if self._pending_import and event == orca.LifecycleEvent.ObjectAdded:
@@ -206,7 +211,7 @@ class PressureAdvanceController(CalibrationController):
                 self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
                 return
             if kind == "reset_preparation":
-                if self._pending_import is not None:
+                if self.waiting_for_model:
                     # Cancelling an import must not delete another job prepared in the meantime.
                     self._pending_import = None
                 else:
@@ -403,7 +408,7 @@ class PressureAdvanceController(CalibrationController):
         """Place the placeholder. On macOS wait for the import before arming."""
         if not self.confirm_ready(catalog):
             return
-        if sys.platform == "darwin" and (self._pending_import or find_pending_body() is not None):
+        if sys.platform == "darwin" and (self.waiting_for_model or find_pending_body() is not None):
             raise CalibrationError("wizard.import.pending")
         storage = Path(orca.host.plugin.storage())
         if self.footprint is None or not self.model_name:
@@ -420,7 +425,7 @@ class PressureAdvanceController(CalibrationController):
                 self.log_action(f"Local import unavailable: {error}")
                 key = "wizard.import.manual"
             self.post_message({"type": "wizard_import", "waiting": True,
-                               "message": format_message(catalog, key, path=placeholder)})
+                               "message": format_message(catalog, key), "hint": str(placeholder)})
             return
         (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
         open_in_current_orca(placeholder)

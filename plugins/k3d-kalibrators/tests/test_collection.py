@@ -263,6 +263,7 @@ class CollectionTests(unittest.TestCase):
                     pa_page.on_message(generation)
                     send.assert_called_once_with(preview.orca_argument_list("OrcaSlicer", str(placeholder)))
                     self.assertTrue(pa_page.messages[-1]["waiting"])
+                    self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
                     self.assertFalse(body_path.exists())
                     pa_page.on_message(generation)
                     self.assertEqual(pa_page.messages[-1]["type"], "errors")
@@ -295,12 +296,44 @@ class CollectionTests(unittest.TestCase):
                     model_objects.return_value = []
                     send.side_effect = RuntimeError("handler unavailable")
                     pa_page.on_message(generation)
-                    self.assertIn(str(placeholder), pa_page.messages[-1]["message"])
+                    self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
+                    self.assertNotIn(str(placeholder), pa_page.messages[-1]["message"])
                     self.assertFalse(body_path.exists())
                     pa_page.on_message({"type": "reset_preparation"})
                     model_objects.return_value = [model()]
                     pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                     self.assertFalse(body_path.exists())
+
+                    # A different Orca version can still import the displayed file manually.
+                    model_objects.return_value = []
+                    fake_orca.host.app_info.return_value["version"] = "2.5.2"
+                    send.reset_mock(side_effect=True)
+                    pa_page.on_message(generation)
+                    send.assert_not_called()
+                    self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
+                    self.assertFalse(body_path.exists())
+                    model_objects.return_value = [model()]
+                    pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                    self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
+                    self.assertEqual(body_path.read_text(encoding="utf-8"), body)
+                    pa_page.on_message({"type": "reset_preparation"})
+
+                    # The native file event may arrive after switching K3D tabs.
+                    model_objects.return_value = []
+                    fake_orca.host.app_info.return_value["version"] = "2.5.3"
+                    router.on_message({"type": "route_message", "route_id": 1, "payload": generation})
+                    send.assert_called_once()
+                    router.open_route("max-flowrate")
+                    model_objects.return_value = [model()]
+                    router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
+                    self.assertFalse(body_path.exists())
+                    router.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                    self.assertEqual(body_path.read_text(encoding="utf-8"), body)
+                    self.assertEqual(router.active_route.id, 2)
+                    self.assertFalse(router.routes["pressure-advance"].controller.waiting_for_model)
+                    router.open_route("pressure-advance")
+                    router.on_message({"type": "route_message", "route_id": 1,
+                                       "payload": {"type": "reset_preparation"}})
                     launch.assert_not_called()
 
                 model_objects.return_value = []

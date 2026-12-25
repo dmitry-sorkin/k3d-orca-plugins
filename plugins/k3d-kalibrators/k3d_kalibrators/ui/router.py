@@ -138,12 +138,16 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             self.active_route.controller.on_message(payload)
 
     def on_lifecycle_event(self, event: object, context: object) -> None:
-        """Check accuracy corrections and forward events to the active route."""
+        """Notify the active calculator and finish imports started before a tab switch."""
         ACCURACY_NOTIFICATIONS.on_lifecycle_event(event)
-        controller = self.active_route.controller if self.active_route is not None else None
-        callback = getattr(controller, "on_lifecycle_event", None)
-        if callback is not None:
-            callback(event, context)
+        for route in self.routes.values():
+            if route is not self.active_route and not (
+                getattr(route.controller, "waiting_for_model", False) and event == orca.LifecycleEvent.ObjectAdded
+            ):
+                continue
+            callback = getattr(route.controller, "on_lifecycle_event", None)
+            if callback is not None:
+                callback(event, context)
 
     def on_unload(self) -> None:
         """Release every opened calculator when Orca unloads the collection page."""

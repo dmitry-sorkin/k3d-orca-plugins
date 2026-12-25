@@ -5,6 +5,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+if sys.platform == "darwin":
+    # A first import in the Pages callback can prompt for file access when
+    # Python caches ctypes. Load it with the other plugin dependencies.
+    try:
+        from ctypes import CDLL, CFUNCTYPE, c_char_p, c_void_p
+    except (ImportError, OSError):
+        CDLL = None
+
 
 def orca_argument_list(*arguments: str) -> str:
     """Encode values as the quoted, C-escaped argument list expected by Orca's instance handler."""
@@ -54,7 +62,8 @@ def queue_macos_3mf(path: Path) -> None:
 
 def _send_macos_message(arguments: str) -> None:
     """Call the private Objective-C receiver only when its signature matches."""
-    from ctypes import CDLL, CFUNCTYPE, c_char_p, c_void_p
+    if sys.platform != "darwin" or CDLL is None:
+        raise RuntimeError("The macOS import bridge is unavailable.")
 
     objc = CDLL("/usr/lib/libobjc.A.dylib")
     pointer = c_void_p

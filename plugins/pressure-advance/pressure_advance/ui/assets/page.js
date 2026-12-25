@@ -689,7 +689,11 @@ function mountPage(root, orcaBridge) {
       prepared = message.type === "wizard_done";
       release();
       const hint = element("generate-message");
-      hint.textContent = [message.message, message.hint].filter(Boolean).join("\n");
+      hint.textContent = message.message;
+      if (message.hint) {
+        if (waitingForModel) add(hint, "code", message.hint);
+        else hint.append("\n" + message.hint);
+      }
       hint.hidden = false;
       setStepBadge("generate", prepared ? "ok" : waitingForModel ? "idle" : "error");
       element("status").textContent = "";
