@@ -41,6 +41,7 @@ try:
         from k3d_kalibrators.common.locale import host_locale
         from k3d_kalibrators.common.motion import MotionWriter
         from k3d_kalibrators.common.orca_workspace import resolve_workspace
+        from k3d_kalibrators.common import preview as preview_module
         from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
         from k3d_kalibrators.max_flowrate.domain.calibration import Settings, flow_steps, make_plan, minimum_fitting_step
         from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
@@ -346,6 +347,20 @@ class IntegrationContractTests(unittest.TestCase):
         send_message.return_value = 0
         with self.assertRaisesRegex(RuntimeError, "could not deliver"):
             deliver_copydata(send_message, 12, 34)
+
+    def test_linux_preview_starts_orca_with_the_calibration_file(self):
+        executable = Path("/opt/OrcaSlicer/orca-slicer")
+        destination = "/tmp/job.3mf"
+        with patch.object(preview_module.sys, "platform", "linux"), \
+                patch.object(preview_module, "_linux_orca_executable", return_value=executable), \
+                patch.object(preview_module.subprocess, "Popen") as popen:
+            preview_module.open_in_current_orca(destination)
+        arguments, keywords = popen.call_args
+        self.assertEqual(arguments[0], [str(executable), destination])
+        self.assertTrue(keywords["start_new_session"])
+        self.assertEqual(keywords["stdin"], preview_module.subprocess.DEVNULL)
+        self.assertEqual(keywords["stdout"], preview_module.subprocess.DEVNULL)
+        self.assertEqual(keywords["stderr"], preview_module.subprocess.DEVNULL)
 
     def test_automatic_language_prefers_orca_when_available(self):
         mock_host = SimpleNamespace(app_info=lambda: {"language": "ru_RU"}, app_language=lambda: "en_US")

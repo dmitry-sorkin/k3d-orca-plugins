@@ -1,6 +1,7 @@
-"""Queue a local file in the running OrcaSlicer process on Windows."""
+"""Open a local file in OrcaSlicer on Windows and Linux."""
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,16 +34,50 @@ def open_in_current_preview(path: str | Path) -> None:
     open_in_current_orca(path)
 
 
-def open_in_current_orca(path: str | Path) -> None:
-    """Queue a local file-open event in the Orca window that owns this plugin.
+def _linux_orca_executable() -> Path:
+    """Return the executable that should open a file on Linux."""
+    appimage = os.environ.get("APPIMAGE")
+    candidate = Path(appimage) if appimage else Path("/proc/self/exe")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as error:
+        raise RuntimeError("The running OrcaSlicer executable could not be identified.") from error
+    if not resolved.is_file():
+        raise RuntimeError("The running OrcaSlicer executable could not be identified.")
+    return resolved
 
-    Run on Windows from an Orca UI callback. Require one visible, unowned
-    main window in the current process. Orca copies the request synchronously
-    and opens it later using the normal import behaviour for the file type.
-    The caller retains the file and can display its path if delivery fails.
+
+def _open_in_current_orca_linux(path: str | Path) -> None:
+    """Start OrcaSlicer with the file; Linux has no in-process file-open API."""
+    try:
+        subprocess.Popen(
+            [str(_linux_orca_executable()), str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except OSError as error:
+        raise RuntimeError("Could not start OrcaSlicer to open the calibration file.") from error
+
+
+def open_in_current_orca(path: str | Path) -> None:
+    """Open a local file in OrcaSlicer.
+
+    On Windows, queue the file-open event in the Orca window that owns this
+    plugin. On Linux, start the running OrcaSlicer executable with the file
+    because the host has no in-process file-open API. The caller retains the
+    file and can display its path if delivery fails.
     """
+    if sys.platform.startswith("linux"):
+        _open_in_current_orca_linux(path)
+        return
     if sys.platform != "win32":
-        raise RuntimeError("The automatic preview bridge is available on Windows.")
+        raise RuntimeError("The automatic preview bridge is available on Windows and Linux.")
+    # Run on Windows from an Orca UI callback. Require one visible, unowned
+    # main window in the current process. Orca copies the request synchronously
+    # and opens it later using the normal import behaviour for the file type.
 
     import ctypes
     from ctypes import wintypes
