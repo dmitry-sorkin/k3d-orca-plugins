@@ -30,13 +30,13 @@ class PressureAdvanceTests(unittest.TestCase):
             slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
                                     Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")))
         with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(extracted), *sys.path]):
-            cls.tower = importlib.import_module("k3d_calibrators.pressure_advance.domain.calibration")
-            cls.renderer = importlib.import_module("k3d_calibrators.pressure_advance.gcode.renderer")
-            cls.error = importlib.import_module("k3d_calibrators.common.errors").CalibrationError
-            forms = importlib.import_module("k3d_calibrators.common.forms")
-            parameters = importlib.import_module("k3d_calibrators.pressure_advance.parameters")
-            cls.controller_module = importlib.import_module("k3d_calibrators.pressure_advance.ui.controller")
-            cls.placeholder = importlib.import_module("k3d_calibrators.common.placeholder")
+            cls.tower = importlib.import_module("k3d_kalibrators.pressure_advance.domain.calibration")
+            cls.renderer = importlib.import_module("k3d_kalibrators.pressure_advance.gcode.renderer")
+            cls.error = importlib.import_module("k3d_kalibrators.common.errors").CalibrationError
+            forms = importlib.import_module("k3d_kalibrators.common.forms")
+            parameters = importlib.import_module("k3d_kalibrators.pressure_advance.parameters")
+            cls.controller_module = importlib.import_module("k3d_kalibrators.pressure_advance.ui.controller")
+            cls.placeholder = importlib.import_module("k3d_kalibrators.common.placeholder")
             cls.forms = forms
             cls.parameters = parameters
         profile = {
@@ -82,10 +82,13 @@ class PressureAdvanceTests(unittest.TestCase):
         values["pa_step"] = 0.001
         settings, _ = self.parameters.settings_and_bed(values)
         self.assertEqual(settings.segment_count, 101)
-        values["pa_step"] = 0.2
+        values["pa_step"] = 0.05
+        settings, _ = self.parameters.settings_and_bed(values)
+        self.assertEqual(settings.segment_count, 3)
+        values["pa_step"] = 0.1
         with self.assertRaises(self.error) as rejected:
             self.parameters.settings_and_bed(values)
-        self.assertEqual(rejected.exception.key, "error.pa_step_range")
+        self.assertEqual(rejected.exception.key, "error.pa_min_segments")
         self.assertEqual(rejected.exception.field, "pa_step")
 
     def test_pa_step_fields_use_profile_acceleration_and_keep_both_speeds(self):
@@ -274,8 +277,8 @@ class PressureAdvanceTests(unittest.TestCase):
         controller = self.controller_module.PressureAdvanceController(lambda message: None)
         for value in ("K3D Calibrators", ["K3D Calibrators"],
                       "K3D Max Flowrate", ["K3D Max Flowrate"],
-                      "k3d_calibrators-1.0-py3-none-any;;K3D Calibrators",
-                      "k3d_calibrators-1.0-py3-none-any;;K3D Max Flowrate",
+                      "k3d_kalibrators-1.0-py3-none-any;;K3D Calibrators",
+                      "k3d_kalibrators-1.0-py3-none-any;;K3D Max Flowrate",
                       ["VOSTOK Fast Tool Swaps", "K3D Calibrators"],
                       ["VOSTOK Fast Tool Swaps", "K3D Max Flowrate"],
                       "K3D Kalibrators", '"K3D Kalibrators"', '["K3D Kalibrators"]',

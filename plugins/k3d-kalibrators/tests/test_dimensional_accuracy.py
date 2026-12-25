@@ -28,9 +28,9 @@ class AccuracyTests(TestCase):
                                slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
                                                        Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")))
         with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(path), *sys.path]):
-            cls.calc = import_module("k3d_calibrators.accuracy.calculation")
-            cls.project = import_module("k3d_calibrators.accuracy.integration.project")
-            cls.controller = import_module("k3d_calibrators.accuracy.ui.controller")
+            cls.calc = import_module("k3d_kalibrators.accuracy.calculation")
+            cls.project = import_module("k3d_kalibrators.accuracy.integration.project")
+            cls.controller = import_module("k3d_kalibrators.accuracy.ui.controller")
 
     def test_contour_cancels_in_depth_and_beam_width_uses_the_other_axis(self):
         readings = {}

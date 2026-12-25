@@ -29,13 +29,13 @@ class RetractionTests(unittest.TestCase):
             slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
                                     Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")))
         with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(extracted), *sys.path]):
-            cls.domain = importlib.import_module("k3d_calibrators.retraction.domain.calibration")
-            cls.renderer = importlib.import_module("k3d_calibrators.retraction.gcode.renderer")
-            cls.integration = importlib.import_module("k3d_calibrators.retraction.integration.orca_settings")
-            cls.forms = importlib.import_module("k3d_calibrators.common.forms")
-            cls.error = importlib.import_module("k3d_calibrators.common.errors").CalibrationError
-            cls.parameters = importlib.import_module("k3d_calibrators.retraction.parameters")
-            cls.catalogs = importlib.import_module("k3d_calibrators.retraction.ui.controller").CATALOGS
+            cls.domain = importlib.import_module("k3d_kalibrators.retraction.domain.calibration")
+            cls.renderer = importlib.import_module("k3d_kalibrators.retraction.gcode.renderer")
+            cls.integration = importlib.import_module("k3d_kalibrators.retraction.integration.orca_settings")
+            cls.forms = importlib.import_module("k3d_kalibrators.common.forms")
+            cls.error = importlib.import_module("k3d_kalibrators.common.errors").CalibrationError
+            cls.parameters = importlib.import_module("k3d_kalibrators.retraction.parameters")
+            cls.catalogs = importlib.import_module("k3d_kalibrators.retraction.ui.controller").CATALOGS
         cls.profile = {
             "firmware": "klipper", "bed_polygon": ((0, 0), (235, 0), (235, 235), (0, 235)),
             "printable_height_mm": 250, "nozzle_temperature_c": 210, "bed_temperature_c": 60,

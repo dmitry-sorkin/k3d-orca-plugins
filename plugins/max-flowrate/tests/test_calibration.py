@@ -20,7 +20,7 @@ _plugin_directory = Path(__file__).resolve().parents[1]
 _build = runpy.run_path(str(_plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
 _installation = tempfile.TemporaryDirectory()
 _extracted = Path(_installation.name) / "installed"
-with ZipFile(_build(_plugin_directory.parent / "k3d-calibrators", Path(_installation.name))) as archive:
+with ZipFile(_build(_plugin_directory.parent / "k3d-kalibrators", Path(_installation.name))) as archive:
     archive.extractall(_extracted)
 sys.path.insert(0, str(_extracted))
 _fake_orca = ModuleType("orca")
@@ -37,21 +37,21 @@ _fake_orca.LifecycleEvent = SimpleNamespace(PresetSelected="preset_selected")
 _fake_orca.ExecutionResult = SimpleNamespace(success=lambda *a, **k: ("success", a, k))
 try:
     with patch.dict(sys.modules, {"orca": _fake_orca}):
-        from k3d_calibrators.common.geometry import Rectangle
-        from k3d_calibrators.common.locale import host_locale
-        from k3d_calibrators.common.motion import MotionWriter
-        from k3d_calibrators.common.orca_workspace import resolve_workspace
-        from k3d_calibrators.common.preview import deliver_copydata, orca_argument_list
-        from k3d_calibrators.max_flowrate.domain.calibration import Settings, flow_steps, make_plan, minimum_fitting_step
-        from k3d_calibrators.max_flowrate.domain.errors import CalibrationError
-        from k3d_calibrators.max_flowrate.domain.geometry import Bed
-        from k3d_calibrators.max_flowrate.gcode.renderer import generate_gcode, render_body
-        from k3d_calibrators.max_flowrate.gcode.templates import render_template
-        from k3d_calibrators.max_flowrate.integration.orca_settings import (
+        from k3d_kalibrators.common.geometry import Rectangle
+        from k3d_kalibrators.common.locale import host_locale
+        from k3d_kalibrators.common.motion import MotionWriter
+        from k3d_kalibrators.common.orca_workspace import resolve_workspace
+        from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
+        from k3d_kalibrators.max_flowrate.domain.calibration import Settings, flow_steps, make_plan, minimum_fitting_step
+        from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
+        from k3d_kalibrators.max_flowrate.domain.geometry import Bed
+        from k3d_kalibrators.max_flowrate.gcode.renderer import generate_gcode, render_body
+        from k3d_kalibrators.max_flowrate.gcode.templates import render_template
+        from k3d_kalibrators.max_flowrate.integration.orca_settings import (
             machine_gcode, nullable_number_at, orca_boolean, read_snapshot,
         )
-        from k3d_calibrators.max_flowrate.parameters import FIELDS, resolve_fields
-        from k3d_calibrators.max_flowrate.ui.localization import CATALOGS, messages, read_translation
+        from k3d_kalibrators.max_flowrate.parameters import FIELDS, resolve_fields
+        from k3d_kalibrators.max_flowrate.ui.localization import CATALOGS, messages, read_translation
 finally:
     sys.path.remove(str(_extracted))
 
@@ -385,15 +385,15 @@ class IntegrationContractTests(unittest.TestCase):
             def drop_modules():
                 # A module keeps the fake orca it was imported with, so every
                 # test that patches orca has to import its own copy.
-                for name in [key for key in sys.modules if key.startswith("k3d_calibrators")]:
+                for name in [key for key in sys.modules if key.startswith("k3d_kalibrators")]:
                     del sys.modules[name]
 
             drop_modules()
             self.addCleanup(drop_modules)
             with patch.dict(sys.modules, {"orca": fake_orca}), \
                     patch.object(sys, "path", [str(_extracted), *sys.path]):
-                controller_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.controller")
-                page_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.page")
+                controller_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.controller")
+                page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
                 page = page_module.MaxFlowratePage()
                 other_page = page_module.MaxFlowratePage()
             self.addCleanup(setattr, controller_module.SESSION, "tool_index", None)
@@ -471,10 +471,10 @@ class IntegrationContractTests(unittest.TestCase):
             )
             with patch.dict(sys.modules, {"orca": fake_orca}), \
                     patch.object(sys, "path", [str(_extracted), *sys.path]):
-                for name in [key for key in sys.modules if key.startswith("k3d_calibrators")]:
+                for name in [key for key in sys.modules if key.startswith("k3d_kalibrators")]:
                     del sys.modules[name]
-                controller = importlib.import_module("k3d_calibrators.max_flowrate.ui.controller")
-                page_module = importlib.import_module("k3d_calibrators.max_flowrate.ui.page")
+                controller = importlib.import_module("k3d_kalibrators.max_flowrate.ui.controller")
+                page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
                 page = page_module.MaxFlowratePage()
             with patch.object(controller, "open_in_current_orca") as opened:
                 html = page.get_ui()

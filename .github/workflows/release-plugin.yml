@@ -32,7 +32,7 @@ jobs:
           import tomllib
           from pathlib import Path
 
-          config = tomllib.loads(Path("plugins/k3d-calibrators/pyproject.toml").read_text(encoding="utf-8"))
+          config = tomllib.loads(Path("plugins/k3d-kalibrators/pyproject.toml").read_text(encoding="utf-8"))
           expected = f"v{config['project']['version']}"
           tag = os.environ["GITHUB_REF_NAME"]
           if tag != expected:
@@ -43,15 +43,15 @@ jobs:
         run: python -B -m unittest discover -s plugins/max-flowrate/tests -v
 
       - name: Test the calibrator collection
-        run: python -B -m unittest discover -s plugins/k3d-calibrators/tests -v
+        run: python -B -m unittest discover -s plugins/k3d-kalibrators/tests -v
 
       - name: Build wheel
-        run: python -B tools/build_wheel.py plugins/k3d-calibrators --out build/wheels/release
+        run: python -B tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release
 
       - name: Upload wheel
         uses: actions/upload-artifact@v7
         with:
-          name: k3d-calibrators-wheel
+          name: k3d-kalibrators-wheel
           path: build/wheels/release/*.whl
           if-no-files-found: error
 
@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: k3d-calibrators-wheel
+          name: k3d-kalibrators-wheel
           path: release-assets
 
       - name: Attach the wheel to a draft release
@@ -74,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          wheel="release-assets/k3d_calibrators-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          wheel="release-assets/k3d_kalibrators-${GITHUB_REF_NAME#v}-py3-none-any.whl"
           test -f "$wheel"
           gh release create "$GITHUB_REF_NAME" "$wheel" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes

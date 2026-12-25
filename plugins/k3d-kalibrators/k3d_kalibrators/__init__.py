@@ -7,11 +7,11 @@ from .ui.router import CalibratorsPage
 
 
 @orca.plugin
-class K3DCalibratorsPlugin(orca.base):
+class K3DKalibratorsPlugin(orca.base):
     """Orca entry point for the catalog and the K3D calibrators.
 
     The wheel exposes a single page: every calibrator is a tab inside
-    «K3D Calibrators» instead of a separate Orca tab. The slicing capability
+    «K3D Kalibrators» instead of a separate Orca tab. The slicing capability
     is not a tab: it completes an exported plate with the calibrator's body.
     """
 

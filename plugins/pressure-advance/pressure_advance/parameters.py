@@ -74,9 +74,9 @@ def settings_and_bed(values: dict[str, object]) -> tuple[Settings, Bed]:
     options["perimeter_count"] = 2
     pa_step = Decimal(str(options.pop("pa_step")))
     span = abs(Decimal(str(options["pa_end"])) - Decimal(str(options["pa_start"])))
-    if span and pa_step > span:
-        raise CalibrationError("error.pa_step_range", "pa_step")
-    segment_count = max(2, int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1)
+    segment_count = int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1
+    if segment_count < 3:
+        raise CalibrationError("error.pa_min_segments", "pa_step")
     options["segment_count"] = segment_count
     options["goal_start"], options["goal_end"] = (None, None)
     for candidate, (start, end) in GOAL_FIELDS.items():

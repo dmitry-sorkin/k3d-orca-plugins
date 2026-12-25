@@ -34,13 +34,13 @@ def build_docs(output: Path) -> None:
     with TemporaryDirectory() as temporary_directory:
         temporary = Path(temporary_directory)
         installed = temporary / "site-packages"
-        wheel = build(PROJECT_ROOT / "plugins" / "k3d-calibrators", temporary)
+        wheel = build(PROJECT_ROOT / "plugins" / "k3d-kalibrators", temporary)
         with ZipFile(wheel) as archive:
             archive.extractall(installed)
 
         with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(installed), *sys.path]):
             render.configure(docformat="markdown", show_source=False)
-            pdoc.pdoc("k3d_calibrators", output_directory=output)
+            pdoc.pdoc("k3d_kalibrators", output_directory=output)
 
 
 if __name__ == "__main__":

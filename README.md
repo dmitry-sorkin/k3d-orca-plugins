@@ -36,7 +36,7 @@ Planned:
 Python 3.11 or newer is required. From the repository root:
 
 ~~~powershell
-python tools/build_wheel.py plugins/k3d-calibrators
+python tools/build_wheel.py plugins/k3d-kalibrators
 ~~~
 
 ## License and credits

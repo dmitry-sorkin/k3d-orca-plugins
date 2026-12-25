@@ -57,7 +57,9 @@ def find_pending_body() -> Path | None:
     if own.is_file():
         return own
     try:
-        candidates = [path for path in own.parent.parent.glob("k3d_calibrators-*/*")
+        candidates = [path for path in (
+                      *own.parent.parent.glob("k3d_kalibrators-*/*"),
+                      *own.parent.parent.glob("k3d_calibrators-*/*"))
                       if path.is_file() and path.name in BODY_NAMES]
     except OSError:
         return None

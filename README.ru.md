@@ -36,7 +36,7 @@
 Нужен Python 3.11 или новее. В корне репозитория:
 
 ~~~powershell
-python tools/build_wheel.py plugins/k3d-calibrators
+python tools/build_wheel.py plugins/k3d-kalibrators
 ~~~
 
 ## Лицензия и авторство

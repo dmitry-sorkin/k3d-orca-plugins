@@ -34,13 +34,13 @@ class CollectionTests(unittest.TestCase):
                 archive.extractall(extracted)
                 paths = set(archive.namelist())
                 for package in ("ui", "max_flowrate/ui", "pressure_advance/ui", "retraction/ui", "accuracy/ui"):
-                    data_directory = f"k3d_calibrators/{package}"
+                    data_directory = f"k3d_kalibrators/{package}"
                     for resource in ("i18n/en.json", "i18n/ru.json"):
                         self.assertIn(f"{data_directory}/{resource}", paths)
                 for extension in ("html", "css", "js"):
-                    self.assertIn(f"k3d_calibrators/ui/assets/page.{extension}", paths)
-                    self.assertIn(f"k3d_calibrators/common/calibration_view/page.{extension}", paths)
-                build_info = archive.read("k3d_calibrators/common/build_info.py").decode()
+                    self.assertIn(f"k3d_kalibrators/ui/assets/page.{extension}", paths)
+                    self.assertIn(f"k3d_kalibrators/common/calibration_view/page.{extension}", paths)
+                build_info = archive.read("k3d_kalibrators/common/build_info.py").decode()
                 self.assertRegex(build_info, r'BUILD_ID = "\d{12}"')
 
             plugin_classes = []
@@ -85,15 +85,15 @@ class CollectionTests(unittest.TestCase):
                                                         NotificationLevel=SimpleNamespace(WarningNotificationLevel="warning"))),
             )
             with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(extracted), *sys.path]):
-                collection = importlib.import_module("k3d_calibrators")
-                self.assertEqual(plugin_classes, [collection.K3DCalibratorsPlugin])
-                collection.K3DCalibratorsPlugin().register_capabilities()
+                collection = importlib.import_module("k3d_kalibrators")
+                self.assertEqual(plugin_classes, [collection.K3DKalibratorsPlugin])
+                collection.K3DKalibratorsPlugin().register_capabilities()
                 router, pipeline = [capability() for capability in registered_capabilities]
                 self.assertEqual([router.get_name()], ["K3D Kalibrators"])
                 self.assertEqual(pipeline.get_name(), "K3D Kalibrators")
                 # The wheel exposes one page; the per-calibrator pages stay
                 # importable, so their views can still be checked directly.
-                pages = [importlib.import_module(f"k3d_calibrators.{package}.ui.page").__dict__[name]()
+                pages = [importlib.import_module(f"k3d_kalibrators.{package}.ui.page").__dict__[name]()
                          for package, name in (("max_flowrate", "MaxFlowratePage"),
                                                ("pressure_advance", "PressureAdvancePage"),
                                                ("retraction", "RetractionPage"),
@@ -176,7 +176,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(pa_state["values"]["fan_percent"], [75, "fan_max_speed"])
 
                 generation = {"type": "generate", "webview_locale": "ru-RU", "overrides": {"bed_temperature_c": 60}}
-                pa_controller_module = importlib.import_module("k3d_calibrators.pressure_advance.ui.controller")
+                pa_controller_module = importlib.import_module("k3d_kalibrators.pressure_advance.ui.controller")
                 # A model on the plate is refused right before publishing, without
                 # writing a body or opening the placeholder.
                 model_objects.return_value = [object()]
@@ -380,7 +380,7 @@ class CollectionTests(unittest.TestCase):
                 router.on_message({"type": "route_message", "route_id": route_id, "payload": {
                     "type": "language", "language": "ru", "webview_locale": "en-US",
                 }})
-                run_storage = importlib.import_module("k3d_calibrators.accuracy.integration.storage").AccuracyStorage(directory)
+                run_storage = importlib.import_module("k3d_kalibrators.accuracy.integration.storage").AccuracyStorage(directory)
                 run = {"id": "a" * 32, "created": "2026-01-01", "verified": False, "applied": False,
                        "profile": {"printer": "Test Printer", "filament": "Test Filament", "nozzle": 0.4, "tool": 1},
                        "baseline_contour": 0.0,

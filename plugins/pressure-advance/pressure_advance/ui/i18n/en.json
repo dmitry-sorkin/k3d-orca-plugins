@@ -146,6 +146,7 @@
   "error.flow_speed_delta": "On at least one side of the model, the speed difference is less than {minimum} mm/s. Increase the initial volumetric flow to at least {flow} mm³/s to provide the minimum speed difference required for a reliable calibration.",
   "error.pa_resolution": "Rounding leaves several segments with the same PA value. Increase the PA coefficient step or widen the range.",
   "error.pa_step_range": "The PA coefficient step is larger than the range. Reduce the PA coefficient step or widen the range.",
+  "error.pa_min_segments": "The test range or step produces fewer than 3 segments in the test model. Increase the PA end coefficient or reduce the PA coefficient step.",
   "error.pa_step_limit": "The PA coefficient step produces {count} segments. At most 100 segments are allowed. Increase the PA coefficient step.",
   "error.goal_resolution": "Rounding leaves several faces with the same value. Widen the additional goal range.",
   "error.flow_speed_limit": "The upper flow bound requires {speed} mm/s, above the {limit} mm/s limit. Lower the target flow.",
@@ -243,9 +244,9 @@
   "wizard.plate.ok": "The plate is empty.",
   "wizard.plate.error": "The plate already holds a model.",
   "wizard.plate.hint": "Create a new project with File → New Project. The calibration puts its own model on the plate, so other objects would be replaced.",
-  "wizard.pipeline.ok": "The K3D Calibrators step is selected in the slicing pipeline.",
-  "wizard.pipeline.error": "The K3D Calibrators step is not selected in the slicing pipeline.",
-  "wizard.pipeline.hint": "Open the print settings, find “Slicing Pipeline Plugin” and tick “K3D Calibrators” (older profiles may list it as “K3D Max Flowrate”). The plugin itself must be enabled in the plugin manager.",
+  "wizard.pipeline.ok": "The K3D Kalibrators step is selected in the slicing pipeline.",
+  "wizard.pipeline.error": "The K3D Kalibrators step is not selected in the slicing pipeline.",
+  "wizard.pipeline.hint": "Open the print settings, find “Slicing Pipeline Plugin” and tick “K3D Kalibrators” (older profiles may list it as “K3D Max Flowrate”). The plugin itself must be enabled in the plugin manager.",
   "wizard.generate.done": "The calibration G-code is prepared and the placeholder model is on the plate.",
   "wizard.generate.hint": "Slice the added model as usual and send the result to print. The test body replaces the model motion automatically.",
   "wizard.flag.plate": "Plate is empty",
@@ -254,6 +255,6 @@
   "wizard.flag.prepared.ready": "On the next slice of a model, the G-code will be replaced with the test",
   "wizard.flag.prepared.idle": "The plugin does not interfere with slicing",
   "wizard.confirm": "Not the whole range fits: the table lists only the steps that fit the plate.",
-  "wizard.pipeline.changed": "The K3D Calibrators step disappeared from the slicing pipeline.",
+  "wizard.pipeline.changed": "The K3D Kalibrators step disappeared from the slicing pipeline.",
   "wizard.plate.occupied": "A model is on the plate: the calibration needs an empty plate."
 }
