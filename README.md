@@ -9,12 +9,12 @@ Currently available:
 | Name | Description |
 | :--- | :--- |
 | [Maximum volumetric flow](https://k3d.tech/calibrations/max_flowrate/) | Generates calibration G-code for maximum volumetric flow calibration for the current printer and filament combination. The method is accurate and repeatable, and also prepares data for calibrating under-extrusion at high flow rates with Flowpensator |
+| [Pressure Advance](https://k3d.tech/calibrations/la/) | Tests Pressure Advance in isolation from Input Shaping; supports calibrating the PA smoothing time and adaptive PA in a single print |
 
 Planned:
 
 | Name | Description |
 | :--- | :--- |
-| [Pressure Advance](https://k3d.tech/calibrations/la/) | Tests Pressure Advance in isolation from Input Shaping; supports calibrating the PA smoothing time and adaptive PA in a single print |
 | [Retractions](https://k3d.tech/calibrations/retractions/) | A retraction test as close to real printing as possible, with many settings |
 | [Accuracy](https://k3d.tech/calibrations/accuracy/) | A simple and fast calibration that can significantly improve print accuracy |
 | ??? | There are a few more calibrations it would be nice to implement in the plugin. But which ones — that's still a secret ;-) |
