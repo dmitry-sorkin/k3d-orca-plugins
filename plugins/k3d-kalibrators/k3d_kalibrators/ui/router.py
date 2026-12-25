@@ -4,17 +4,23 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Any
+import webbrowser
 
 import orca
 
 from ..accuracy.ui.notifications import ACCURACY_NOTIFICATIONS
 from ..catalog import CALIBRATORS, VISIBLE_KEYS, PageController
 from ..common.assets import render_page
+from ..common.build_info import VERSION
 from ..common.locale import built_in_language, host_locale, load_catalogs
 
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 """Localized catalog headings, buttons, and calculator labels."""
+
+GITHUB_REPOSITORY = "dmitry-sorkin/k3d-orca-plugins"
+RELEASES_URL = f"https://github.com/{GITHUB_REPOSITORY}/releases"
+RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases?per_page=100"
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,9 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                 "type": "choices",
                 "language": language,
                 "strings": strings,
+                "version": VERSION,
+                "releases_url": RELEASES_URL,
+                "releases_api": RELEASES_API_URL,
                 "items": [
                     {"key": calibrator.key, "label": strings[calibrator.key],
                      "in_development": calibrator.in_development,
@@ -113,6 +122,11 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                     for calibrator in CALIBRATORS.values()
                 ],
             })
+        elif action == "open_releases":
+            try:
+                webbrowser.open_new_tab(RELEASES_URL)
+            except (OSError, webbrowser.Error):
+                pass
         elif action == "open":
             key = message.get("key")
             if isinstance(key, str):

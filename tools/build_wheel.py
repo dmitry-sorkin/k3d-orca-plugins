@@ -56,6 +56,7 @@ def build(plugin_directory: Path, output_directory: Path, build_id: str | None =
         files[(Path(distribution) / "common" / "build_info.py").as_posix()] = (
             '"""Generated build stamp."""\n\n'
             f'BUILD_ID = "{build_id}"\n'
+            f'VERSION = "{version}"\n'
         ).encode()
     metadata = [
         "Metadata-Version: 2.4", f"Name: {project['name']}", f"Version: {version}",

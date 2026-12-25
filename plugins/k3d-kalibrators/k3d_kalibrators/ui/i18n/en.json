@@ -1,5 +1,6 @@
 {
   "title": "K3D Kalibrators",
+  "update.available": "Update available",
   "development": "In development",
   "back": "Back to calibrators",
   "max-flowrate": "Maximum volumetric flow",

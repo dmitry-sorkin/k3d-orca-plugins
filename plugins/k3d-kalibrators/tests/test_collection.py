@@ -25,6 +25,11 @@ class PagesBase:
 class CollectionTests(unittest.TestCase):
     def test_wheel_registers_only_pages_and_routes_messages_in_the_pages_callback(self):
         plugin_directory = Path(__file__).resolve().parents[1]
+        project_version = re.search(
+            r'^version = "([^"]+)"$',
+            (plugin_directory / "pyproject.toml").read_text(encoding="utf-8"),
+            re.MULTILINE,
+        ).group(1)
         builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
@@ -42,6 +47,7 @@ class CollectionTests(unittest.TestCase):
                     self.assertIn(f"k3d_kalibrators/common/calibration_view/page.{extension}", paths)
                 build_info = archive.read("k3d_kalibrators/common/build_info.py").decode()
                 self.assertRegex(build_info, r'BUILD_ID = "\d{12}"')
+                self.assertIn(f'VERSION = "{project_version}"', build_info)
 
             plugin_classes = []
             registered_capabilities = []
@@ -145,6 +151,9 @@ class CollectionTests(unittest.TestCase):
                 self.assertIn('<template id="calculator-accuracy">', catalog_html)
                 self.assertIn('attachShadow({mode: "open"})', catalog_html)
                 self.assertIn('id="choices" role="tablist"', catalog_html)
+                self.assertIn('id="choices-shell"', catalog_html)
+                self.assertIn('id="update-link"', catalog_html)
+                self.assertIn('id="update-link-text"', catalog_html)
                 self.assertIn('id="step-settings"', catalog_html)
                 self.assertIn('id="tool-select"', catalog_html)
                 self.assertIn('class="step-state"', catalog_html)
@@ -158,6 +167,16 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual([item["hidden"] for item in items], [False, False, True, True])
                 self.assertFalse(items[0]["in_development"])
                 self.assertEqual(router.messages[-1]["strings"]["title"], "K3D Kalibrators")
+                self.assertEqual(router.messages[-1]["strings"]["update.available"], "Есть обновление")
+                self.assertEqual(router.messages[-1]["version"], project_version)
+                self.assertEqual(router.messages[-1]["releases_url"],
+                                 "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases")
+                self.assertEqual(router.messages[-1]["releases_api"],
+                                 "https://api.github.com/repos/dmitry-sorkin/k3d-orca-plugins/releases?per_page=100")
+                with patch("webbrowser.open_new_tab", return_value=True) as open_browser:
+                    router.on_message({"type": "open_releases"})
+                    open_browser.assert_called_once_with(
+                        "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases")
                 router.on_message({"type": "open", "key": "pressure-advance"})
                 self.assertEqual(router.messages[-1], {"type": "route", "key": "pressure-advance", "route_id": 1})
                 router.on_message({"type": "route_message", "route_id": 1,

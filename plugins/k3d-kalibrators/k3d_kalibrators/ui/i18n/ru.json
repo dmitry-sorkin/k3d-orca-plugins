@@ -1,5 +1,6 @@
 {
   "title": "K3D Kalibrators",
+  "update.available": "Есть обновление",
   "development": "В разработке",
   "back": "К списку калибраторов",
   "max-flowrate": "Максимальный объёмный расход",
