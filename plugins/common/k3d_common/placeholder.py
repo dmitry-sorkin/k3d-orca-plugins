@@ -2,9 +2,8 @@
 
 The plugin cannot add objects through the Orca API: the only way to put a model
 on the plate is to open a model file, as the dimensional accuracy calibrator
-does. The placeholder is a flat box, one millimetre tall, that covers exactly
-the footprint of the generated test, so the slicer itself checks collisions,
-sizes the adaptive bed mesh and lets the user slice something real.
+does. The box covers the test footprint for collision checks and adaptive bed
+meshing. Its height also affects height-dependent machine end G-code.
 
 The model is written as a 3MF project rather than an STL, because only 3MF can
 carry per-object settings: the ``extruder`` metadata is what makes Orca assign
@@ -66,7 +65,7 @@ SETTINGS_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 PLACEHOLDER_HEIGHT_MM = 1.0
-"""Height of the placeholder. Any height works: the slice motion is replaced."""
+"""Default height for calibrations that do not supply a tower height."""
 
 BOX_FACES = (
     ("000", "110", "100"), ("000", "010", "110"),   # bottom
