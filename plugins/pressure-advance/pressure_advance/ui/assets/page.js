@@ -15,6 +15,7 @@ function mountPage(root, orcaBridge) {
   let autoAccepted = false;
   let checks = {plate: null, pipeline: null};
   let prepared = false;
+  let waitingForModel = false;
   let settingsPreviewTimer;
   let settingsPreviewDirty = false;
   let settingsErrors = [];
@@ -486,9 +487,9 @@ function mountPage(root, orcaBridge) {
       preparedFlag.title = text(prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle");
     }
     const generate = element("generate");
-    if (generate) generate.disabled = !(checks.plate === true && checks.pipeline === true);
+    if (generate) generate.disabled = waitingForModel || !(checks.plate === true && checks.pipeline === true);
     const reset = element("reset-preparation");
-    if (reset) reset.disabled = !prepared;
+    if (reset) reset.disabled = !prepared && !waitingForModel;
   }
 
   function runChecks() {
@@ -683,14 +684,14 @@ function mountPage(root, orcaBridge) {
       void openStep("generate").then(runChecks);
       return;
     }
-    if (message.type === "wizard_done") {
+    if (message.type === "wizard_import" || message.type === "wizard_done") {
+      waitingForModel = Boolean(message.waiting);
+      prepared = message.type === "wizard_done";
       release();
       const hint = element("generate-message");
       hint.textContent = [message.message, message.hint].filter(Boolean).join("\n");
       hint.hidden = false;
-      prepared = true;
-      updateCheckFlags();
-      setStepBadge("generate", "ok");
+      setStepBadge("generate", prepared ? "ok" : waitingForModel ? "idle" : "error");
       element("status").textContent = "";
       return;
     }
@@ -752,6 +753,7 @@ function mountPage(root, orcaBridge) {
   element("check-again").onclick = runChecks;
   element("reset-preparation").onclick = () => {
     prepared = false;
+    waitingForModel = false;
     updateCheckFlags();
     setStepBadge("generate", "idle");
     const message = element("generate-message");

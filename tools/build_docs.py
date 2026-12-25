@@ -29,6 +29,7 @@ def build_docs(output: Path) -> None:
     orca = ModuleType("orca")
     orca.base = type("PluginBase", (), {})
     orca.pages = SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {}))
+    orca.slicing = SimpleNamespace(SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}))
     orca.plugin = lambda cls: cls
 
     with TemporaryDirectory() as temporary_directory:

@@ -76,7 +76,7 @@ class CollectionTests(unittest.TestCase):
             model_objects = Mock(return_value=[])
             warning = Mock()
             notify = Mock()
-            lifecycle = SimpleNamespace(ObjectTransformed="transform", SliceStarted="slice")
+            lifecycle = SimpleNamespace(ObjectAdded="added", ObjectTransformed="transform", SliceStarted="slice")
             fake_orca = SimpleNamespace(
                 base=object, plugin=register_plugin, register_capability=registered_capabilities.append,
                 pages=SimpleNamespace(PagesPluginCapabilityBase=PagesBase),
@@ -199,7 +199,8 @@ class CollectionTests(unittest.TestCase):
                 # A model on the plate is refused right before publishing, without
                 # writing a body or opening the placeholder.
                 model_objects.return_value = [object()]
-                with patch.object(pa_controller_module, "open_in_current_orca") as opened:
+                with patch.object(sys, "platform", "win32"), \
+                        patch.object(pa_controller_module, "open_in_current_orca") as opened:
                     pa_page.on_message(generation)
                     self.assertEqual(pa_page.messages[-1]["type"], "wizard_check")
                     self.assertEqual(pa_page.messages[-1]["step"], "plate")
@@ -240,6 +241,67 @@ class CollectionTests(unittest.TestCase):
                 self.assertRegex(placeholder.name, r"^k3d_pa_[0-9.]+-[0-9.]+_d[0-9.]+(\.x)?(_(accel|flowrate|smoothing)_"
                                                   r"[0-9.]+-[0-9.]+)?\.3mf$")
                 self.assertEqual(Path(opened.call_args.args[0]), placeholder)
+
+                # macOS queues the import in this process. Only the matching
+                # ObjectAdded may arm the original plan, once.
+                preview = importlib.import_module("k3d_kalibrators.common.preview")
+
+                def model(path=placeholder, slot=1):
+                    return SimpleNamespace(name=path.name, input_file=str(path), instance_count=lambda: 1,
+                                           volume_count=lambda: 1, volume=lambda i: SimpleNamespace(extruder_id=lambda: slot))
+
+                with patch.object(sys, "platform", "darwin"), \
+                        patch.object(fake_orca.host, "app_info", create=True,
+                                     return_value={"mode": "editor", "version": "2.5.3"}), \
+                        patch.object(preview, "_send_macos_message") as send, \
+                        patch.object(preview.subprocess, "Popen") as launch:
+                    body_path.write_text("previous job", encoding="utf-8")
+                    pa_page.on_message(generation)
+                    send.assert_not_called()
+                    self.assertEqual(body_path.read_text(encoding="utf-8"), "previous job")
+                    pa_page.on_message({"type": "reset_preparation"})
+                    pa_page.on_message(generation)
+                    send.assert_called_once_with(preview.orca_argument_list("OrcaSlicer", str(placeholder)))
+                    self.assertTrue(pa_page.messages[-1]["waiting"])
+                    self.assertFalse(body_path.exists())
+                    pa_page.on_message(generation)
+                    self.assertEqual(pa_page.messages[-1]["type"], "errors")
+                    send.assert_called_once()
+                    model_objects.return_value = [model()]
+                    pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                    self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
+                    self.assertEqual(body_path.read_text(encoding="utf-8"), body)
+                    pa_page.on_message({"type": "reset_preparation"})
+                    pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                    self.assertFalse(body_path.exists())
+
+                    for mismatch, objects, changed in (
+                        ("file", [model(Path("/other") / placeholder.name)], {}),
+                        ("slot", [model(slot=2)], {}),
+                        ("pipeline", [model()], {"slicing_pipeline_plugin": []}),
+                        ("profile", [model()], {"nozzle_diameter": [0.6]}),
+                        ("extra", [model(), model()], {}),
+                    ):
+                        with self.subTest(mismatch=mismatch), patch.dict(orca_values):
+                            model_objects.return_value = []
+                            pa_page.on_message(generation)
+                            self.assertTrue(pa_page.messages[-1]["waiting"])
+                            model_objects.return_value = objects
+                            orca_values.update(changed)
+                            pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                            self.assertFalse(pa_page.messages[-1]["waiting"])
+                            self.assertFalse(body_path.exists())
+
+                    model_objects.return_value = []
+                    send.side_effect = RuntimeError("handler unavailable")
+                    pa_page.on_message(generation)
+                    self.assertIn(str(placeholder), pa_page.messages[-1]["message"])
+                    self.assertFalse(body_path.exists())
+                    pa_page.on_message({"type": "reset_preparation"})
+                    model_objects.return_value = [model()]
+                    pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
+                    self.assertFalse(body_path.exists())
+                    launch.assert_not_called()
 
                 model_objects.return_value = []
                 pa_page.on_message({"type": "check_plate", "webview_locale": "ru-RU"})
