@@ -128,6 +128,8 @@ English and Russian catalogs must have the same keys and placeholders. Stylelint
 
 Before shipping, check both themes inside Orca. Change the material and tool, edit a manual value, switch tabs and return. Exercise empty and occupied projects and confirm that Preview receives the generated file.
 
+When changing native integrations, test the affected path in Orca on the target system. Check model import on macOS, file dialogs and preview on Windows, or executable discovery on Linux. For Windows installer changes, also verify installation and cache handling on Windows.
+
 ## Build and verify
 
 Both builds use Hatchling. Build from the checkout so the hook can include sibling components. Use a separate output directory per version. Verification requires exactly one wheel.
@@ -157,8 +159,11 @@ The root project is a development environment only. The build timestamp is indep
 
 ## CI and releases
 
-GitHub Actions runs on pull requests, pushes to main, version tags and manual dispatch. The Windows job tests installation under a temporary profile. Each system imports its wheel with Python 3.10 and a simulated Orca interface.
+Pull requests, pushes to main, version tags and manual runs use two parallel Ubuntu jobs. New commits cancel older runs for the same pull request.
 
-Only a tag push can create a draft release. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease. The draft uses the exact verified Windows artifact.
+- **Python, WebView and documentation** runs both hook stages, Chromium, pdoc and `npm audit`. The hooks include pytest with coverage, simulated Orca behavior and type checks for Linux, macOS and Windows.
+- **Wheel, installer and workflow checks** verifies the portable `py3-none-any` wheel, loads it on Python 3.10 with a simulated host and checks the isolated build. It also tests the PowerShell installer in a temporary profile and runs PSScriptAnalyzer, actionlint and zizmor.
 
-For a tooling update, refresh the corresponding lockfile with uv or npm. CI also runs actionlint, zizmor, PSScriptAnalyzer and `npm audit`.
+Only a tag push can create a draft release. After both jobs pass, the draft uses the exact wheel tested on Python 3.10. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease.
+
+For a tooling update, refresh the corresponding lockfile with uv or npm.
