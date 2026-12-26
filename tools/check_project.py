@@ -78,6 +78,7 @@ def check_python() -> None:
     modules = module_names()
     components = set(component_paths())
     for path in [
+        ROOT / "conftest.py",
         *ROOT.glob("plugins/**/*.py"),
         *ROOT.glob("tools/*.py"),
         *ROOT.glob("tests/*.py"),

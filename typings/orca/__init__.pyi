@@ -20,6 +20,8 @@ class ExecutionResult:
 
 class LifecycleEvent:
     ObjectAdded: LifecycleEvent
+    ObjectTransformed: LifecycleEvent
+    PresetSelected: LifecycleEvent
     SliceStarted: LifecycleEvent
     GCodeExportStarted: LifecycleEvent
     GCodeExportFinished: LifecycleEvent

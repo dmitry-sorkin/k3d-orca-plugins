@@ -2,11 +2,19 @@
 
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+import orca
 import pytest
-
-pytestmark = pytest.mark.usefixtures("plugin")
+from k3d_kalibrators.common import preview
+from k3d_kalibrators.common.errors import CalibrationError
+from k3d_kalibrators.common.jobs import require_tower_budget, save_job
+from k3d_kalibrators.common.preferences import TranslationPreferences
+from k3d_kalibrators.common.profiles import read_snapshot
+from k3d_kalibrators.max_flowrate.ui import save_dialog
+from k3d_kalibrators.max_flowrate.ui.controller import MaxFlowrateController
+from k3d_kalibrators.max_flowrate.ui.session import MaxFlowrateSession
 
 
 @pytest.mark.parametrize(
@@ -18,7 +26,6 @@ pytestmark = pytest.mark.usefixtures("plugin")
     ],
 )
 def test_open_spreadsheet_uses_export_encoding(tmp_path: Path, encoding: str) -> None:
-    from k3d_kalibrators.max_flowrate.ui import save_dialog
 
     csv = tmp_path / "data.csv"
     contents = "№,длина"
@@ -29,7 +36,6 @@ def test_open_spreadsheet_uses_export_encoding(tmp_path: Path, encoding: str) ->
 
 
 def test_dialog_cancellation_and_file_formats(tmp_path: Path) -> None:
-    from k3d_kalibrators.max_flowrate.ui import save_dialog
 
     with patch.object(save_dialog, "_file_path", return_value=None):
         assert save_dialog.open_text_file() is None
@@ -47,7 +53,6 @@ def test_preview_uses_its_own_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from k3d_kalibrators.common import preview
 
     executable = tmp_path / "Orca Slicer.AppImage"
     executable.touch()
@@ -74,8 +79,6 @@ def test_preview_uses_its_own_profile(
 
 
 def test_unique_jobs_and_wall_limit(tmp_path: Path) -> None:
-    from k3d_kalibrators.common.errors import CalibrationError
-    from k3d_kalibrators.common.jobs import require_tower_budget, save_job
 
     require_tower_budget(1001, 100)
     with pytest.raises(CalibrationError, match="tower_budget"):
@@ -87,9 +90,6 @@ def test_unique_jobs_and_wall_limit(tmp_path: Path) -> None:
 
 
 def test_profile_poll_handles_unavailable_host() -> None:
-    from unittest.mock import Mock
-
-    from k3d_kalibrators.max_flowrate.ui.controller import MaxFlowrateController
 
     send = Mock()
     controller = MaxFlowrateController(send)
@@ -116,7 +116,6 @@ def test_platform_preview_commands(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from k3d_kalibrators.common import preview
 
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(RuntimeError, match="Windows and Linux"):
@@ -140,7 +139,6 @@ def test_platform_preview_commands(
 def test_profile_refresh_does_not_rewrite_language_preferences(
     tmp_path: Path,
 ) -> None:
-    from k3d_kalibrators.common.preferences import TranslationPreferences
 
     storage = TranslationPreferences(tmp_path)
     saved = storage.defaults()
@@ -153,14 +151,6 @@ def test_profile_refresh_does_not_rewrite_language_preferences(
 
 
 def test_profile_switch_rejects_a_missing_tool_before_falling_back() -> None:
-    from types import SimpleNamespace
-    from unittest.mock import Mock
-
-    import orca
-    from k3d_kalibrators.common.errors import CalibrationError
-    from k3d_kalibrators.common.profiles import read_snapshot
-    from k3d_kalibrators.max_flowrate.ui.controller import MaxFlowrateController
-    from k3d_kalibrators.max_flowrate.ui.session import MaxFlowrateSession
 
     bundle = Mock()
     bundle.current_printer_preset.return_value.name = "Printer"

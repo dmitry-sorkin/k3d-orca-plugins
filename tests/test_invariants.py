@@ -6,8 +6,20 @@ from math import hypot, pi
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-
-pytestmark = pytest.mark.usefixtures("plugin")
+from k3d_kalibrators.accuracy.calculation import Correction
+from k3d_kalibrators.accuracy.integration.project import (
+    ProjectError,
+    receipt_entry,
+    same_scale,
+    scale_transform,
+)
+from k3d_kalibrators.common.errors import CalibrationError
+from k3d_kalibrators.common.extrusion import Bead
+from k3d_kalibrators.common.forms import Field, parse_field, polygon
+from k3d_kalibrators.common.geometry import Bed, Rectangle, bounds
+from k3d_kalibrators.common.motion import MotionWriter, commanded_speed_mm_s, feedrate_word
+from k3d_kalibrators.common.orca_workspace import collision_volumes, workspace_from_config
+from k3d_kalibrators.pressure_advance.domain.calibration import steps
 
 
 @dataclass(frozen=True)
@@ -18,7 +30,6 @@ class Printer:
 
 @given(speed=st.floats(0.01, 1000, allow_nan=False))
 def test_feedrate_round_trip(speed: float) -> None:
-    from k3d_kalibrators.common.motion import commanded_speed_mm_s, feedrate_word
 
     assert feedrate_word(speed) == f"F{speed * 60:.3f}"
     assert commanded_speed_mm_s(speed) == pytest.approx(speed, abs=0.000501 / 60)
@@ -36,8 +47,6 @@ def test_deposition_conserves_volume(
     flow: int,
     relative: bool,
 ) -> None:
-    from k3d_kalibrators.common.extrusion import Bead
-    from k3d_kalibrators.common.motion import MotionWriter
 
     writer = MotionWriter([], Printer(relative), deposition_factor=flow / 100)
     writer.move(x=0, y=0, z=0.2, speed_mm_s=50)
@@ -58,7 +67,6 @@ def test_pressure_steps_include_sorted_endpoints(
     high: int,
     count: int,
 ) -> None:
-    from k3d_kalibrators.pressure_advance.domain.calibration import steps
 
     series = steps(low / 1000, high / 1000, count, 6)
     assert len(series) == count
@@ -72,7 +80,6 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     depth: int,
     padding: int,
 ) -> None:
-    from k3d_kalibrators.common.geometry import Bed, Rectangle, bounds
 
     rectangle = Rectangle(0, 0, width, depth)
     bed = Bed(rectangle.corners())
@@ -89,9 +96,6 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     ],
 )
 def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
-    from k3d_kalibrators.common.errors import CalibrationError
-    from k3d_kalibrators.common.extrusion import Bead
-    from k3d_kalibrators.common.motion import MotionWriter
 
     writer = MotionWriter([], Printer(False))
     with pytest.raises(CalibrationError, match=r"error\.motion_coordinate"):
@@ -136,7 +140,6 @@ def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
     ],
 )
 def test_bad_bed_boundaries(points: list[list[float]]) -> None:
-    from k3d_kalibrators.common.forms import polygon
 
     with pytest.raises(ValueError):
         polygon(points)
@@ -160,8 +163,6 @@ def test_form_rejects_malformed_input(
     kind: str,
     value: str | int | list[list[int]] | None,
 ) -> None:
-    from k3d_kalibrators.common.errors import CalibrationError
-    from k3d_kalibrators.common.forms import Field, parse_field
 
     with pytest.raises(CalibrationError) as failure:
         parse_field(Field(key, "test", kind), value)
@@ -169,9 +170,6 @@ def test_form_rejects_malformed_input(
 
 
 def test_collision_ranges_are_clipped_or_rejected() -> None:
-    from k3d_kalibrators.common.errors import CalibrationError
-    from k3d_kalibrators.common.geometry import Bed, Rectangle
-    from k3d_kalibrators.common.orca_workspace import collision_volumes, workspace_from_config
 
     area = "0x0,20x0,20x20,0x20"
     assert collision_volumes(area + ";30..", 20, (0, 0)) == ()
@@ -191,13 +189,6 @@ def test_collision_ranges_are_clipped_or_rejected() -> None:
 
 
 def test_receipts_require_unambiguous_position_and_valid_scale() -> None:
-    from k3d_kalibrators.accuracy.calculation import Correction
-    from k3d_kalibrators.accuracy.integration.project import (
-        ProjectError,
-        receipt_entry,
-        same_scale,
-        scale_transform,
-    )
 
     transform = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 30.0, 40.0, 1.0)
     entry = {"name": "test", "transform": transform}

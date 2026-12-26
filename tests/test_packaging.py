@@ -1,5 +1,7 @@
 """Verify the artifact, including files that are only read by Orca at runtime."""
 
+import re
+import tomllib
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -25,3 +27,25 @@ def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
                 assert b"010120260000" in archive.read(path)
             else:
                 assert archive.read(path) == source.read_bytes()
+
+
+def test_required_wheel_assets_and_version(tmp_path: Path) -> None:
+    with (PLUGIN / "pyproject.toml").open("rb") as source:
+        version = tomllib.load(source)["project"]["version"]
+    with ZipFile(build(PLUGIN, tmp_path)) as archive:
+        paths = set(archive.namelist())
+        for package in (
+            "ui",
+            "max_flowrate/ui",
+            "pressure_advance/ui",
+            "retraction/ui",
+            "accuracy/ui",
+        ):
+            for language in ("en", "ru"):
+                assert f"{PACKAGE}/{package}/i18n/{language}.json" in paths
+        for directory in ("ui/assets", "common/calibration_view"):
+            for extension in ("html", "css", "js"):
+                assert f"{PACKAGE}/{directory}/page.{extension}" in paths
+        info = archive.read(f"{PACKAGE}/common/build_info.py").decode()
+        assert re.search(r'BUILD_ID = "\d{12}"', info)
+        assert f'VERSION = "{version}"' in info

@@ -34,6 +34,7 @@ def check() -> int:
                 *command,
                 "--python-version",
                 "3.11",
+                "conftest.py",
                 "tools",
                 "tests",
                 "typings",
