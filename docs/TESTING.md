@@ -1,11 +1,17 @@
 # Testing behavior changes
 
-Exercise a supported interface and check what the user or another component can observe. Derive expected results from the requirement, a worked example or a physical invariant. Never compute the expected value with the code under test.
+Exercise a supported interface and check what the user or another component can observe. Derive expectations from requirements or worked examples. Never compute expected values with the code under test.
 
 - **[Export](../plugins/max-flowrate/tests/test_pipeline.py)** — start with distinct profile commands and model moves. Check that the calibration replaces only model motion and preserves the profile start and end commands exactly.
 - **[Occupied plate](../plugins/k3d-kalibrators/tests/test_wizard.py)** — request preparation with a model present. Check that the wizard reports the blocked plate and writes no job.
 
 Prefer real internal components. Mock external boundaries such as Orca or native dialogs when needed. Assert exact values where the contract requires them. Avoid assertions about private helpers, internal call order, literal HTML or JavaScript source, and incidental snapshots.
+
+## Calibration expectations
+
+Use independently verified [K3D outputs](../AGENTS.md#k3d-reference-methodology), published formulas or physical invariants. Preserve useful examples as regression tests with reproducible inputs and identify the source where relevant. For [intentional deviations](ORCA_DIFFERENCES.md), test the documented behavior and the failure it prevents.
+
+Keep tests self-contained. They must run without downloading references, running upstream generators or opening spreadsheets.
 
 ## Reuse test values
 

@@ -11,7 +11,7 @@ uv sync --locked --python 3.11
 npm ci --ignore-scripts
 ~~~
 
-The uv environment includes pdoc and the wheel builder.
+The uv environment includes pdoc and the wheel builder. You can build and test the plugin without a separate checkout of the K3D website.
 
 ### Git hooks
 
@@ -40,13 +40,12 @@ Combine the rows that apply to your change. See [Testing behavior changes](docs/
 | Documentation | Applicable pre-commit hooks, including spelling and local links |
 | Python | Ruff lint and format, Pyrefly, Import Linter and affected pytest cases |
 | Shared behavior or fixtures | Full pytest suite with wheel coverage |
+| Calibration logic | Compare results using the [K3D references](AGENTS.md#k3d-reference-methodology) and [calibration test guidance](docs/TESTING.md#calibration-expectations) |
 | G-code | Physical limits and output comparisons on identical inputs before and after a refactor |
 | WebView | Frontend lint, packaged jsdom tests and Chromium in both themes |
 | Packaging | Build, verify and smoke-test the wheel |
 | Public Python API | Rebuild pdoc and inspect affected pages under `build/api/` |
 | Tooling or dependencies | Review lockfile changes, run both hook stages and browser tests |
-
-Compare ports against the [K3D source](https://github.com/dmitry-sorkin/k3d-site) on reproducible inputs. The wheel builds without a site checkout.
 
 ## Run individual checks
 
