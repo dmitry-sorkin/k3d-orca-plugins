@@ -10,7 +10,7 @@ npm ci --ignore-scripts
 uv run --frozen prek install
 ~~~
 
-The last command installs both Git hook stages. Git worktrees share their hooks by default. To run the checks without installing hooks, use the commands below.
+The uv environment includes pdoc and the wheel builder. The last command installs both Git hook stages. Git worktrees share their hooks by default. To run the checks without installing hooks, use the commands below.
 
 ~~~sh
 uv run --frozen prek run --all-files
