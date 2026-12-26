@@ -30,7 +30,6 @@ class Printer:
 
 @given(speed=st.floats(0.01, 1000, allow_nan=False))
 def test_feedrate_round_trip(speed: float) -> None:
-
     assert feedrate_word(speed) == f"F{speed * 60:.3f}"
     assert commanded_speed_mm_s(speed) == pytest.approx(speed, abs=0.000501 / 60)
 
@@ -47,7 +46,6 @@ def test_deposition_conserves_volume(
     flow: int,
     relative: bool,
 ) -> None:
-
     writer = MotionWriter([], Printer(relative), deposition_factor=flow / 100)
     writer.move(x=0, y=0, z=0.2, speed_mm_s=50)
     bead = Bead(0.45, 0.2, 30)
@@ -67,7 +65,6 @@ def test_pressure_steps_include_sorted_endpoints(
     high: int,
     count: int,
 ) -> None:
-
     series = steps(low / 1000, high / 1000, count, 6)
     assert len(series) == count
     assert tuple(sorted(series)) == series
@@ -80,7 +77,6 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     depth: int,
     padding: int,
 ) -> None:
-
     rectangle = Rectangle(0, 0, width, depth)
     bed = Bed(rectangle.corners())
     assert bed.contains(Rectangle(padding, padding, width - padding, depth - padding))
@@ -96,7 +92,6 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     ],
 )
 def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
-
     writer = MotionWriter([], Printer(False))
     with pytest.raises(CalibrationError, match=r"error\.motion_coordinate"):
         writer.move(x=1, y=2, speed_mm_s=20, bead=Bead(0.45, 0.2, 20))
@@ -140,7 +135,6 @@ def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
     ],
 )
 def test_bad_bed_boundaries(points: list[list[float]]) -> None:
-
     with pytest.raises(ValueError):
         polygon(points)
 
@@ -163,14 +157,12 @@ def test_form_rejects_malformed_input(
     kind: str,
     value: str | int | list[list[int]] | None,
 ) -> None:
-
     with pytest.raises(CalibrationError) as failure:
         parse_field(Field(key, "test", kind), value)
     assert failure.value.field == key
 
 
 def test_collision_ranges_are_clipped_or_rejected() -> None:
-
     area = "0x0,20x0,20x20,0x20"
     assert collision_volumes(area + ";30..", 20, (0, 0)) == ()
     with pytest.raises(ValueError, match="Invalid collision height"):
@@ -189,7 +181,6 @@ def test_collision_ranges_are_clipped_or_rejected() -> None:
 
 
 def test_receipts_require_unambiguous_position_and_valid_scale() -> None:
-
     transform = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 30.0, 40.0, 1.0)
     entry = {"name": "test", "transform": transform}
     assert receipt_entry([entry], "test", transform[9:]) == entry

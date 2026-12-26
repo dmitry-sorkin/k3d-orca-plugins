@@ -26,7 +26,6 @@ from k3d_kalibrators.max_flowrate.ui.session import MaxFlowrateSession
     ],
 )
 def test_open_spreadsheet_uses_export_encoding(tmp_path: Path, encoding: str) -> None:
-
     csv = tmp_path / "data.csv"
     contents = "№,длина"
     csv.write_bytes(contents.encode(encoding))
@@ -36,7 +35,6 @@ def test_open_spreadsheet_uses_export_encoding(tmp_path: Path, encoding: str) ->
 
 
 def test_dialog_cancellation_and_file_formats(tmp_path: Path) -> None:
-
     with patch.object(save_dialog, "_file_path", return_value=None):
         assert save_dialog.open_text_file() is None
         assert save_dialog.save_text_file("values.csv", "x") is None
@@ -53,7 +51,6 @@ def test_preview_uses_its_own_profile(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-
     executable = tmp_path / "Orca Slicer.AppImage"
     executable.touch()
     data = tmp_path / "preview data"
@@ -79,7 +76,6 @@ def test_preview_uses_its_own_profile(
 
 
 def test_unique_jobs_and_wall_limit(tmp_path: Path) -> None:
-
     require_tower_budget(1001, 100)
     with pytest.raises(CalibrationError, match="tower_budget"):
         require_tower_budget(1002, 100)
@@ -90,7 +86,6 @@ def test_unique_jobs_and_wall_limit(tmp_path: Path) -> None:
 
 
 def test_profile_poll_handles_unavailable_host() -> None:
-
     send = Mock()
     controller = MaxFlowrateController(send)
     with (
@@ -116,7 +111,6 @@ def test_platform_preview_commands(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(RuntimeError, match="Windows and Linux"):
         preview.open_in_current_preview(tmp_path / "job.gcode")
@@ -139,7 +133,6 @@ def test_platform_preview_commands(
 def test_profile_refresh_does_not_rewrite_language_preferences(
     tmp_path: Path,
 ) -> None:
-
     storage = TranslationPreferences(tmp_path)
     saved = storage.defaults()
     with patch.object(storage, "save") as save:
@@ -151,7 +144,6 @@ def test_profile_refresh_does_not_rewrite_language_preferences(
 
 
 def test_profile_switch_rejects_a_missing_tool_before_falling_back() -> None:
-
     bundle = Mock()
     bundle.current_printer_preset.return_value.name = "Printer"
     bundle.current_process_preset.return_value.name = "Process"
