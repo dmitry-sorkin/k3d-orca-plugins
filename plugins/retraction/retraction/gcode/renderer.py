@@ -6,7 +6,7 @@ from math import hypot
 from ...common.extrusion import RectangularBead
 from ...common.firmware import FIRMWARES
 from ...common.geometry import Point
-from ...common.motion import MotionWriter
+from ...common.motion import MotionWriter, layer_tags, motion_setup
 from ...common.templates import render_template
 from ...common.workspace import Workspace
 from ..domain.calibration import Path, Plan, Segment, Settings
@@ -44,11 +44,6 @@ def follow_path(writer: MotionWriter, path: Path, bead: RectangularBead) -> None
     for (x0, y0), (x1, y1) in pairwise(path):
         has_extrusion = hypot(x1 - x0, y1 - y0) > MIN_PRINT_MOVE_MM
         writer.move(x=x1, y=y1, speed_mm_s=bead.speed_mm_s, bead=bead if has_extrusion else None)
-
-
-def layer_tags(z_mm: float, layer_height_mm: float) -> tuple[str, ...]:
-    """Label the physical Z and common layer height in Orca Preview."""
-    return "; CHANGE_LAYER", f"; Z_HEIGHT: {z_mm:.3f}", f"; LAYER_HEIGHT: {layer_height_mm:.3f}"
 
 
 def generate_gcode(
@@ -104,18 +99,7 @@ def generate_gcode(
         for segment in plan.segments
     )
     lines.extend(start)
-    if tool_count > 1:
-        lines.append(f"T{tool_index} ; Select the calibration tool")
-    lines.extend(
-        (
-            "G21 ; Use millimeters",
-            "G90 ; Absolute XYZ coordinates",
-            "M83 ; Relative E coordinates"
-            if settings.relative_extrusion
-            else "M82 ; Absolute E coordinates",
-            "G92 E0 ; Reset the extruder coordinate",
-        ),
-    )
+    lines.extend(motion_setup(tool_index, tool_count, settings.relative_extrusion))
     # M221 scales E-only moves in firmware too. Bake the flow factor into
     # deposited paths so the sweep distances remain the commanded E values.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))

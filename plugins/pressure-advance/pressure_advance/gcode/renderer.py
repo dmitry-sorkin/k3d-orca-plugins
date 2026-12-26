@@ -2,15 +2,10 @@
 
 from ...common.extrusion import Bead
 from ...common.firmware import FIRMWARES, Klipper, pressure_advance_value
-from ...common.motion import FixedRetractionMotionWriter
+from ...common.motion import FixedRetractionMotionWriter, layer_tags, motion_setup
 from ...common.templates import render_template
 from ...common.workspace import Workspace
 from ..domain.calibration import MAX_SEPARATOR_OFFSET_MM, Goal, Plan, Settings, rounded
-
-
-def layer_tags(z_mm: float, layer_height_mm: float) -> tuple[str, ...]:
-    """Mark the physical layer Z and height for Orca's external G-code viewer."""
-    return "; CHANGE_LAYER", f"; Z_HEIGHT: {z_mm:.3f}", f"; LAYER_HEIGHT: {layer_height_mm:.3f}"
 
 
 def header_lines(settings: Settings, plan: Plan) -> list[str]:
@@ -174,11 +169,10 @@ def _render(
 ) -> str:
     """Render the tower, with or without the profile's machine start and end code."""
     firmware = FIRMWARES[settings.firmware]
-    lines = list(header_lines(settings, plan))
+    lines = header_lines(settings, plan)
     if settings.klipper_object_definition:
         lines.extend(firmware.object_definition("K3D_PA", plan.envelope))
     if machine_code:
-        template_args = {"flow_percent": settings.flow_percent}
         lines.extend(
             render_template(
                 settings.start_gcode,
@@ -186,21 +180,10 @@ def _render(
                 tool_index,
                 filament_index,
                 "start_gcode",
-                **template_args,
+                flow_percent=settings.flow_percent,
             ),
         )
-    if tool_count > 1:
-        lines.append(f"T{tool_index} ; Select the calibration tool")
-    lines.extend(
-        (
-            "G21 ; Use millimeters",
-            "G90 ; Absolute XYZ coordinates",
-            "M83 ; Relative E coordinates"
-            if settings.relative_extrusion
-            else "M82 ; Absolute E coordinates",
-            "G92 E0 ; Reset the extruder coordinate",
-        ),
-    )
+    lines.extend(motion_setup(tool_index, tool_count, settings.relative_extrusion))
     # M221 also affects E-only moves. Apply flow to deposition in the writer so
     # the requested retract and recovery distances reach the firmware unchanged.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
@@ -222,7 +205,6 @@ def _render(
 
     lines.append("; FEATURE: Custom")
     if machine_code:
-        template_args = {"flow_percent": settings.flow_percent}
         lines.extend(
             render_template(
                 settings.end_gcode,
@@ -230,7 +212,7 @@ def _render(
                 tool_index,
                 filament_index,
                 "end_gcode",
-                **template_args,
+                flow_percent=settings.flow_percent,
             ),
         )
     return "\n".join(lines) + "\n"

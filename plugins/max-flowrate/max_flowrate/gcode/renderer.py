@@ -1,23 +1,17 @@
 """Render a calibration plan with explicit XYZ, extrusion, and firmware state."""
 
-from ...common.motion import FixedRetractionMotionWriter
+from ...common.firmware import FIRMWARES
+from ...common.motion import FixedRetractionMotionWriter, layer_tags, motion_setup
+from ...common.motion import select_tool_command as select_tool_command
+from ...common.templates import render_template
 from ...common.workspace import Workspace
 from ..domain.calibration import BED_EDGE_MARGIN_MM, Bead, Plan, Settings
-from .firmware import FIRMWARES
-from .templates import render_template
-
-
-def select_tool_command(tool_index: int) -> str:
-    """Return the tool change that makes the test print with the chosen tool."""
-    return f"T{tool_index} ; Select the calibration tool"
 
 
 def preview_tags(bead: Bead, commanded_z_mm: float) -> tuple[str, ...]:
     """Describe a sample's actual Z, track geometry and feature for Orca's G-code viewer."""
     return (
-        "; CHANGE_LAYER",
-        f"; Z_HEIGHT: {commanded_z_mm:.3f}",
-        f"; LAYER_HEIGHT: {bead.height_mm:.3f}",
+        *layer_tags(commanded_z_mm, bead.height_mm),
         "; FEATURE: Inner wall",
         f"; LINE_WIDTH: {bead.width_mm:.3f}",
     )
@@ -113,21 +107,10 @@ def render_body(
     can leave another tool active.
     """
     firmware = FIRMWARES[settings.firmware]
-    lines = list(header_lines(settings, plan))
+    lines = header_lines(settings, plan)
     if klipper_object_definition:
         lines.extend(firmware.object_definition("K3D_MaxFlow", plan.area))
-    if tool_count > 1:
-        lines.append(select_tool_command(tool_index))
-    lines.extend(
-        (
-            "G21 ; Use millimeters",
-            "G90 ; Absolute XYZ coordinates",
-            "M83 ; Relative E coordinates"
-            if settings.relative_extrusion
-            else "M82 ; Absolute E coordinates",
-            "G92 E0 ; Reset the extruder coordinate",
-        ),
-    )
+    lines.extend(motion_setup(tool_index, tool_count, settings.relative_extrusion))
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
 
     writer = FixedRetractionMotionWriter(lines, settings, firmware, workspace)

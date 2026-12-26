@@ -9,6 +9,32 @@ from .firmware import Firmware
 from .workspace import Position, Workspace
 
 
+def layer_tags(z_mm: float, layer_height_mm: float) -> tuple[str, ...]:
+    """Mark physical layer Z and height for Orca Preview."""
+    return "; CHANGE_LAYER", f"; Z_HEIGHT: {z_mm:.3f}", f"; LAYER_HEIGHT: {layer_height_mm:.3f}"
+
+
+def select_tool_command(tool_index: int) -> str:
+    """Select the calibration tool after the profile's startup commands."""
+    return f"T{tool_index} ; Select the calibration tool"
+
+
+def motion_setup(
+    tool_index: int,
+    tool_count: int,
+    relative_extrusion: bool,
+) -> tuple[str, ...]:
+    """Establish the coordinate system expected by MotionWriter before the first move."""
+    tool = (select_tool_command(tool_index),) if tool_count > 1 else ()
+    return (
+        *tool,
+        "G21 ; Use millimeters",
+        "G90 ; Absolute XYZ coordinates",
+        "M83 ; Relative E coordinates" if relative_extrusion else "M82 ; Absolute E coordinates",
+        "G92 E0 ; Reset the extruder coordinate",
+    )
+
+
 def feedrate_word(speed_mm_s: float) -> str:
     """Format a G1 F word in mm/min with the shared output precision."""
     return f"F{speed_mm_s * 60:.3f}"
