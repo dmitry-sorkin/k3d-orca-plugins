@@ -77,6 +77,19 @@ Ruff limits cyclomatic complexity to 10. Complexipy caps cognitive complexity at
 
 Pytest discovers tests in both plugin directories and [the root suite](tests). The [root conftest](conftest.py) builds and unpacks one wheel before collection.
 
+[Name each input you assert](docs/TESTING.md#reuse-test-values) once, including values supplied to mocks.
+
+~~~python
+# Wrong
+flow.send("load_analysis_csv", title="Load CSV")
+native.assert_called_once_with("Load CSV")
+
+# Right
+title = "Load CSV"
+flow.send("load_analysis_csv", title=title)
+native.assert_called_once_with(title)
+~~~
+
 The [coverage script](tools/check_coverage.py) runs the full suite, maps installed modules to the checkout, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches.
 
 ### Types and imports

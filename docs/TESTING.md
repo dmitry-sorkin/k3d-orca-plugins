@@ -7,6 +7,36 @@ Exercise a supported interface and check what the user or another component can 
 
 Prefer real internal components. Mock external boundaries such as Orca or native dialogs when needed. Assert exact values where the contract requires them. Avoid assertions about private helpers, internal call order, literal HTML or JavaScript source, and incidental snapshots.
 
+## Reuse test values
+
+**Required in every test.** When a value is set, sent, passed or written and later checked, name it once and reuse it in both places. This applies to fixtures, helpers, parameter tables, mocks and values inside strings or files. Use the narrowest shared scope. Capture mutable inputs before the action so a mutation cannot change the expectation.
+
+~~~python
+# Wrong
+reply = wizard.send("check_plate", check_token=23)
+assert reply["check_token"] == 23
+
+# Right
+token = 23
+reply = wizard.send("check_plate", check_token=token)
+assert reply["check_token"] == token
+~~~
+
+~~~js
+// Wrong
+select.value = "1";
+select.dispatchEvent(new window.Event("change"));
+assert.equal(sent.at(-1).payload.tool, 1);
+
+// Right
+const selectedTool = 1;
+select.value = String(selectedTool);
+select.dispatchEvent(new window.Event("change"));
+assert.equal(sent.at(-1).payload.tool, selectedTool);
+~~~
+
+Reuse the input even when its representation changes. For a computed result, keep an independent expectation. For example, a test may supply a speed of `20` mm/s and expect `F1200.000`. Keep unrelated quantities separate even when their values happen to match.
+
 ## Pytest
 
 - Import `k3d_kalibrators.*` from the assembled wheel. Use the [function-scoped `host` fixture](../conftest.py) for fresh Orca sessions and `tmp_path` for files.

@@ -8,6 +8,21 @@ Keep agent instructions here. See [Architecture](docs/ARCHITECTURE.md) for exten
 2. Add or identify a [behavioral test](docs/TESTING.md). When feasible, run it before the change and confirm it fails for the expected reason.
 3. Implement the change and run the test. Show what failed before and passes now, or explain why a baseline was impractical.
 
+## Mandatory test rule
+
+Declare every value you supply and later check **once**, then reuse the same named variable, parameter or fixture field in setup and assertions. This includes mock calls and serialized data. See [test examples](docs/TESTING.md#reuse-test-values).
+
+~~~python
+# Wrong
+flow.send("select_tool", tool=1)
+assert flow.latest("state")["tool_index"] == 1
+
+# Right
+selected_tool = 1
+flow.send("select_tool", tool=selected_tool)
+assert flow.latest("state")["tool_index"] == selected_tool
+~~~
+
 ## Project constraints
 
 - Keep calibrators independent in `plugins/<name>/`. Only the router and catalog combine them. Use relative imports and register new top-level modules in the [import layers](pyproject.toml). Share code in [common](plugins/common/k3d_common) when a second calibrator needs the same contract.
@@ -35,7 +50,7 @@ Do not mark work complete until all applicable items pass.
 
 - [ ] Each acceptance criterion has evidence from a test or observed result.
 - [ ] Tests cover regressions, relevant boundaries and meaningful failures.
-- [ ] Tests tolerate refactors that preserve behavior.
+- [ ] Every asserted input has one named source. Tests tolerate behavior-preserving refactors.
 - [ ] All [applicable checks](DEVELOPMENT.md#choose-checks) pass without weakening any gate.
 - [ ] Affected documentation and docstrings reflect the change.
 - [ ] The report separates simulated checks from native Orca results and identifies any unverified Orca behavior.
