@@ -11,6 +11,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
@@ -241,6 +242,11 @@ class CollectionTests(unittest.TestCase):
                 self.assertRegex(placeholder.name, r"^k3d_pa_[0-9.]+-[0-9.]+_d[0-9.]+(\.x)?(_(accel|flowrate|smoothing)_"
                                                   r"[0-9.]+-[0-9.]+)?\.3mf$")
                 self.assertEqual(Path(opened.call_args.args[0]), placeholder)
+                with ZipFile(placeholder) as archive:
+                    model = ElementTree.fromstring(archive.read("3D/3dmodel.model"))
+                height = max(float(v.attrib["z"]) for v in model.findall(".//{*}vertex"))
+                last_layer_z = float(re.findall(r"^; Z_HEIGHT: ([0-9.]+)", body, re.MULTILINE)[-1])
+                self.assertEqual(height, last_layer_z)
 
                 # macOS queues the import in this process. Only the matching
                 # ObjectAdded may arm the original plan, once.
@@ -353,6 +359,17 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(results["rows"][0][2:], ["0.04", "0.4–3"])
                 self.assertEqual(results["rows"][-1][3], "30.2–33")
                 self.assertEqual(len(results["secondary"]["rows"]), 4)
+
+                # A 33 mm model would otherwise slice to 32.96 mm on this profile.
+                with patch.dict(orca_values, initial_layer_print_height=0.2, layer_height=0.28):
+                    pa_page.on_message(generation | {"type": "inspect"})
+                    self.assertAlmostEqual(pa_page.controller.placeholder_height_mm, 33.24)
+
+                # Without a process layer height, use 11 segments of 11 layers, excluding the Z offset.
+                with patch.dict(orca_values, initial_layer_print_height=0.2, layer_height=[], z_offset=0.15):
+                    overrides = {"bed_temperature_c": 60, "segment_height_mm": 2.37}
+                    pa_page.on_message({"type": "inspect", "overrides": overrides})
+                    self.assertAlmostEqual(pa_page.controller.placeholder_height_mm, 24.2)
 
                 orca_values["machine_max_speed_x"] = [90, 30]
                 pa_page.on_message({"type": "inspect", "webview_locale": "ru-RU",

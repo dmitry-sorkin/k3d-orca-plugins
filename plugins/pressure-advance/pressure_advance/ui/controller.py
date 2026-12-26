@@ -3,7 +3,8 @@
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from math import inf, isfinite
+from decimal import Decimal
+from math import ceil, inf, isfinite
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,8 @@ class PressureAdvanceController(CalibrationController):
         """Test body without machine start and end G-code, prepared by build_output."""
         self.footprint: tuple[float, float, float, float] | None = None
         """XY box the prepared tower occupies, filled by build_output."""
+        self.placeholder_height_mm = 0.0
+        """Height Orca uses to expand max_layer_z in the machine end G-code."""
         self.model_name = ""
         """Placeholder name for the prepared tower, filled by build_output."""
         self.extruder_slot = 1
@@ -318,6 +321,13 @@ class PressureAdvanceController(CalibrationController):
         # that replaces the sliced model motion is rendered here.
         self.body_gcode = self.render_test_body(settings, plan, workspace, snapshot)
         self.footprint = (plan.envelope.min_x, plan.envelope.min_y, plan.envelope.max_x, plan.envelope.max_y)
+        # Orca's max_layer_z excludes the printer Z offset. Round up to a full process layer.
+        height = Decimal(str(plan.layer_height_mm)) * plan.layers_per_segment * len(plan.segments)
+        if "initial_layer_print_height" in snapshot.values and "layer_height" in snapshot.values:
+            first = Decimal(str(snapshot.values["initial_layer_print_height"][0]))
+            layer = Decimal(str(snapshot.values["layer_height"][0]))
+            height = first + max(0, ceil((height - first) / layer)) * layer
+        self.placeholder_height_mm = float(height)
         self.model_name = pa_model_name(settings)
         self.extruder_slot = snapshot.filament_index + 1
 
@@ -414,7 +424,7 @@ class PressureAdvanceController(CalibrationController):
         if self.footprint is None or not self.model_name:
             raise RuntimeError("The calibration footprint is unknown")
         placeholder = write_placeholder(storage, self.model_name, self.footprint,
-                                        extruder_slot=self.extruder_slot)
+                                        extruder_slot=self.extruder_slot, height_mm=self.placeholder_height_mm)
         if sys.platform == "darwin":
             self._pending_import = _PendingImport(placeholder, output.gcode, self.extruder_slot,
                                                   self.session.form_state["settings_revision"])
