@@ -16,7 +16,7 @@ MAIN = "refs/heads/main"
 SOURCE = Nightly(142, "abcdef01" * 5)
 DAY = "20261226"
 STAMP = "2026-12-27T00:15:00+03:00"
-NIGHTLY_TAG = f"nightly-{DAY}-{SOURCE.short_sha}"
+NIGHTLY_TAG = f"nightly-{DAY}-{SOURCE.sha[:12]}"
 
 
 def entry(tag: str, *, prerelease: bool = False) -> release.Release:
@@ -141,6 +141,7 @@ def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendatio
     tag_push: Path,
     github: Mock,
 ) -> None:
+    previous = entry("v0.10-beta")
     draft = entry("v99.0")
     draft["draft"] = True
     github.side_effect = [
@@ -148,7 +149,7 @@ def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendatio
         json.dumps(
             [
                 [draft, entry("v12.0", prerelease=True), archived(3), entry("vNext")],
-                [entry("v0.9-beta"), entry("v0.10-beta")],
+                [entry("v0.9-beta"), previous],
             ],
         ),
         "created",
@@ -159,7 +160,7 @@ def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendatio
     assert "--verify-tag" in args and "--latest" in args
     assert "--prerelease" not in args and "--draft" not in args
     assert "--generate-notes" in args
-    assert args[args.index("--notes-start-tag") + 1] == "v0.10-beta"
+    assert args[args.index("--notes-start-tag") + 1] == previous["tag_name"]
     assert tag_push.name in args[args.index("--notes") + 1]
 
 
@@ -198,30 +199,29 @@ def test_main_publishes_prerelease_before_linking_the_download(push: Path, githu
     _, created, _, indexed = github.call_args_list
     assert created.args[:4] == ("release", "create", NIGHTLY_TAG, str(wheel))
     assert indexed.args[:3] == ("release", "create", "nightly")
+    encoded_name = wheel.name.replace("+", "%2B")
     for args in (created.args, indexed.args):
         assert "--prerelease" in args and "--latest=false" in args
         assert args[args.index("--target") + 1] == SOURCE.sha
         notes = args[args.index("--notes") + 1]
-        assert (
-            f"/releases/download/{NIGHTLY_TAG}/k3d_kalibrators-{BASE}%2Bnightly.142.g{SOURCE.short_sha}"
-            in notes
-        )
+        assert f"/releases/download/{NIGHTLY_TAG}/{encoded_name}" in notes
         assert "/releases/latest" in notes
-    assert created.args[created.args.index("--notes-start-tag") + 1] == "v1.2-beta"
+    assert created.args[created.args.index("--notes-start-tag") + 1] == previous["tag_name"]
 
 
 @pytest.fixture
 def full_history() -> list[release.Release]:
-    index = entry("nightly", prerelease=True)
+    index = entry(release.INDEX, prerelease=True)
     index["body"] = release.INDEX_MARKER
-    return [index, entry("v1.2-beta"), *(archived(n) for n in range(1, 21))]
+    builds = [archived(n) for n in range(1, release.HISTORY_SIZE + 1)]
+    return [*builds, index, entry("v1.2-beta")]
 
 
 def test_retry_repairs_index_before_expiring_only_the_oldest_managed_build(
     full_history: list[release.Release],
     github: Mock,
 ) -> None:
-    oldest = archived(1)
+    oldest, second, *_ = full_history
     github.side_effect = [
         json.dumps([[*full_history, published(SOURCE)]]),
         "updated",
@@ -230,9 +230,9 @@ def test_retry_repairs_index_before_expiring_only_the_oldest_managed_build(
     ]
     release.publish_nightly(source_wheel(), SOURCE, STAMP)
     _, update, check, delete = github.call_args_list
-    assert update.args[:3] == ("release", "edit", "nightly")
+    assert update.args[:3] == ("release", "edit", release.INDEX)
     assert NIGHTLY_TAG in update.args[-1]
-    assert archived(2)["tag_name"] in update.args[-1]
+    assert second["tag_name"] in update.args[-1]
     assert oldest["tag_name"] not in update.args[-1]
     assert update.args[-1].count("/releases/download/") == release.HISTORY_SIZE
     assert check.args[1].endswith("/git/ref/tags/" + oldest["tag_name"])
@@ -300,7 +300,7 @@ def test_unrelated_releases_are_never_retention_candidates(
 
 def test_retry_of_completed_nightly_performs_no_writes(github: Mock) -> None:
     current = published(SOURCE)
-    index = entry("nightly", prerelease=True)
+    index = entry(release.INDEX, prerelease=True)
     index["body"] = release.index_notes(release.history({NIGHTLY_TAG: current}))
     github.return_value = json.dumps([[index, current]])
     release.publish_nightly(source_wheel(), SOURCE, STAMP)
@@ -312,7 +312,7 @@ def test_old_retry_cannot_recreate_expired_tags(
     full_history: list[release.Release],
     github: Mock,
 ) -> None:
-    github.return_value = json.dumps([[archived(21), *full_history]])
+    github.return_value = json.dumps([[archived(release.HISTORY_SIZE + 1), *full_history]])
     release.publish_nightly(Path("unused"), Nightly(1, "e" * 40), STAMP)
     github.assert_called_once()
 

@@ -282,8 +282,10 @@ test("Max Flowrate CSV reports the last flow before 10% under-extrusion", (t) =>
 const legacyBeta = "v1.5-beta";
 const candidate = "v1.5rc1";
 const stable = "v1.5";
+const nightly = "nightly-20261226-abcdef01abcd";
 for (const [version, tags, update] of [
-  ["1.4", [legacyBeta], legacyBeta],
+  ["1.4", ["nightly", nightly], null],
+  ["1.4", [nightly, legacyBeta], legacyBeta],
   ["1.5b0", [legacyBeta], null],
   ["1.5b1", [candidate], candidate],
   ["1.5rc1", ["v1.5b1"], null],

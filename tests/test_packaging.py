@@ -4,10 +4,12 @@ import re
 import tomllib
 from pathlib import Path
 from runpy import run_path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 from build_wheel import PACKAGE, PLUGIN, Nightly, build, package_files
+from hatchling.builders.wheel import WheelBuilder
 from k3d_kalibrators.common.build_info import BUILD_ID, VERSION
 from packaging.version import Version
 from verify_wheel import verify
@@ -54,6 +56,25 @@ def test_required_wheel_assets_and_version(tmp_path: Path) -> None:
                 assert f"{PACKAGE}/{directory}/page.{extension}" in paths
     assert re.fullmatch(r"\d{12}", BUILD_ID)
     assert version == VERSION
+
+
+@pytest.mark.parametrize(
+    ("pure", "tag"),
+    [(False, "py3-none-any"), (True, "py3-none-linux_x86_64")],
+)
+def test_portable_filename_cannot_hide_a_platform_wheel(
+    tmp_path: Path,
+    pure: bool,
+    tag: str,
+) -> None:
+    """Let Hatchling produce a valid RECORD, then change only the advertised filename."""
+    settings = WheelBuilder(str(PLUGIN)).get_default_build_data()
+    settings.update(pure_python=pure, tag=tag)
+    with patch.object(WheelBuilder, "get_default_build_data", return_value=settings):
+        artifact = build(PLUGIN, tmp_path / "built")
+    wheel = artifact.rename(tmp_path / f"{PACKAGE}-{VERSION}-py3-none-any.whl")
+    with pytest.raises(ValueError, match="portable"):
+        verify(wheel)
 
 
 @pytest.fixture

@@ -14,6 +14,8 @@ from build_wheel import PACKAGE, PLUGIN, Nightly
 from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
+PORTABLE_TAG = "py3-none-any"
+
 
 def verify_record(archive: ZipFile, record: str) -> None:
     entries = archive.namelist()
@@ -46,10 +48,14 @@ def verify(
         raise ValueError("Wheel filename disagrees with project metadata")
     if tag is not None and (not tag.startswith("v") or Version(tag[1:]) != version):
         raise ValueError(f"Tag {tag!r} does not match version {version}")
-    if {str(item) for item in tags} != {"py3-none-any"}:
+    if {str(item) for item in tags} != {PORTABLE_TAG}:
         raise ValueError("Expected a portable pure Python wheel")
     info = f"k3d_kalibrators-{version}.dist-info"
     with ZipFile(wheel) as archive:
+        headers = BytesParser().parsebytes(archive.read(f"{info}/WHEEL"))
+        pure = headers.get_all("Root-Is-Purelib") == ["true"]
+        if not pure or headers.get_all("Tag") != [PORTABLE_TAG]:
+            raise ValueError("Expected portable pure Python wheel metadata")
         metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
         if (
             metadata["Name"] != name
