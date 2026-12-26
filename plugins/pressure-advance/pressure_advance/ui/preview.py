@@ -1,5 +1,6 @@
 """Show the calibrated PA slice in a second, independent OrcaSlicer window."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,24 @@ from ...common.preview import open_in_separate_preview
 from ...max_flowrate.gcode.slicer import splice
 from ...max_flowrate.pipeline import MaxFlowratePipeline, find_pending_body
 from .controller import AUTO_PREVIEW_FLAG, BODY_NAME, CATALOGS, SESSION, PressureAdvanceController
+
+
+def _orca_data_dir(storage: Path) -> Path:
+    """Return the host data directory from the documented plugin storage layout."""
+    if (not storage.is_absolute() or storage.parent.name != "plugin_data"
+            or storage.parent.parent.name != "orca_plugins"):
+        raise ValueError("Unexpected OrcaSlicer plugin storage layout")
+    return storage.parents[2]
+
+
+def _single_instance_enabled(data_dir: Path) -> bool:
+    """Read the host's saved single-instance preference."""
+    try:
+        with (data_dir / "OrcaSlicer.conf").open(encoding="utf-8") as stream:
+            config = json.load(stream)
+    except (OSError, ValueError):
+        return False
+    return isinstance(config, dict) and config.get("single_instance") is True
 
 
 class PressureAdvancePreview:
@@ -73,25 +92,30 @@ class PressureAdvancePreview:
             self._warn("preview.open")
             return
 
+        data_dir = _orca_data_dir(storage)
+        if _single_instance_enabled(data_dir):
+            self._warn("preview.single_instance")
+            return
+
         with source.open(encoding="utf-8", newline="") as stream, body.open(encoding="utf-8", newline="") as tower:
             completed = splice(stream.read(), tower.read())
 
-        # The editor would close the project on opening G-code. Give the viewer its
-        # own instance lock. Orca manages all settings in this private directory.
-        data = storage / "pa-preview"
-        data.mkdir(exist_ok=True)
-        if data.is_symlink():
+        # The editor would close the project on opening G-code. Start a second
+        # process with the same data directory so its profiles and settings match.
+        preview_dir = storage / "pa-preview"
+        preview_dir.mkdir(exist_ok=True)
+        if preview_dir.is_symlink():
             raise ValueError("Expected a private preview directory")
-        preview = data / "K3D-PA-PREVIEW-ONLY.gcode"
+        preview = preview_dir / "K3D-PA-PREVIEW-ONLY.gcode"
         # Never truncate a file a viewer from an earlier editor session could still map.
-        copy = NamedTemporaryFile("w", dir=data, encoding="utf-8", newline="", delete=False)
+        copy = NamedTemporaryFile("w", dir=preview_dir, encoding="utf-8", newline="", delete=False)
         try:
             with copy:
                 copy.write(completed)
             Path(copy.name).replace(preview)
         finally:
             Path(copy.name).unlink(missing_ok=True)
-        self._viewer = open_in_separate_preview(preview, data)
+        self._viewer = open_in_separate_preview(preview, data_dir)
 
     @staticmethod
     def _warn(key: str) -> None:

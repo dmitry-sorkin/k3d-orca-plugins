@@ -117,7 +117,7 @@ def _linux_orca_executable() -> Path:
 
 
 def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen:
-    """Run the host application with a private data directory to keep the editor intact."""
+    """Run a second host process with the same data directory and editor profiles."""
     if sys.platform.startswith("linux"):
         executable = _linux_orca_executable()
     else:

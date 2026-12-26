@@ -271,7 +271,8 @@ class PressureAdvanceTests(unittest.TestCase):
                                       ObjectDeleted=8, ObjectAdded=9, ObjectChanged=10, ObjectTransformed=11,
                                       PresetSelected=12)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        storage = root / "plugin"
+        self.data_dir = root
+        storage = root / "orca_plugins" / "plugin_data" / "k3d_kalibrators"
         name = self.controller_module.pa_model_name(self.settings)
         placeholder = self.placeholder.write_placeholder(storage, name, (50, 50, 150, 150))
         obj = SimpleNamespace(name=name, input_file=str(placeholder), instance_count=lambda: 1)
@@ -362,9 +363,9 @@ class PressureAdvanceTests(unittest.TestCase):
         self.launch.assert_called_once()
         executable, flag, data, path = self.launch.call_args.args[0]
         self.assertEqual((executable, flag), (sys.executable, "--datadir"))
-        self.assertEqual(Path(data).parent, self.body.parent)
-        self.assertEqual(Path(path).parent, Path(data))
-        self.assertEqual(list(Path(data).iterdir()), [Path(path)])
+        self.assertEqual(Path(data), self.data_dir)
+        self.assertEqual(Path(path).parent, self.body.parent / "pa-preview")
+        self.assertEqual(list(Path(path).parent.iterdir()), [Path(path)])
         preview = Path(path).read_bytes()
         self.assertEqual(preview.count(b";LAYER_CHANGE"), 165)
         self.assertEqual(preview.count(b"SET_PRESSURE_ADVANCE ADVANCE="), 11)
@@ -381,6 +382,14 @@ class PressureAdvanceTests(unittest.TestCase):
             SimpleNamespace(step="psGCodePostProcess", gcode_path=str(exported)))
         self.assertEqual(exported.read_bytes(), preview)
         self.assertFalse(self.body.exists())
+
+    def test_preview_requires_multiple_instances_enabled(self):
+        self._prepare_preview()
+        (self.data_dir / "OrcaSlicer.conf").write_text('{"single_instance": true}', encoding="utf-8")
+        self._slice()
+        self.launch.assert_not_called()
+        self.host.ui.push_notification.assert_called_once()
+        self.assertTrue(self.body.exists())
 
     def test_reslice_leaves_the_open_viewer_intact_until_it_exits(self):
         self._prepare_preview()
