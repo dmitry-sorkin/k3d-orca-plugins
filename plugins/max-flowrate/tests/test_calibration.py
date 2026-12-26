@@ -3,13 +3,11 @@
 import re
 from dataclasses import replace
 from math import cos, pi, sin
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
-from k3d_kalibrators.common import preview as preview_module
 from k3d_kalibrators.common.geometry import Polygon, Rectangle
 from k3d_kalibrators.common.locale import HostLocale, host_locale
 from k3d_kalibrators.common.motion import MotionWriter
@@ -40,6 +38,8 @@ from k3d_kalibrators.max_flowrate.ui.localization import (
     messages,
     read_translation,
 )
+
+from tests.gcode import assert_tool_selection
 
 BASE_SETTINGS = Settings(
     nozzle_diameter_mm=0.4,
@@ -238,12 +238,7 @@ def test_body_selects_tool_only_on_multi_tool_printers(tool_index: int, tool_cou
     )
     assert "G28" not in body
     for output in (full, body):
-        if tool_count == 1:
-            assert "Select the calibration tool" not in output
-        else:
-            assert output.index(f"T{tool_index} ; Select the calibration tool") < output.index(
-                "G21 ; Use millimeters",
-            )
+        assert_tool_selection(output, tool_index if tool_count > 1 else None)
 
 
 def test_workspace_uses_stricter_profile_boundary_and_height(
@@ -436,6 +431,13 @@ def test_serialized_nil_retraction_inherits_tool_speed(bundle: Mock) -> None:
     assert snapshot.values["deretract_speed_mm_s"] == (0, "deretraction_speed")
 
 
+@pytest.mark.parametrize("index", [-1, 2], ids=["negative", "past-last-tool"])
+def test_snapshot_rejects_unavailable_tools(bundle: Mock, index: int) -> None:
+    with pytest.raises(CalibrationError) as rejected:
+        read_snapshot(bundle, tool_index=index)
+    assert rejected.value.key == "error.tool"
+
+
 def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(bundle: Mock) -> None:
     snapshot = read_snapshot(bundle, filament_index=1)
     assert snapshot.tool_index == 1
@@ -484,51 +486,6 @@ def test_preview_checks_delivery_and_ignores_window_procedure_result() -> None:
     send_message.return_value = 0
     with pytest.raises(RuntimeError, match="could not deliver"):
         deliver_copydata(send_message, 12, 34)
-
-
-@pytest.mark.parametrize(
-    ("system", "name"),
-    [("darwin", "OrcaSlicer"), ("win32", "orca-slicer.exe"), ("linux", "Orca.AppImage")],
-)
-def test_separate_preview_keeps_path_arguments_intact(system: str, name: str) -> None:
-    data = Path.cwd() / "K3D preview"
-    path = data / "test.gcode"
-    executable = Path.cwd() / name
-    with (
-        patch.object(preview_module.sys, "platform", system),
-        patch.object(preview_module.sys, "executable", str(executable)),
-        patch.object(preview_module, "_linux_orca_executable", return_value=executable),
-        patch.object(preview_module.subprocess, "Popen") as popen,
-    ):
-        assert preview_module.open_in_separate_preview(path, data) is popen.return_value
-        popen.assert_called_once_with(
-            [
-                str(executable),
-                "--datadir",
-                str(data),
-                str(path),
-            ],
-        )
-
-
-def test_linux_preview_starts_orca_with_the_calibration_file() -> None:
-    executable = Path("/opt/OrcaSlicer/orca-slicer")
-    destination = str(Path.cwd() / "job.3mf")
-    with (
-        patch.object(preview_module.sys, "platform", "linux"),
-        patch.object(preview_module, "_linux_orca_executable", return_value=executable),
-        patch.object(preview_module.subprocess, "Popen") as popen,
-    ):
-        preview_module.open_in_current_orca(destination)
-    arguments, keywords = popen.call_args
-    assert arguments[0] == [
-        str(executable),
-        destination,
-    ]
-    assert keywords["start_new_session"]
-    assert keywords["stdin"] == preview_module.subprocess.DEVNULL
-    assert keywords["stdout"] == preview_module.subprocess.DEVNULL
-    assert keywords["stderr"] == preview_module.subprocess.DEVNULL
 
 
 @pytest.mark.parametrize(

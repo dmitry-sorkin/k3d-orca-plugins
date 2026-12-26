@@ -7,6 +7,7 @@ import pytest
 from k3d_kalibrators.pressure_advance.domain import calibration as pressure
 from k3d_kalibrators.retraction.domain import calibration as retract
 
+from tests.gcode import assert_tool_selection
 from tests.tower_case import TowerCase
 
 Tower = TowerCase[pressure.Settings] | TowerCase[retract.Settings]
@@ -47,6 +48,5 @@ def test_flow_scales_only_deposition(tower: Tower, relative: bool) -> None:
 def test_select_tool_only_on_multi_tool_printers(
     tower: Tower,
 ) -> None:
-    assert "Select the calibration tool" not in tower.render(tower.settings)
-    gcode = tower.render(tower.settings, tool_count=2)
-    assert gcode.index("T1 ; Select the calibration tool") < gcode.index("G21 ; Use millimeters")
+    assert_tool_selection(tower.render(tower.settings), None)
+    assert_tool_selection(tower.render(tower.settings, tool_count=2), 1)

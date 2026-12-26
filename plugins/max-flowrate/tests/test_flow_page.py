@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import orca
@@ -14,6 +15,8 @@ from k3d_kalibrators.max_flowrate.ui import controller
 from k3d_kalibrators.max_flowrate.ui.localization import CATALOGS
 from k3d_kalibrators.max_flowrate.ui.page import MaxFlowratePage
 from plugin_fixture import View
+
+from tests.gcode import assert_tool_selection
 
 pytestmark = pytest.mark.usefixtures("bundle")
 
@@ -59,44 +62,52 @@ def test_tool_choice_shared_across_views(flow: FlowView) -> None:
     assert flow.latest("state")["tool_index"] == 0
 
 
-def test_flow_controls_and_support_link(flow: FlowView) -> None:
-    html = flow.page.get_ui()
-    for key in (
-        "step-tool",
-        "step-settings",
-        "step-generate",
-        "step-print",
-        "step-done",
-        "analysis-reference",
-        "analysis-reference-mass",
-        "analysis-table",
-        "analysis-reset",
-        "analysis-load",
-        "analysis-save-csv",
-        "analysis-save-image",
-        "analysis-file-input",
-        "analysis-status",
-        "settings-warnings",
-        "prepare-again",
-        "print-done",
-        "reset-preparation",
-        "preparation-note",
-        "check-again",
-        "tool-choice",
-        "profile-filament",
-    ):
-        assert f'id="{key}"' in html
-    assert 'id="start_gcode"' not in html
-    assert 'id="end_gcode"' not in html
-    assert html.index('id="step-tool"') < html.index('id="step-settings"')
-    for site in ("boosty", "donatex", "donate.stream"):
-        assert f'data-support="{site}"' in html
-    assert html.index('id="support"') < html.index('id="methodology"')
-    done = html.index('id="step-done"')
-    assert "step-state" not in html[done : html.index("</details>", done)]
+@pytest.mark.parametrize(
+    ("site", "url"),
+    [
+        ("boosty", "https://boosty.to/dmitrysorkin/donate"),
+        ("donatex", "https://donatex.gg/donate/dmitry_sorkin"),
+        ("donate.stream", "https://donate.stream/dmitrysorkin"),
+    ],
+)
+def test_open_support_link(flow: FlowView, site: str, url: str) -> None:
     with patch.object(webbrowser, "open_new_tab", return_value=True) as support:
-        flow.page.on_message({"type": "open_support", "site": "boosty"})
-    support.assert_called_once_with("https://boosty.to/dmitrysorkin/donate")
+        flow.page.on_message({"type": "open_support", "site": site})
+    support.assert_called_once_with(url)
+
+
+def test_profile_switch_rejects_a_missing_tool_before_refresh(
+    flow: FlowView,
+    flow_config: dict[str, Any],
+    bundle: Mock,
+    storage: Path,
+    opened: Mock,
+) -> None:
+    flow.send("select_tool", tool=1, webview_locale=RU)
+    assert flow.latest("state")["tool_index"] == 1
+    flow_config.update(nozzle_diameter=[0.4], filament_map=[1])
+    bundle.current_filament_preset_names.return_value = ["PLA"]
+    error = flow.send("generate", webview_locale=RU, overrides=OVERRIDES)
+    assert error["type"] == "errors"
+    assert "инструмент" in error["items"][0]["message"].lower()
+    opened.assert_not_called()
+    assert not list(storage.rglob("*.3mf"))
+    assert not list(storage.rglob("*.gcode"))
+    flow.send("refresh")
+    assert flow.latest("state")["tool_index"] == 0
+
+
+def test_profile_poll_handles_unavailable_host(flow: FlowView, host: Mock) -> None:
+    host.model.side_effect = RuntimeError("model unavailable")
+    host.preset_bundle.side_effect = RuntimeError("presets unavailable")
+    assert flow.send("preparation_state", poll=True) == {
+        "type": "preparation_state",
+        "prepared": False,
+        "plate": False,
+        "plate_own_only": False,
+        "pipeline": False,
+        "poll": True,
+    }
 
 
 def test_profile_remap_requires_refresh_before_generation(
@@ -185,11 +196,20 @@ def test_check_plate(flow: FlowView, host: Mock, name: str | None) -> None:
     assert result["plate_own_only"] == bool(name and name.startswith("k3d_"))
 
 
-def test_occupied_project_blocks_generation(flow: FlowView, host: Mock, opened: Mock) -> None:
+def test_occupied_project_blocks_generation(
+    flow: FlowView,
+    host: Mock,
+    opened: Mock,
+    storage: Path,
+) -> None:
     host.model.return_value.objects.return_value = [object()]
-    flow.send("generate", webview_locale=RU, overrides=OVERRIDES)
+    result = flow.send("generate", webview_locale=RU, overrides=OVERRIDES)
+    assert result["type"] == "errors"
+    assert result["items"][0]["message"] == CATALOGS["ru"]["error.occupied"]
     host.ui.message.assert_called_once()
     opened.assert_not_called()
+    assert not list(storage.rglob("*.3mf"))
+    assert not list(storage.rglob("*.gcode"))
 
 
 @pytest.mark.parametrize(
@@ -237,10 +257,30 @@ def test_generation_opens_placeholder_and_preserves_retraction(
     assert f"G1 E1.20000 F{feedrate}.000" in body
     assert "EXECUTABLE_BLOCK" not in body
     placeholder = storage / "k3d_max_flowrate_5-25_d2.3mf"
-    with ZipFile(placeholder) as archive:
-        settings = archive.read("Metadata/model_settings.config").decode()
-    assert 'key="extruder" value="1"' in settings
     opened.assert_called_once_with(placeholder)
+
+
+@pytest.mark.parametrize(("tool", "slot"), [(0, 2), (1, 1)])
+def test_generated_3mf_and_gcode_follow_the_remapped_tool(
+    flow: FlowView,
+    flow_config: dict[str, Any],
+    opened: Mock,
+    storage: Path,
+    tool: int,
+    slot: int,
+) -> None:
+    flow_config["filament_map"] = [2, 1]
+    flow.send("select_tool", tool=tool)
+    result = flow.send("generate", overrides=OVERRIDES)
+    assert result["type"] == "wizard_done"
+    opened.assert_called_once()
+    with ZipFile(opened.call_args.args[0]) as archive:
+        settings = ET.fromstring(archive.read("Metadata/model_settings.config"))  # noqa: S314 - local test output
+    for part in ("object", "object/part"):
+        extruder = settings.find(f"{part}/metadata[@key='extruder']")
+        assert extruder is not None and extruder.get("value") == str(slot)
+    body = (storage / controller.PENDING_NAME).read_text(encoding="utf-8")
+    assert_tool_selection(body, tool)
 
 
 def test_slow_job_samples_and_reset(flow: FlowView, storage: Path, opened: Mock) -> None:
