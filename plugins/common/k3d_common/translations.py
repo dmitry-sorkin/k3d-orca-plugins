@@ -1,11 +1,11 @@
 """Resolve built-in and user-supplied message catalogs."""
 
-from typing import Any
 import json
 import re
-from .locale import LOCALE_TAG, normalize_locale
-from .errors import CalibrationError
+from typing import Any
 
+from .errors import CalibrationError
+from .locale import LOCALE_TAG, normalize_locale
 
 FORMAT_TOKEN = re.compile(r"\{([a-zA-Z_]\w*)\}")
 MAX_TRANSLATION_BYTES = 128_000
@@ -41,7 +41,7 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str
             raise ValueError
         data = json.loads(raw.removeprefix("\ufeff"))
         if not isinstance(data, dict):
-            raise ValueError
+            raise TypeError
         locale, strings = data.get("locale"), data.get("strings")
         if not isinstance(locale, str) or not LOCALE_TAG.fullmatch(locale) or not isinstance(strings, dict):
             raise ValueError
@@ -53,5 +53,5 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str
                 raise ValueError
             validated[key] = translated
         return normalize_locale(locale), validated
-    except ValueError as error:
+    except (ValueError,TypeError) as error:
         raise CalibrationError("error.translation") from error

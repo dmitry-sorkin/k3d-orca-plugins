@@ -1,21 +1,22 @@
 """Check tower geometry, firmware commands and measured values from the wheel."""
 
-from typing import Any
-from typing_extensions import override
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 import importlib
-from math import cos, pi, sin
 import os
-from pathlib import Path
 import re
 import runpy
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from math import cos, pi, sin
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
+
+from typing_extensions import override
 
 
 class PressureAdvanceTests(unittest.TestCase):
@@ -183,11 +184,11 @@ class PressureAdvanceTests(unittest.TestCase):
                 baseline = self.render(settings)
                 reduced = self.render(replace(settings, flow_percent=80))
                 for gcode in (baseline, reduced):
-                    pairs = re.findall(r"^G1 E(-?[\d.]+) F2100\.000$", gcode, re.M)
+                    pairs = re.findall(r"^G1 E(-?[\d.]+) F2100\.000$", gcode, re.MULTILINE)
                     self.assertEqual(list(map(float, pairs[:2])), [-1, 1 if relative else 0])
                 deposited = r"^G1 [XY][\d.]+ E([\d.]+) "
-                self.assertAlmostEqual(float(re.findall(deposited, reduced, re.M)[0]) /
-                                       float(re.findall(deposited, baseline, re.M)[0]), 0.8, places=5)
+                self.assertAlmostEqual(float(re.findall(deposited, reduced, re.MULTILINE)[0]) /
+                                       float(re.findall(deposited, baseline, re.MULTILINE)[0]), 0.8, places=5)
 
     def test_deretraction_follows_the_final_retract_speed_only_at_zero(self):
         settings = replace(self.settings, retract_length_mm=1, retract_speed_mm_s=20, relative_extrusion=True)
@@ -230,11 +231,11 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertTrue(all(centered_bed.contains(self.tower.bounds(path, width / 2)) for path, width in (
             (plan.raft_outline + plan.raft_fill, plan.raft_line_width_mm), (plan.purge_path, plan.purge_line_width_mm),
         )))
-        for override, field in (({"z_offset_mm": -0.2}, "z_offset_mm"),
+        for changes, field in (({"z_offset_mm": -0.2}, "z_offset_mm"),
                                 ({"printable_height_mm": 30}, "pa_step"),
                                 ({"tower_width_mm": 220}, "tower_width_mm")):
             with self.subTest(field=field), self.assertRaises(self.error) as rejected:
-                self.render(replace(self.settings, **override))
+                self.render(replace(self.settings, **changes))
             self.assertEqual(rejected.exception.field, field)
         with self.assertRaisesRegex(self.error, "error.motion_zero_z"):
             self.render(replace(self.settings, z_offset_mm=-0.1999))
@@ -442,7 +443,7 @@ class PressureAdvanceTests(unittest.TestCase):
         controller.placeholder_height_mm = 33.0
         controller.model_name = self.controller_module.pa_model_name(self.settings)
         controller.body_gcode = self.tower_body
-        self.host.model.return_value.objects = lambda: []
+        self.host.model.return_value.objects = list
         with patch.object(sys, "platform", "win32"), \
                 patch.object(self.controller_module, "open_in_current_orca", side_effect=RuntimeError):
             controller.publish_job(None, controller.catalogs["en"])

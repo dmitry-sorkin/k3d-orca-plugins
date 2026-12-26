@@ -1,18 +1,19 @@
 """Check the retraction sweep from the packaged plugin and the original tower geometry."""
 
-from typing import Any
-from typing_extensions import override
-from dataclasses import replace
 import importlib
-from pathlib import Path
 import re
 import runpy
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 from zipfile import ZipFile
+
+from typing_extensions import override
 
 
 class RetractionTests(unittest.TestCase):
@@ -83,7 +84,7 @@ class RetractionTests(unittest.TestCase):
         gcode = self.render(settings)
         self.assertIn("G1 E-1.00000 F1200.000", gcode)
         self.assertIn("G1 E0.50000 F1800.000", gcode)
-        self.assertFalse(re.search(r"^G1 E", gcode.split("; Z_HEIGHT: 6.250")[1], re.M))
+        self.assertFalse(re.search(r"^G1 E", gcode.split("; Z_HEIGHT: 6.250")[1], re.MULTILINE))
         increasing = self.domain.make_plan(replace(settings, retract_length_bottom_mm=0, retract_length_top_mm=1,
                                                     retract_speed_top_mm_s=20), self.bed)
         self.assertEqual([(row.retract_length_mm, row.retract_speed_mm_s) for row in increasing.segments],
@@ -97,11 +98,11 @@ class RetractionTests(unittest.TestCase):
                 low_flow = self.render(replace(settings, flow_percent=80))
                 self.assertIn("M221 S100", low_flow)
                 for gcode in (normal, low_flow):
-                    first_pair = re.findall(r"^G1 E(-?[\d.]+) F1800\.000$", gcode, re.M)[:2]
+                    first_pair = re.findall(r"^G1 E(-?[\d.]+) F1800\.000$", gcode, re.MULTILINE)[:2]
                     self.assertEqual(list(map(float, first_pair)), [-1, 1 if relative else 0])
                 deposited_prefix = r"^G1 X182\.500 E([\d.]+) F1800\.000$"
-                baseline = float(re.findall(deposited_prefix, normal, re.M)[0])
-                reduced = float(re.findall(deposited_prefix, low_flow, re.M)[0])
+                baseline = float(re.findall(deposited_prefix, normal, re.MULTILINE)[0])
+                reduced = float(re.findall(deposited_prefix, low_flow, re.MULTILINE)[0])
                 self.assertAlmostEqual(reduced / baseline, 0.8, places=5)
 
     def test_wide_wall_transition_is_a_travel(self):
@@ -144,13 +145,13 @@ class RetractionTests(unittest.TestCase):
         self.assertEqual(chosen.values["retract_speed_top_mm_s"], (20, "retraction_speed"))
 
     def test_limits_and_translation_coverage(self):
-        for override, field in (({"z_offset_mm": -0.25}, "z_offset_mm"),
+        for changes, field in (({"z_offset_mm": -0.25}, "z_offset_mm"),
                                 ({"layer_height_mm": 0.31}, "layer_height_mm"),
                                 ({"segment_height_mm": 0.5, "layer_height_mm": 0.3}, "segment_height_mm"),
                                 ({"tower_spacing_mm": 210}, "tower_spacing_mm"),
                                 ({"printable_height_mm": 29}, "segment_count")):
             with self.subTest(field=field), self.assertRaises(self.error) as error:
-                self.domain.make_plan(replace(self.settings, **override), self.bed)
+                self.domain.make_plan(replace(self.settings, **changes), self.bed)
             self.assertEqual(error.exception.field, field)
         settings = replace(self.settings, z_offset_mm=-0.2499)
         plan = self.domain.make_plan(settings, self.bed)

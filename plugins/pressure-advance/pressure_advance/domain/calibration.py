@@ -178,47 +178,7 @@ def flow_start_for_speed_difference(extrusion_area_mm2: float, slow_speed_mm_s: 
     return ceil(high * 10) / 10
 
 
-def make_plan(settings: Settings, bed: Bed, *,
-              axis_speed_limits_mm_s: tuple[float, float] = (inf, inf),
-              axis_acceleration_limits_mm_s2: tuple[float, float] = (inf, inf)) -> Plan:
-    """Place a complete K3D tower or raise an error associated with the relevant field.
-
-    Resolve bead dimensions before quantizing segment height. In flow mode,
-    determine the commanded fast speed using the bead section and deposition
-    factor, then leave room for acceleration and deceleration on each side.
-    Validate the raft and purge footprint against Orca's actual bed polygons.
-    Optional X/Y limits inform the speed estimate. Unknown limits are infinite.
-    """
-    if settings.goal == Goal.SMOOTH_TIME and settings.firmware != "klipper":
-        raise CalibrationError("error.smoothing_firmware", "goal")
-    width_scale, height_scale = (1.5, 0.75) if settings.goal == Goal.FLOW else (1.05, 0.5)
-    wall_width_mm = rounded(settings.nozzle_diameter_mm * width_scale, 2)
-    layer_height_mm = min(settings.layer_height_limit_mm, rounded(settings.nozzle_diameter_mm * height_scale, 2))
-    if layer_height_mm + settings.z_offset_mm <= 0:
-        raise CalibrationError("error.bed_or_z", "z_offset_mm")
-    layers_per_segment = max(5, int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm))))
-    layer_count = layers_per_segment * settings.segment_count
-    total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
-    if settings.printable_height_mm > 0 and total_height_mm > settings.printable_height_mm:
-        raise CalibrationError("error.tower_height", "pa_step", height=rounded(total_height_mm, 2),
-                               limit=settings.printable_height_mm)
-    # Each face can emit three moves and one firmware setting. Allow two
-    # perimeter tags and one connector, plus layer tags, Z, PA and fan.
-    lines_per_wall_layer = 5 + settings.perimeter_count * (3 + len(FACE_DIRECTIONS) * 4)
-    try:
-        require_tower_budget(layer_count, lines_per_wall_layer)
-    except CalibrationError as error:
-        if error.field == "segment_count":
-            raise CalibrationError(error.key, "pa_step", **error.values) from None
-        raise
-
-    coefficients = steps(settings.pa_start, settings.pa_end, settings.segment_count, PRESSURE_ADVANCE_DECIMAL_PLACES)
-    if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
-        raise CalibrationError("error.pa_resolution", "pa_step")
-
-    tower_width_mm = settings.tower_width_mm
-    bead = Bead(wall_width_mm, layer_height_mm, settings.fast_speed_mm_s)
-    extrusion_area_mm2 = bead.area_mm2 * settings.flow_percent / 100
+def _face_values(settings: Settings) -> tuple[float, ...]:
     if settings.goal == Goal.NONE:
         secondary = (0.0,) * 4
     else:
@@ -228,18 +188,10 @@ def make_plan(settings: Settings, bed: Bed, *,
         secondary = steps(settings.goal_start, settings.goal_end, 4, precision)
         if settings.goal_start != settings.goal_end and len(set(secondary)) != len(FACE_DIRECTIONS):
             raise CalibrationError("error.goal_resolution", "goal")
+    return secondary
 
-    if settings.goal == Goal.FLOW:
-        max_speed_mm_s = commanded_speed_mm_s(secondary[-1] / extrusion_area_mm2)
-        if max_speed_mm_s > MAX_FAST_SPEED_MM_S:
-            raise CalibrationError("error.flow_speed_limit", "flow_end_mm3_s",
-                                   speed=rounded(max_speed_mm_s, 3), limit=MAX_FAST_SPEED_MM_S)
-        # Each fast portion must allow both acceleration and deceleration.
-        ramp_mm = max_speed_mm_s**2 / (2 * settings.acceleration_mm_s2) + 1
-        # Inner perimeters have shorter sides than the outer perimeter.
-        fast_portion_allowance_mm = (2 * settings.perimeter_count - 1) * wall_width_mm
-        tower_width_mm = max(tower_width_mm, 4 * ramp_mm + settings.slow_line_length_mm + fast_portion_allowance_mm)
 
+def _plan_faces(settings: Settings, secondary: tuple[float, ...], tower_width_mm: float, wall_width_mm: float, extrusion_area_mm2: float, axis_speed_limits_mm_s: tuple[float,float], axis_acceleration_limits_mm_s2: tuple[float,float]) -> list[Face]:
     faces = []
     for index, (name, direction) in enumerate(FACE_DIRECTIONS):
         value = secondary[index]
@@ -272,10 +224,13 @@ def make_plan(settings: Settings, bed: Bed, *,
         reachable_speed_mm_s = min(axis_speed_mm_s, sqrt(slow_boundary_mm_s**2 + 2 * acceleration_mm_s2 * fast_length_mm))
         faces.append(Face(name, direction, slow_mm_s, fast_mm_s, slow_length_mm, value,
                           fast_mm_s * extrusion_area_mm2, reachable_speed_mm_s))
+    return faces
 
-    if settings.goal == Goal.FLOW and settings.goal_start != settings.goal_end:
-        if len({round(face.commanded_flow_mm3_s, 3) for face in faces}) != len(faces):
-            raise CalibrationError("error.goal_resolution", "goal")
+
+def _validate_flow(settings: Settings, faces: list[Face], extrusion_area_mm2: float) -> None:
+    if (settings.goal == Goal.FLOW and settings.goal_start != settings.goal_end
+            and len({round(face.commanded_flow_mm3_s, 3) for face in faces}) != len(faces)):
+        raise CalibrationError("error.goal_resolution", "goal")
     if settings.goal == Goal.FLOW and any(
             face.fast_speed_mm_s - face.slow_speed_mm_s < MIN_SPEED_DIFFERENCE_MM_S for face in faces):
         required_flow = flow_start_for_speed_difference(
@@ -284,6 +239,70 @@ def make_plan(settings: Settings, bed: Bed, *,
         )
         raise CalibrationError("error.flow_speed_delta", "flow_start_mm3_s",
                                minimum=MIN_SPEED_DIFFERENCE_MM_S, flow=required_flow)
+
+
+def _coefficients(settings: Settings, layer_count: int) -> tuple[float,...]:
+    # Each face can emit three moves and one firmware setting. Allow two
+    # perimeter tags and one connector, plus layer tags, Z, PA and fan.
+    lines_per_wall_layer = 5 + settings.perimeter_count * (3 + len(FACE_DIRECTIONS) * 4)
+    try:
+        require_tower_budget(layer_count, lines_per_wall_layer)
+    except CalibrationError as error:
+        if error.field == "segment_count":
+            raise CalibrationError(error.key, "pa_step", **error.values) from None
+        raise
+
+    coefficients = steps(settings.pa_start, settings.pa_end, settings.segment_count, PRESSURE_ADVANCE_DECIMAL_PLACES)
+    if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
+        raise CalibrationError("error.pa_resolution", "pa_step")
+    return coefficients
+
+
+def make_plan(settings: Settings, bed: Bed, *,
+              axis_speed_limits_mm_s: tuple[float, float] = (inf, inf),
+              axis_acceleration_limits_mm_s2: tuple[float, float] = (inf, inf)) -> Plan:
+    """Place a complete K3D tower or raise an error associated with the relevant field.
+
+    Resolve bead dimensions before quantizing segment height. In flow mode,
+    determine the commanded fast speed using the bead section and deposition
+    factor, then leave room for acceleration and deceleration on each side.
+    Validate the raft and purge footprint against Orca's actual bed polygons.
+    Optional X/Y limits inform the speed estimate. Unknown limits are infinite.
+    """
+    if settings.goal == Goal.SMOOTH_TIME and settings.firmware != "klipper":
+        raise CalibrationError("error.smoothing_firmware", "goal")
+    width_scale, height_scale = (1.5, 0.75) if settings.goal == Goal.FLOW else (1.05, 0.5)
+    wall_width_mm = rounded(settings.nozzle_diameter_mm * width_scale, 2)
+    layer_height_mm = min(settings.layer_height_limit_mm, rounded(settings.nozzle_diameter_mm * height_scale, 2))
+    if layer_height_mm + settings.z_offset_mm <= 0:
+        raise CalibrationError("error.bed_or_z", "z_offset_mm")
+    layers_per_segment = max(5, int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm))))
+    layer_count = layers_per_segment * settings.segment_count
+    total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
+    if settings.printable_height_mm > 0 and total_height_mm > settings.printable_height_mm:
+        raise CalibrationError("error.tower_height", "pa_step", height=rounded(total_height_mm, 2),
+                               limit=settings.printable_height_mm)
+    coefficients = _coefficients(settings, layer_count)
+
+    tower_width_mm = settings.tower_width_mm
+    bead = Bead(wall_width_mm, layer_height_mm, settings.fast_speed_mm_s)
+    extrusion_area_mm2 = bead.area_mm2 * settings.flow_percent / 100
+    secondary = _face_values(settings)
+
+    if settings.goal == Goal.FLOW:
+        max_speed_mm_s = commanded_speed_mm_s(secondary[-1] / extrusion_area_mm2)
+        if max_speed_mm_s > MAX_FAST_SPEED_MM_S:
+            raise CalibrationError("error.flow_speed_limit", "flow_end_mm3_s",
+                                   speed=rounded(max_speed_mm_s, 3), limit=MAX_FAST_SPEED_MM_S)
+        # Each fast portion must allow both acceleration and deceleration.
+        ramp_mm = max_speed_mm_s**2 / (2 * settings.acceleration_mm_s2) + 1
+        # Inner perimeters have shorter sides than the outer perimeter.
+        fast_portion_allowance_mm = (2 * settings.perimeter_count - 1) * wall_width_mm
+        tower_width_mm = max(tower_width_mm, 4 * ramp_mm + settings.slow_line_length_mm + fast_portion_allowance_mm)
+
+    faces = _plan_faces(settings, secondary, tower_width_mm, wall_width_mm, extrusion_area_mm2, axis_speed_limits_mm_s, axis_acceleration_limits_mm_s2)
+
+    _validate_flow(settings, faces, extrusion_area_mm2)
 
     working_area = bed.working_area()
     center = ((working_area.min_x + working_area.max_x) / 2, (working_area.min_y + working_area.max_y) / 2)

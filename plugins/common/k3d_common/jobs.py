@@ -5,7 +5,6 @@ from uuid import uuid4
 
 from .errors import CalibrationError
 
-
 MAX_TOWER_WALL_LINES = 100_000
 """Ceiling for the estimated generated wall lines in an Orca UI callback."""
 

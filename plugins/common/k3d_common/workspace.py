@@ -4,8 +4,17 @@ from dataclasses import dataclass
 from math import inf
 
 from .errors import CalibrationError
-from .geometry import Bed, Point, Polygon, bounds, contains_point, contains_segment, polygon_edges, segment_crossings, touches_rectangle
-
+from .geometry import (
+    Bed,
+    Point,
+    Polygon,
+    bounds,
+    contains_point,
+    contains_segment,
+    polygon_edges,
+    segment_crossings,
+    touches_rectangle,
+)
 
 Position = tuple[float | None, float | None, float | None]
 """Absolute XYZ coordinates in mm, with unknown axes during initial positioning."""

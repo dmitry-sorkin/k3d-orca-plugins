@@ -1,29 +1,31 @@
 """Run the dimensional accuracy workflow inside Orca's Pages callbacks."""
 
-from ..calculation import Correction
-from typing import Any
+import webbrowser
 from base64 import b64encode
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from shutil import copyfile
+from typing import Any
 from uuid import uuid4
-import webbrowser
 
 import orca
 
 from ...common.assets import CalculatorView
 from ...common.errors import CalibrationError
 from ...common.locale import host_locale, load_catalogs
-from ...common.preferences import TranslationPreferences, notify_language_changed, register_language_listener
+from ...common.preferences import (
+    TranslationPreferences,
+    notify_language_changed,
+    register_language_listener,
+)
 from ...common.preview import open_in_current_orca
 from ...common.profiles import read_snapshot
 from ...common.translations import format_message, language_choices, messages, read_translation
-from ..calculation import DIMENSIONS, calculate, measurements
+from ..calculation import DIMENSIONS, Correction, calculate, measurements
 from ..integration.project import Project, metadata, receipt_entry_id, same_scale
 from ..integration.storage import AccuracyStorage, saved_correction
-
 
 ASSETS = Path(__file__).with_name("assets")
 VIEW = CalculatorView(ASSETS)
@@ -108,6 +110,50 @@ class AccuracyController:
         """Render the reusable form for the dedicated Orca page."""
         return VIEW.document()
 
+    def _run_action(self, storage: AccuracyStorage, action: str, message: dict[str, Any]) -> None:
+        run = storage.run(message.get("id", ""))
+        if action == "load":
+            self.publish_run(run)
+        elif action == "delete":
+            self.delete_run(storage, run)
+        elif action == "calculate":
+            self.calculate_run(storage, run, message)
+        elif action == "verification":
+            self.verification(storage, run)
+        elif action == "confirm":
+            self.confirm_run(storage, run, message)
+        else:
+            self.apply_to_project(storage, run, action == "apply")
+
+
+    def _add_model(self, storage: AccuracyStorage) -> None:
+        if orca.host.model().objects():
+            message_text = self.catalog["error.occupied"]
+            orca.host.ui.message(message_text, title=self.catalog["title"], icon="warning")
+            return
+        path = storage.root / TEST_MODEL
+        if not path.is_file():
+            copyfile(ASSETS / TEST_MODEL, path)
+        self.open_file(path)
+
+
+    def _dispatch(self, storage: AccuracyStorage, action: str, message:dict[str,Any]) -> None:
+        if action in {"ready", "refresh", "language", "translation", "clear_translations"}:
+            self.state(storage, action, message)
+        elif action == "help":
+            if not webbrowser.open_new_tab(METHOD):
+                self.send({"type": "file", "path": METHOD, "message": self.catalog["method"]})
+        elif action == "add_model":
+            self._add_model(storage)
+        elif action == "capture":
+            self.capture(storage)
+        elif action == "new":
+            self.pending = None
+            self.send({"type": "reset", "history": self.history(storage), "message": self.catalog["new_run_status"]})
+        elif action in {"load", "delete", "calculate", "verification", "confirm", "plan", "apply"}:
+            self._run_action(storage, action, message)
+
+
     def on_message(self, message: Any) -> None:
         """Dispatch UI actions using the current plugin callback's storage."""
         if not isinstance(message, dict) or not isinstance(message.get("type"), str):
@@ -117,42 +163,10 @@ class AccuracyController:
         try:
             storage = AccuracyStorage(orca.host.plugin.storage())
             action = message["type"]
-            if action in {"ready", "refresh", "language", "translation", "clear_translations"}:
-                self.state(storage, action, message)
-            elif action == "help":
-                if not webbrowser.open_new_tab(METHOD):
-                    self.send({"type": "file", "path": METHOD, "message": self.catalog["method"]})
-            elif action == "add_model":
-                if orca.host.model().objects():
-                    message_text = self.catalog["error.occupied"]
-                    orca.host.ui.message(message_text, title=self.catalog["title"], icon="warning")
-                    return
-                path = storage.root / TEST_MODEL
-                if not path.is_file():
-                    copyfile(ASSETS / TEST_MODEL, path)
-                self.open_file(path)
-            elif action == "capture":
-                self.capture(storage)
-            elif action == "new":
-                self.pending = None
-                self.send({"type": "reset", "history": self.history(storage), "message": self.catalog["new_run_status"]})
-            elif action in {"load", "delete", "calculate", "verification", "confirm", "plan", "apply"}:
-                run = storage.run(message.get("id", ""))
-                if action == "load":
-                    self.publish_run(run)
-                elif action == "delete":
-                    self.delete_run(storage, run)
-                elif action == "calculate":
-                    self.calculate_run(storage, run, message)
-                elif action == "verification":
-                    self.verification(storage, run)
-                elif action == "confirm":
-                    self.confirm_run(storage, run, message)
-                else:
-                    self.apply_to_project(storage, run, action == "apply")
+            self._dispatch(storage, action, message)
         except CalibrationError as error:
             self.send({"type": "error", "message": format_message(self.catalog, error.key, **error.values)})
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             self.send({"type": "error", "message": format_message(self.catalog, "error.runtime", detail=str(error))})
 
     def state(self, storage: AccuracyStorage, action: str, payload: dict[str, Any]) -> None:
@@ -271,7 +285,9 @@ class AccuracyController:
         before = self.parse_measurements(payload)
         goal, use_contour = payload.get("goal", ""), payload.get("use_contour") is True
         baseline = run["baseline_contour"]
-        correction, predicted = calculate(before, goal, use_contour, baseline)
+        calculation = calculate(before, goal, use_contour, baseline)
+        correction = calculation.correction
+        predicted = calculation.predicted
         if (before, goal, use_contour, asdict(correction)) != (run["before"], run["goal"], run["use_contour"], run["correction"]):
             run.update(after={}, verified=False, verification=None, applied=False)
         run.update(before=before, goal=goal, use_contour=use_contour, predicted=predicted,
@@ -298,7 +314,9 @@ class AccuracyController:
                 return
         project = Project(storage.path(run["id"], ".baseline.3mf"))
         _, slot = printable_test(project, run["plate_index"])
-        changes, skipped = project.plan(run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1)
+        plan = project.plan(run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1)
+        changes = plan.changes
+        skipped = plan.skipped
         if not changes or skipped:
             if skipped and skipped[0]["reason"] in {"workspace", "geometry"}:
                 raise CalibrationError(f"error.verification_{skipped[0]['reason']}")
@@ -342,7 +360,9 @@ class AccuracyController:
             receipt = storage.receipt(project_file, project.receipt_id)
             if project.receipt_id is not None and receipt is None:
                 raise CalibrationError("error.receipt_missing")
-            rows, skipped = project.plan(plate, slots, correction, receipt, tool_index=run["profile"].get("tool", 1) - 1)
+            plan = project.plan(plate, slots, correction, receipt, tool_index=run["profile"].get("tool", 1) - 1)
+            rows = plan.changes
+            skipped = plan.skipped
             revision = (run["id"], correction, plate, project_file, project.revision())
             changed = [row for row in rows if not same_scale(row["current_scale"], row["scale"])
                        or abs(row["contour"] - row["current_contour"]) > 1e-7]

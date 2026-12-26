@@ -1,6 +1,8 @@
 """Report a calibration failure using a localized message key."""
 
 from typing import Any
+
+
 class CalibrationError(ValueError):
     """A translatable reason to stop planning, validation or rendering.
 

@@ -1,10 +1,8 @@
 """Describe retraction test fields, defaults, and Orca override validation."""
 
-from ..common.forms import CalibrationInputs, ValidatedFields, Values
 from ..common.firmware import FIRMWARES
-from ..common.forms import Field
+from ..common.forms import CalibrationInputs, Field, ValidatedFields, Values
 from .domain.calibration import Settings
-
 
 FIELDS = (
     Field("firmware", "printer", "choice", choices=tuple(FIRMWARES)),

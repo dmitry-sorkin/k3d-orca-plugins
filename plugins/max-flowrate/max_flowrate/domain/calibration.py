@@ -4,7 +4,6 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil, pi, sqrt
 
-
 from ...common.extrusion import Bead, filament_area_mm2
 from ...common.motion import commanded_speed_mm_s
 from .errors import CalibrationError

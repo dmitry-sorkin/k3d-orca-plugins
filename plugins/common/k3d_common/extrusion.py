@@ -1,8 +1,9 @@
 """Extrusion cross-sections shared by the K3D calibration methods."""
 
-from .compat import override
 from dataclasses import dataclass
 from math import pi
+
+from .compat import override
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,6 @@
 from .compat import override
 from .geometry import Rectangle
 
-
 PRESSURE_ADVANCE_DECIMAL_PLACES = 6
 
 
@@ -19,7 +18,7 @@ class Firmware:
     and retract/recover use defaults shared by the supported dialects.
     """
 
-    def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:
+    def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Return optional object metadata before the machine's start G-code."""
         return ()
 

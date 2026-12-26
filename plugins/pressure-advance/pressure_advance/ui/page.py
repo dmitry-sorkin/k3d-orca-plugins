@@ -1,10 +1,10 @@
 """Expose Pressure Advance as a dedicated Orca Pages capability."""
 
-from ...common.compat import override
 from typing import Any
 
 import orca
 
+from ...common.compat import override
 from .controller import PressureAdvanceController
 
 

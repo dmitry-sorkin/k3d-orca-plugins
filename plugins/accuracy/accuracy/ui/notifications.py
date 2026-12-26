@@ -1,8 +1,8 @@
 """Check the live project and publish one Orca notification per set of discrepancies."""
 
-from typing import Any
 from math import cos, isclose, sin
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -13,10 +13,16 @@ from ...common.errors import CalibrationError
 from ...common.locale import LOCALE_TAG, host_locale
 from ...common.preferences import TranslationPreferences
 from ...common.translations import format_message, messages
-from ..integration.project import CONTOUR, project_receipt_id, receipt_entry, same_scale, single_filament_slot
+from ..calculation import Correction
+from ..integration.project import (
+    CONTOUR,
+    project_receipt_id,
+    receipt_entry,
+    same_scale,
+    single_filament_slot,
+)
 from ..integration.storage import AccuracyStorage, saved_correction
 from .controller import CATALOGS, profile, project_path, same_material
-
 
 _events = getattr(orca, "LifecycleEvent", None)
 WATCHED_EVENTS = tuple(event for name in ("ProjectOpened", "NewProject", "PresetSelected", "PresetSaved",
@@ -58,6 +64,23 @@ def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
     return kind is None or getattr(kind, "name", str(kind)).lower().split(".")[-1] in {"model_part", "normal_part", "0"}
 
 
+def _corrections_by_slot(storage: AccuracyStorage, bundle: Any) -> dict[int, tuple[dict[str,Any],Correction]]:
+    runs = []
+    for run in storage.runs():
+        if run["correction"] and (run["verified"] or run.get("applied")):
+            try:
+                runs.append((run, saved_correction(run)))
+            except CalibrationError:
+                continue
+    by_slot = {}
+    for index, _ in enumerate(bundle.current_filament_preset_names()):
+        live = profile(index)
+        match = next((item for item in runs if same_material(item[0]["profile"], live)), None)
+        if match:
+            by_slot[index + 1] = match
+    return by_slot
+
+
 class AccuracyNotifications:
     """Share the warning state between the catalog and the dedicated Accuracy tab.
 
@@ -92,6 +115,49 @@ class AccuracyNotifications:
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             return
 
+    def _needs_warning(self, instance: Any, name: str, storage: AccuracyStorage, path: str, contour: float, correction: Correction) -> bool:
+        identifier = instance.id()
+        if not self.receipt_checked:
+            self.receipt_checked = self._resolve_receipt(storage, path)
+        expected = self.expected.get(identifier)
+        if expected is None and self.receipt:
+            expected = receipt_entry(self.receipt["entries"], name, instance.offset())
+            if expected:
+                self.expected[identifier] = expected
+        if expected:
+            bad = (not same_scale(_live_xy_metric(instance), _xy_metric(expected["transform"])) or
+                   not isclose(contour, expected["contour"], abs_tol=1e-5))
+        else:
+            bad = (not isclose(contour, correction.contour_mm, abs_tol=1e-5) or
+                   (same_scale(instance.scaling_factor()[:2], (1, 1)) and
+                    not same_scale((correction.scale_x, correction.scale_y), (1, 1))))
+        return bad
+
+
+    def _missing(self, storage: AccuracyStorage, model: Any, path: str, bundle: Any, by_slot: dict[int,tuple[dict[str,Any],Correction]]) -> list[tuple[int,str]]:
+        missing = []
+        global_contour = float(bundle.full_config_value(CONTOUR) or 0)
+        for obj in model.objects():
+            if obj.name.lower().startswith("k3d_accuracy_test_v8") or obj.is_mm_painted():
+                continue
+            slot = single_filament_slot(obj.config_value("extruder"),
+                                        (volume.config_value("extruder") for volume in obj.volumes()
+                                         if _is_printable_part(volume)))
+            if slot not in by_slot:
+                continue
+            run, correction = by_slot[slot]
+            object_contour = obj.config_value(CONTOUR)
+            contour = global_contour if object_contour is None else float(object_contour)
+            for instance in obj.instances():
+                if not instance.printable:
+                    continue
+                identifier = instance.id()
+                bad = self._needs_warning(instance, obj.name, storage, path, contour, correction)
+                if bad:
+                    missing.append((identifier, run["id"]))
+        return missing
+
+
     def check_corrections(self) -> None:
         """Show one notification for the current set of unconfirmed instances.
 
@@ -113,53 +179,9 @@ class AccuracyNotifications:
             self.expected.clear()
             self.receipt = storage.receipt(path)
             self.receipt_checked = self.receipt is not None
-        runs = []
-        for run in storage.runs():
-            if run["correction"] and (run["verified"] or run.get("applied")):
-                try:
-                    runs.append((run, saved_correction(run)))
-                except CalibrationError:
-                    continue
         bundle = orca.host.preset_bundle()
-        by_slot = {}
-        for index, _ in enumerate(bundle.current_filament_preset_names()):
-            live = profile(index)
-            match = next((item for item in runs if same_material(item[0]["profile"], live)), None)
-            if match:
-                by_slot[index + 1] = match
-        missing = []
-        global_contour = float(bundle.full_config_value(CONTOUR) or 0)
-        for obj in model.objects():
-            if obj.name.lower().startswith("k3d_accuracy_test_v8") or obj.is_mm_painted():
-                continue
-            slot = single_filament_slot(obj.config_value("extruder"),
-                                        (volume.config_value("extruder") for volume in obj.volumes()
-                                         if _is_printable_part(volume)))
-            if slot not in by_slot:
-                continue
-            run, correction = by_slot[slot]
-            object_contour = obj.config_value(CONTOUR)
-            contour = global_contour if object_contour is None else float(object_contour)
-            for instance in obj.instances():
-                if not instance.printable:
-                    continue
-                identifier = instance.id()
-                if not self.receipt_checked:
-                    self.receipt_checked = self._resolve_receipt(storage, path)
-                expected = self.expected.get(identifier)
-                if expected is None and self.receipt:
-                    expected = receipt_entry(self.receipt["entries"], obj.name, instance.offset())
-                    if expected:
-                        self.expected[identifier] = expected
-                if expected:
-                    bad = (not same_scale(_live_xy_metric(instance), _xy_metric(expected["transform"])) or
-                           not isclose(contour, expected["contour"], abs_tol=1e-5))
-                else:
-                    bad = (not isclose(contour, correction.contour_mm, abs_tol=1e-5) or
-                           (same_scale(instance.scaling_factor()[:2], (1, 1)) and
-                            not same_scale((correction.scale_x, correction.scale_y), (1, 1))))
-                if bad:
-                    missing.append((identifier, run["id"]))
+        by_slot = _corrections_by_slot(storage, bundle)
+        missing = self._missing(storage, model, path, bundle, by_slot)
         key = tuple(sorted(missing)) if missing else None
         if not key or key == self.last_warning:
             self.last_warning = key

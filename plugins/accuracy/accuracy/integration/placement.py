@@ -1,8 +1,8 @@
 """Validate the compensated body of each instance in an Orca project."""
 
-from typing import Any
 from math import ceil, inf, isfinite, sqrt
 from pathlib import Path
+from typing import Any
 from xml.dom.minidom import Element
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -12,7 +12,6 @@ from ...common.forms import polygon
 from ...common.geometry import Bed, Rectangle, bounds, touches_rectangle
 from ...common.orca_workspace import workspace_from_config
 from ...common.profiles import nullable_number_at, points_from_config
-
 
 IDENTITY = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 Point3 = tuple[float, float, float]
@@ -45,7 +44,7 @@ class PrintGeometry:
         key = file, object_id
         if key not in self.meshes:
             if file:
-                root = ET.fromstring(archive.read(file))
+                root = ET.fromstring(archive.read(file))  # noqa: S314 - parse the XML of an Orca-generated project copy
                 mesh = root.find(f"./{{*}}resources/{{*}}object[@id='{int(object_id)}']/{{*}}mesh")
                 if mesh is None:
                     raise ValueError("Missing 3MF component mesh")
@@ -58,29 +57,30 @@ class PrintGeometry:
         return self.meshes[key]
 
     def _parts(self, object_id: str, printable_parts: list[ET.Element]) -> tuple[tuple[Point3, ...], ...]:
-        if object_id not in self.part_geometry:
-            native_object = self.resources[object_id]
-            components = native_object.getElementsByTagName("component")
-            part_ids = {part.attrib["id"] for part in printable_parts}
-            with ZipFile(self.path) as archive:
-                if components:
-                    meshes = []
-                    for component in components:
-                        part_id = component.getAttribute("objectid")
-                        if part_id not in part_ids:
-                            continue
-                        source = component.getAttribute("p:path").lstrip("/")
-                        matrix = tuple(map(float, component.getAttribute("transform").split())) or IDENTITY
-                        vertices = self._vertices(archive, source, part_id)
-                        meshes.append(vertices if matrix == IDENTITY else
-                                      tuple(transform_point(matrix, vertex) for vertex in vertices))
-                    if not meshes:
-                        raise ValueError("Missing printable components")
-                else:
-                    meshes = [self._vertices(archive, "", object_id)]
-            if not all(meshes):
-                raise ValueError("Empty printable mesh")
-            self.part_geometry[object_id] = tuple(meshes)
+        if object_id in self.part_geometry:
+            return self.part_geometry[object_id]
+        native_object = self.resources[object_id]
+        components = native_object.getElementsByTagName("component")
+        part_ids = {part.attrib["id"] for part in printable_parts}
+        with ZipFile(self.path) as archive:
+            if components:
+                meshes = []
+                for component in components:
+                    part_id = component.getAttribute("objectid")
+                    if part_id not in part_ids:
+                        continue
+                    source = component.getAttribute("p:path").lstrip("/")
+                    matrix = tuple(map(float, component.getAttribute("transform").split())) or IDENTITY
+                    vertices = self._vertices(archive, source, part_id)
+                    meshes.append(vertices if matrix == IDENTITY else
+                                  tuple(transform_point(matrix, vertex) for vertex in vertices))
+                if not meshes:
+                    raise ValueError("Missing printable components")
+            else:
+                meshes = [self._vertices(archive, "", object_id)]
+        if not all(meshes):
+            raise ValueError("Empty printable mesh")
+        self.part_geometry[object_id] = tuple(meshes)
         return self.part_geometry[object_id]
 
     def check(self, object_id: str, parts: list[ET.Element], transform: tuple[float, ...], contour_mm: float,

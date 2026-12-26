@@ -1,6 +1,8 @@
 """Test workbook equivalence and safe Orca project round trips."""
 
-from typing_extensions import override
+import json
+import runpy
+import sys
 from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
@@ -9,9 +11,8 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
-import json
-import runpy
-import sys
+
+from typing_extensions import override
 
 
 class AccuracyTests(TestCase):
@@ -41,13 +42,15 @@ class AccuracyTests(TestCase):
             readings[row.code] = (row.nominal_mm + (0.2 if row.kind != "depth" else 0)) * scale
         for goal in ("absolute", "relative", "balanced"):
             with self.subTest(goal=goal):
-                result, predicted = self.calc.calculate(readings, goal, True)
+                calculation = self.calc.calculate(readings, goal, True)
+                result = calculation.correction
+                predicted = calculation.predicted
                 self.assertAlmostEqual(result.scale_x, 1 / 0.98)
                 self.assertAlmostEqual(result.scale_y, 1 / 1.02)
                 self.assertAlmostEqual(result.contour_mm, -0.1)
                 for row in self.calc.DIMENSIONS:
                     self.assertAlmostEqual(predicted[row.code], row.nominal_mm)
-                self.assertEqual(self.calc.calculate(readings, goal, False)[0].contour_mm, 0)
+                self.assertEqual(self.calc.calculate(readings, goal, False).correction.contour_mm, 0)
 
     def test_zero_contour_removes_existing_orca_offset(self):
         baseline = -0.007
@@ -55,7 +58,9 @@ class AccuracyTests(TestCase):
                     for row in self.calc.DIMENSIONS}
         for goal in ("absolute", "relative", "balanced"):
             with self.subTest(goal=goal):
-                result, predicted = self.calc.calculate(readings, goal, False, baseline)
+                calculation = self.calc.calculate(readings, goal, False, baseline)
+                result = calculation.correction
+                predicted = calculation.predicted
                 self.assertEqual(result.contour_mm, 0)
                 self.assertAlmostEqual(result.scale_x, 1)
                 self.assertAlmostEqual(result.scale_y, 1)
@@ -65,8 +70,12 @@ class AccuracyTests(TestCase):
     def test_workbook_example_distinguishes_contour_delta_from_final_orca_value(self):
         values = (14.99, 14.96, 29.99, 99.77, 144.67, 14.94, 14.95, 29.96, 99.9, 144.9)
         readings = {row.code: value for row, value in zip(self.calc.DIMENSIONS, values, strict=True)}
-        sheet, sheet_prediction = self.calc.calculate(readings, "absolute", True)
-        orca, orca_prediction = self.calc.calculate(readings, "absolute", True, -0.007)
+        calculation = self.calc.calculate(readings, "absolute", True)
+        sheet = calculation.correction
+        sheet_prediction = calculation.predicted
+        calculation = self.calc.calculate(readings, "absolute", True, -0.007)
+        orca = calculation.correction
+        orca_prediction = calculation.predicted
         self.assertAlmostEqual(sheet.contour_mm, 0.0065530275768)
         self.assertAlmostEqual(orca.contour_mm, -0.0004469724232)
         self.assertEqual(list(sheet_prediction.values()), list(orca_prediction.values()))
@@ -143,13 +152,15 @@ class AccuracyTests(TestCase):
             archive.writestr("Metadata/plate_1.gcode", "stale")
 
     def test_active_plate_compensation_preserves_centers_and_skips_shared_objects(self):
-        with TemporaryDirectory() as folder:
-            folder = Path(folder)
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
             original, target = folder / "original.3mf", folder / "corrected.3mf"
             self.write_project(original)
             project = self.project.Project(original)
             correction = self.calc.Correction(1.04, 1.06, 0.25)
-            changes, skipped = project.plan(0, {1}, correction)
+            plan = project.plan(0, {1}, correction)
+            changes = plan.changes
+            skipped = plan.skipped
             self.assertEqual(skipped, [{"name": "cube.stl", "reason": "shared", "count": 1}])
             change, = changes
             self.assertEqual(change["transform"][9:], (50, 45, 15))
@@ -162,7 +173,7 @@ class AccuracyTests(TestCase):
             self.assertEqual(copy.instances["1", 1], project.instances["1", 1])
             self.assertEqual(copy.contour("1"), -0.007)
             self.assertEqual(copy.contour("2"), 0.25)
-            repeated, _ = copy.plan(0, {1}, correction, {"entries": changes})
+            repeated = copy.plan(0, {1}, correction, {"entries": changes}).changes
             self.assertTrue(self.project.same_scale(repeated[0]["scale"], change["scale"]))
 
     def test_receipt_survives_rename_and_rebased_object_number(self):
@@ -173,7 +184,7 @@ class AccuracyTests(TestCase):
             storage = self.controller.AccuracyStorage(root)
             project = self.project.Project(original)
             correction = self.calc.Correction(1.04, 1.06, 0.25)
-            changes, _ = project.plan(0, {1}, correction)
+            changes = project.plan(0, {1}, correction).changes
             key = "f" * 32
             project.write(target, changes, receipt_id=key)
             storage.write(storage.path(key, ".receipt.json"), {"path": str(target), "entries": changes})
@@ -187,7 +198,7 @@ class AccuracyTests(TestCase):
             resaved = self.project.Project(renamed)
             self.assertEqual(self.project.project_receipt_id(renamed), key)
             receipt = storage.receipt(str(renamed), resaved.receipt_id)
-            repeated, _ = resaved.plan(0, {1}, correction, receipt)
+            repeated = resaved.plan(0, {1}, correction, receipt).changes
             change, = repeated
             self.assertEqual(change["object_id"], "3")
             self.assertTrue(self.project.same_scale(change["current_scale"], change["scale"]))
@@ -210,12 +221,16 @@ class AccuracyTests(TestCase):
                 archive.writestr("Metadata/project_settings.config",
                                  '{"printable_area":["0x0","220x0","220x220","0x220"], "printable_height":"250"}')
             project = self.project.Project(path)
-            changes, skipped = project.plan(1, {1}, self.calc.Correction(1.02, 1, 0.1))
+            plan = project.plan(1, {1}, self.calc.Correction(1.02, 1, 0.1))
+            changes = plan.changes
+            skipped = plan.skipped
             self.assertFalse(skipped)
             self.assertEqual(len(changes), 1)
             for correction in (self.calc.Correction(1.10, 1, 0), self.calc.Correction(1.02, 1, 0.8)):
                 with self.subTest(correction=correction):
-                    changes, skipped = project.plan(1, {1}, correction)
+                    plan = project.plan(1, {1}, correction)
+                    changes = plan.changes
+                    skipped = plan.skipped
                     self.assertFalse(changes)
                     self.assertEqual(skipped[0]["reason"], "workspace")
 

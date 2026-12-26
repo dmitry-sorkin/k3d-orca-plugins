@@ -2,7 +2,6 @@
 
 from ...common.motion import FixedRetractionMotionWriter
 from ...common.workspace import Workspace
-
 from ..domain.calibration import BED_EDGE_MARGIN_MM, Bead, Plan, Settings
 from .firmware import FIRMWARES
 from .templates import render_template

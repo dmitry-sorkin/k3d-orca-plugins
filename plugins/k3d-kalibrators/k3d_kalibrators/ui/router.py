@@ -1,12 +1,12 @@
 """Route calculator components through the catalog Orca Pages callback."""
 
-from ..common.compat import override
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import threading
-from typing import Any
 import webbrowser
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import orca
 
@@ -14,9 +14,9 @@ from ..accuracy.ui.notifications import ACCURACY_NOTIFICATIONS
 from ..catalog import CALIBRATORS, VISIBLE_KEYS, PageController
 from ..common.assets import render_page
 from ..common.build_info import VERSION
+from ..common.compat import override
 from ..common.locale import built_in_language, host_locale, load_catalogs
 from ..pressure_advance.ui.preview import PressureAdvancePreview
-
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 """Localized catalog headings, buttons, and calculator labels."""
@@ -130,10 +130,8 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                 ],
             })
         elif action == "open_releases":
-            try:
+            with suppress(OSError, webbrowser.Error):
                 webbrowser.open_new_tab(RELEASES_URL)
-            except (OSError, webbrowser.Error):
-                pass
         elif action == "open":
             key = message.get("key")
             if isinstance(key, str):

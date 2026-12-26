@@ -22,11 +22,9 @@ def header_lines(settings: Settings, plan: Plan) -> list[str]:
         f"; PA range: {plan.segments[0].coefficient:g} to {plan.segments[-1].coefficient:g}",
         f"; Tower width: {plan.tower_width_mm:.3f} mm; layers per segment: {plan.layers_per_segment}",
     ]
-    for segment in plan.segments:
-        lines.append(f"; Segment {segment.number}: PA {pressure_advance_value(segment.coefficient)}, "
-                     f"first wall Z {segment.first_z_mm:.3f} mm")
-    for face in plan.faces:
-        lines.append(f"; {face.name} face: {face.goal_value:g}; fast flow {face.commanded_flow_mm3_s:.3f} mm^3/s")
+    lines.extend(f"; Segment {segment.number}: PA {pressure_advance_value(segment.coefficient)}, "
+                     f"first wall Z {segment.first_z_mm:.3f} mm" for segment in plan.segments)
+    lines.extend(f"; {face.name} face: {face.goal_value:g}; fast flow {face.commanded_flow_mm3_s:.3f} mm^3/s" for face in plan.faces)
     return lines
 
 
@@ -42,28 +40,8 @@ def render_body(settings: Settings, plan: Plan, *, tool_index: int, workspace: W
                    machine_code=False)
 
 
-def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int = 0,
-            workspace: Workspace | None = None, tool_count: int = 1, machine_code: bool = True) -> str:
-    """Render the tower, with or without the profile's machine start and end code."""
-    firmware = FIRMWARES[settings.firmware]
-    lines = list(header_lines(settings, plan))
-    if settings.klipper_object_definition:
-        lines.extend(firmware.object_definition("K3D_PA", plan.envelope))
-    if machine_code:
-        template_args = {"flow_percent": settings.flow_percent}
-        lines.extend(render_template(settings.start_gcode, settings, tool_index, filament_index,
-                                     "start_gcode", **template_args))
-    if tool_count > 1:
-        lines.append(f"T{tool_index} ; Select the calibration tool")
-    lines.extend(("G21 ; Use millimeters", "G90 ; Absolute XYZ coordinates",
-                  "M83 ; Relative E coordinates" if settings.relative_extrusion else "M82 ; Absolute E coordinates",
-                  "G92 E0 ; Reset the extruder coordinate"))
-    # M221 also affects E-only moves. Apply flow to deposition in the writer so
-    # the requested retract and recovery distances reach the firmware unchanged.
-    lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
-    writer = FixedRetractionMotionWriter(lines, settings, firmware, workspace,
-                                        deposition_factor=settings.flow_percent / 100)
-
+def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: Plan) -> None:
+    lines = writer.lines
     first_z_mm = plan.layer_height_mm + settings.z_offset_mm
     lines.extend(layer_tags(first_z_mm, plan.layer_height_mm))
     lines.extend(("; FEATURE: Custom", f"; LINE_WIDTH: {plan.purge_line_width_mm:.3f}"))
@@ -90,10 +68,34 @@ def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: 
     for x_mm, y_mm in plan.raft_fill[1:]:
         writer.move(x=x_mm, y=y_mm, speed_mm_s=raft_bead.speed_mm_s, bead=raft_bead)
 
-    # A smoothing sweep sets the value separately for each wall below.
-    if isinstance(firmware, Klipper) and settings.goal != Goal.SMOOTH_TIME:
-        lines.append(firmware.smooth_time(settings.smooth_time_s))
 
+def _write_perimeters(writer: FixedRetractionMotionWriter, settings: Settings, plan: Plan, marker_offset_mm: float, x_mm: float, y_mm: float) -> None:
+    lines, firmware = writer.lines, writer.firmware
+    for perimeter in range(settings.perimeter_count):
+        side_mm = plan.tower_width_mm + marker_offset_mm - (1 + 2 * perimeter) * plan.wall_width_mm
+        feature = "Outer wall" if perimeter == 0 else "Inner wall"
+        lines.extend((f"; FEATURE: {feature}", f"; LINE_WIDTH: {plan.wall_width_mm:.3f}"))
+        for face in plan.faces:
+            if settings.goal == Goal.SMOOTH_TIME and isinstance(firmware, Klipper):
+                lines.append(firmware.smooth_time(face.goal_value))
+            elif settings.goal == Goal.ACCELERATION:
+                lines.append(f"M204 S{face.goal_value:g} ; Set wall acceleration in mm/s^2")
+            fast_length_mm = (side_mm - face.slow_length_mm) / 2
+            fast = Bead(plan.wall_width_mm, plan.layer_height_mm, face.fast_speed_mm_s)
+            slow = Bead(plan.wall_width_mm, plan.layer_height_mm, face.slow_speed_mm_s)
+            dx, dy = face.direction
+            for length_mm, bead in ((fast_length_mm, fast), (face.slow_length_mm, slow), (fast_length_mm, fast)):
+                x_mm += dx * length_mm
+                y_mm += dy * length_mm
+                writer.move(x=x_mm, y=y_mm, speed_mm_s=bead.speed_mm_s, bead=bead)
+        if perimeter + 1 < settings.perimeter_count:
+            x_mm += plan.wall_width_mm
+            y_mm -= plan.wall_width_mm
+            writer.move(x=x_mm, y=y_mm, speed_mm_s=settings.travel_speed_mm_s)
+
+
+def _write_layers(writer: FixedRetractionMotionWriter, settings: Settings, plan: Plan) -> None:
+    lines, firmware = writer.lines, writer.firmware
     layer_count = plan.layers_per_segment * len(plan.segments)
     for layer in range(1, layer_count):
         segment_index, layer_in_segment = divmod(layer, plan.layers_per_segment)
@@ -114,27 +116,38 @@ def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: 
         writer.move(x=x_mm, y=y_mm, z=z_mm, speed_mm_s=settings.travel_speed_mm_s)
         if layer == 1:
             writer.retract(False)
-        for perimeter in range(settings.perimeter_count):
-            side_mm = plan.tower_width_mm + marker_offset_mm - (1 + 2 * perimeter) * plan.wall_width_mm
-            feature = "Outer wall" if perimeter == 0 else "Inner wall"
-            lines.extend((f"; FEATURE: {feature}", f"; LINE_WIDTH: {plan.wall_width_mm:.3f}"))
-            for face in plan.faces:
-                if settings.goal == Goal.SMOOTH_TIME and isinstance(firmware, Klipper):
-                    lines.append(firmware.smooth_time(face.goal_value))
-                elif settings.goal == Goal.ACCELERATION:
-                    lines.append(f"M204 S{face.goal_value:g} ; Set wall acceleration in mm/s^2")
-                fast_length_mm = (side_mm - face.slow_length_mm) / 2
-                fast = Bead(plan.wall_width_mm, plan.layer_height_mm, face.fast_speed_mm_s)
-                slow = Bead(plan.wall_width_mm, plan.layer_height_mm, face.slow_speed_mm_s)
-                dx, dy = face.direction
-                for length_mm, bead in ((fast_length_mm, fast), (face.slow_length_mm, slow), (fast_length_mm, fast)):
-                    x_mm += dx * length_mm
-                    y_mm += dy * length_mm
-                    writer.move(x=x_mm, y=y_mm, speed_mm_s=bead.speed_mm_s, bead=bead)
-            if perimeter + 1 < settings.perimeter_count:
-                x_mm += plan.wall_width_mm
-                y_mm -= plan.wall_width_mm
-                writer.move(x=x_mm, y=y_mm, speed_mm_s=settings.travel_speed_mm_s)
+        _write_perimeters(writer, settings, plan, marker_offset_mm, x_mm, y_mm)
+
+
+def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int = 0,
+            workspace: Workspace | None = None, tool_count: int = 1, machine_code: bool = True) -> str:
+    """Render the tower, with or without the profile's machine start and end code."""
+    firmware = FIRMWARES[settings.firmware]
+    lines = list(header_lines(settings, plan))
+    if settings.klipper_object_definition:
+        lines.extend(firmware.object_definition("K3D_PA", plan.envelope))
+    if machine_code:
+        template_args = {"flow_percent": settings.flow_percent}
+        lines.extend(render_template(settings.start_gcode, settings, tool_index, filament_index,
+                                     "start_gcode", **template_args))
+    if tool_count > 1:
+        lines.append(f"T{tool_index} ; Select the calibration tool")
+    lines.extend(("G21 ; Use millimeters", "G90 ; Absolute XYZ coordinates",
+                  "M83 ; Relative E coordinates" if settings.relative_extrusion else "M82 ; Absolute E coordinates",
+                  "G92 E0 ; Reset the extruder coordinate"))
+    # M221 also affects E-only moves. Apply flow to deposition in the writer so
+    # the requested retract and recovery distances reach the firmware unchanged.
+    lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
+    writer = FixedRetractionMotionWriter(lines, settings, firmware, workspace,
+                                        deposition_factor=settings.flow_percent / 100)
+
+    _write_base(writer, settings, plan)
+
+    # A smoothing sweep sets the value separately for each wall below.
+    if isinstance(firmware, Klipper) and settings.goal != Goal.SMOOTH_TIME:
+        lines.append(firmware.smooth_time(settings.smooth_time_s))
+
+    _write_layers(writer, settings, plan)
 
     lines.append("; FEATURE: Custom")
     if machine_code:

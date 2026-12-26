@@ -1,10 +1,8 @@
 """Guide the user through the five preparation steps of the Pressure Advance test."""
 
-from ...common.compat import override
-from collections.abc import Iterable
-from ...common.workspace import Workspace
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil, inf, isfinite
@@ -13,20 +11,22 @@ from typing import Any
 
 import orca
 
-from ...common.wizard import WizardController
-from ...common.forms import Values
 from ...common.assets import CalculatorView
 from ...common.calibrator import CalibrationNote, CalibrationOutput, ResultTable
+from ...common.compat import override
 from ...common.errors import CalibrationError
 from ...common.firmware import pressure_advance_value
+from ...common.forms import Values
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
+from ...common.pipeline import find_pending_body
 from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca, queue_macos_3mf
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
 from ...common.translations import format_message
-from ...common.pipeline import find_pending_body
+from ...common.wizard import WizardController
+from ...common.workspace import Workspace
 from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
 from ..gcode.renderer import render_body
 from ..integration.orca_settings import read_pa_snapshot
@@ -77,6 +77,38 @@ class _PendingImport:
     body: str
     slot: int
     revision: str
+
+
+def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
+    def range_text(first: float, last: float) -> str:
+        return f"{pressure_advance_value(first)}–{pressure_advance_value(last)}"
+
+    def list_text(values: Iterable[float]) -> str:
+        return ", ".join(pressure_advance_value(value) for value in values)
+
+    if settings.goal == Goal.SMOOTH_TIME:
+        smooth_time = list_text(face.goal_value for face in plan.faces)
+    elif settings.firmware == "klipper":
+        smooth_time = pressure_advance_value(settings.smooth_time_s)
+    else:
+        smooth_time = "—"
+    extra_column = {Goal.ACCELERATION: "acceleration", Goal.FLOW: "goal_flow"}.get(settings.goal)
+    columns = ["segment", "pa", "smooth_time"]
+    if extra_column:
+        columns.append(extra_column)
+    columns.append("height")
+    rows = []
+    for index, segment in enumerate(plan.segments):
+        if index + 1 < len(plan.segments):
+            end_z = plan.segments[index + 1].first_z_mm - plan.layer_height_mm
+        else:
+            end_z = segment.first_z_mm + (plan.layers_per_segment - 1) * plan.layer_height_mm
+        row = [segment.number, pressure_advance_value(segment.coefficient), smooth_time]
+        if extra_column:
+            row.append(list_text(face.goal_value for face in plan.faces))
+        row.append(range_text(segment.first_z_mm, end_z))
+        rows.append(tuple(row))
+    return ResultTable(tuple(columns), tuple(rows))
 
 
 class PressureAdvanceController(WizardController):
@@ -130,10 +162,9 @@ class PressureAdvanceController(WizardController):
         if self._pending_import and event == orca.LifecycleEvent.ObjectAdded:
             self._finish_import(self._pending_import)
             return
-        try:
+        # A transient host error must not break events
+        with suppress(Exception):
             self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-        except Exception:  # noqa: BLE001 - a transient host error must not break events
-            pass
         super().on_lifecycle_event(event, context)
 
     @override
@@ -178,7 +209,7 @@ class PressureAdvanceController(WizardController):
     # --- calculation and publishing -----------------------------------------
 
     @override
-    def require_empty_project(self, catalog: dict[str, str]) -> bool:
+    def require_empty_project(self, catalog: dict[str, str]) -> bool:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Let confirm_ready report occupied plates through the wizard."""
         return True
 
@@ -215,35 +246,7 @@ class PressureAdvanceController(WizardController):
         self.model_name = pa_model_name(settings)
         self.extruder_slot = snapshot.filament_index + 1
 
-        def range_text(first: float, last: float) -> str:
-            return f"{pressure_advance_value(first)}–{pressure_advance_value(last)}"
-
-        def list_text(values: Iterable[float]) -> str:
-            return ", ".join(pressure_advance_value(value) for value in values)
-
-        if settings.goal == Goal.SMOOTH_TIME:
-            smooth_time = list_text(face.goal_value for face in plan.faces)
-        elif settings.firmware == "klipper":
-            smooth_time = pressure_advance_value(settings.smooth_time_s)
-        else:
-            smooth_time = "—"
-        extra_column = {Goal.ACCELERATION: "acceleration", Goal.FLOW: "goal_flow"}.get(settings.goal)
-        columns = ["segment", "pa", "smooth_time"]
-        if extra_column:
-            columns.append(extra_column)
-        columns.append("height")
-        rows = []
-        for index, segment in enumerate(plan.segments):
-            if index + 1 < len(plan.segments):
-                end_z = plan.segments[index + 1].first_z_mm - plan.layer_height_mm
-            else:
-                end_z = segment.first_z_mm + (plan.layers_per_segment - 1) * plan.layer_height_mm
-            row = [segment.number, pressure_advance_value(segment.coefficient), smooth_time]
-            if extra_column:
-                row.append(list_text(face.goal_value for face in plan.faces))
-            row.append(range_text(segment.first_z_mm, end_z))
-            rows.append(tuple(row))
-        sections = ResultTable(tuple(columns), tuple(rows))
+        sections = _segment_table(settings, plan)
         goal_columns = {Goal.NONE: "slow_length", Goal.SMOOTH_TIME: "smooth_time", Goal.ACCELERATION: "acceleration",
                         Goal.FLOW: "commanded_flow"}
         speed_limited = any(face.reachable_speed_mm_s < face.fast_speed_mm_s for face in plan.faces)
@@ -320,7 +323,7 @@ class PressureAdvanceController(WizardController):
             staged = body.with_suffix(".tmp")
             staged.write_text(job.body, encoding="utf-8", newline="\n")
             staged.replace(body)
-        except Exception as error:  # A failed host read must never arm an unrelated slice.
+        except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             self.log_action(f"Import check failed: {error}")
             self.post_message({"type": "wizard_import", "waiting": False,
                                "message": format_message(catalog, "wizard.import.failed")})

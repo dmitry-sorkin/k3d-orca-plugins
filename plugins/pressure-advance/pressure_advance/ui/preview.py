@@ -1,21 +1,23 @@
 """Show the calibrated PA slice in a second, independent OrcaSlicer window."""
 
 import json
-from typing import Any
 import os
-from pathlib import Path
 import re
-import subprocess
-from tempfile import NamedTemporaryFile
 import threading
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING, Any
 
 import orca
 
 from ...common.locale import built_in_language, host_locale
+from ...common.pipeline import CalibrationPipeline, find_pending_body
 from ...common.preview import open_in_separate_preview
 from ...common.slicer import splice
-from ...common.pipeline import CalibrationPipeline, find_pending_body
 from .controller import AUTO_PREVIEW_FLAG, BODY_NAME, CATALOGS, SESSION, PressureAdvanceController
+
+if TYPE_CHECKING:
+    import subprocess
 
 
 def _orca_data_dir(storage: Path) -> Path:
@@ -109,13 +111,18 @@ class PressureAdvancePreview:
             raise ValueError("Expected a private preview directory")
         preview = preview_dir / "K3D-PA-PREVIEW-ONLY.gcode"
         # Never truncate a file a viewer from an earlier editor session could still map.
-        copy = NamedTemporaryFile("w", dir=preview_dir, encoding="utf-8", newline="", delete=False)
-        try:
-            with copy:
+        with NamedTemporaryFile("w", dir=preview_dir, encoding="utf-8", newline="", delete=False) as copy:
+            staged = Path(copy.name)
+            try:
                 copy.write(completed)
-            Path(copy.name).replace(preview)
+            except OSError:
+                copy.close()
+                staged.unlink(missing_ok=True)
+                raise
+        try:
+            staged.replace(preview)
         finally:
-            Path(copy.name).unlink(missing_ok=True)
+            staged.unlink(missing_ok=True)
         self._viewer = open_in_separate_preview(preview, data_dir)
 
     @staticmethod

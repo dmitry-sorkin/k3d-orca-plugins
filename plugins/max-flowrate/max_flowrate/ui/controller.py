@@ -1,28 +1,29 @@
 """Connect Max Flowrate planning and rendering to the Orca calculator wizard."""
 
-from ...common.compat import override
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any
 import base64
 import webbrowser
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
 
 import orca
 
-from ...common.wizard import WizardController
-from ...common.forms import Values
 from ...common.assets import CalculatorView
 from ...common.calibrator import CalibrationOutput, ResultTable
+from ...common.compat import override
+from ...common.forms import Values
 from ...common.orca_workspace import resolve_workspace
+from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
 from ...common.translations import format_message
+from ...common.wizard import WizardController
 from ..domain.calibration import Plan, Settings, make_plan, minimum_fitting_step
-from ...common.placeholder import write_placeholder
 from ..gcode.model import model_name
 from ..gcode.renderer import render_body
 from ..parameters import FIELDS, settings_and_bed
-from ..pipeline import pending_path, PENDING_NAME
+from ..pipeline import PENDING_NAME, pending_path
 from .localization import CATALOGS
 from .save_dialog import open_text_file, save_png_file, save_text_file
 from .session import SESSION, MaxFlowrateSession
@@ -123,17 +124,10 @@ class MaxFlowrateController(WizardController):
                 self.reset_preparation()
                 self.post_message({"type": "preparation", "prepared": False})
                 return
-            if kind == "save_analysis_csv":
-                self.save_analysis_csv(message)
-                return
-            if kind == "load_analysis_csv":
-                self.load_analysis_csv(message)
-                return
-            if kind == "save_analysis_image":
-                self.save_analysis_image(message)
-                return
-            if kind == "open_support":
-                self.open_support(message.get("site"))
+            handlers = {"save_analysis_csv": self.save_analysis_csv, "load_analysis_csv": self.load_analysis_csv,
+                        "save_analysis_image": self.save_analysis_image}
+            if isinstance(kind,str) and kind in handlers:
+                handlers[kind](message)
                 return
         super().on_message(message)
 
@@ -143,11 +137,9 @@ class MaxFlowrateController(WizardController):
         url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
         if url is None:
             return
-        try:
+        with suppress(OSError, webbrowser.Error):
             if webbrowser.open_new_tab(url):
                 return
-        except (OSError, webbrowser.Error):
-            pass
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
         self.post_message({
             "type": "status",
@@ -223,10 +215,9 @@ class MaxFlowrateController(WizardController):
     @override
     def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Refresh the preparation indicator on any lifecycle change."""
-        try:
+        # A transient host error must not break events
+        with suppress(Exception):
             self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-        except Exception:  # noqa: BLE001 - a transient host error must not break events
-            pass
         super().on_lifecycle_event(event, context)
 
     # --- calculation and publishing -----------------------------------------
@@ -281,7 +272,7 @@ class MaxFlowrateController(WizardController):
                            tool_count=snapshot.tool_count)
 
     @override
-    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
+    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Arm the next slice, then put the placeholder model on the plate.
 
         The body is written first, so the flag that the next slice is a

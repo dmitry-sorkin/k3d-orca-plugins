@@ -1,11 +1,10 @@
 """Fit axis-aligned test footprints inside printable and exclusion polygons."""
 
-from itertools import pairwise
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 
 from .errors import CalibrationError
-
 
 Point = tuple[float, float]
 """One XY position in millimeters in the printer coordinate system."""

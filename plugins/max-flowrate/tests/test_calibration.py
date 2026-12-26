@@ -1,20 +1,21 @@
 """Regression cases for the K3D geometry and the emitted machine state."""
 
-from typing import Any
-from typing_extensions import override
-from dataclasses import replace
 import base64
 import importlib
-from math import cos, pi, sin
-from pathlib import Path
 import re
 import runpy
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from math import cos, pi, sin
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
+
+from typing_extensions import override
 
 # Import the pure modules from the collection wheel, so this suite checks the
 # same relative imports and packaged catalogs Orca will see.
@@ -39,22 +40,34 @@ _fake_orca.LifecycleEvent = SimpleNamespace(PresetSelected="preset_selected")
 _fake_orca.ExecutionResult = SimpleNamespace(success=lambda *a, **k: ("success", a, k))
 try:
     with patch.dict(sys.modules, {"orca": _fake_orca}):
+        from k3d_kalibrators.common import preview as preview_module
         from k3d_kalibrators.common.geometry import Rectangle
         from k3d_kalibrators.common.locale import host_locale
         from k3d_kalibrators.common.motion import MotionWriter
         from k3d_kalibrators.common.orca_workspace import resolve_workspace
-        from k3d_kalibrators.common import preview as preview_module
         from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
-        from k3d_kalibrators.max_flowrate.domain.calibration import Settings, flow_steps, make_plan, minimum_fitting_step
+        from k3d_kalibrators.max_flowrate.domain.calibration import (
+            Settings,
+            flow_steps,
+            make_plan,
+            minimum_fitting_step,
+        )
         from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
         from k3d_kalibrators.max_flowrate.domain.geometry import Bed
         from k3d_kalibrators.max_flowrate.gcode.renderer import generate_gcode, render_body
         from k3d_kalibrators.max_flowrate.gcode.templates import render_template
         from k3d_kalibrators.max_flowrate.integration.orca_settings import (
-            machine_gcode, nullable_number_at, orca_boolean, read_snapshot,
+            machine_gcode,
+            nullable_number_at,
+            orca_boolean,
+            read_snapshot,
         )
         from k3d_kalibrators.max_flowrate.parameters import FIELDS, resolve_fields
-        from k3d_kalibrators.max_flowrate.ui.localization import CATALOGS, messages, read_translation
+        from k3d_kalibrators.max_flowrate.ui.localization import (
+            CATALOGS,
+            messages,
+            read_translation,
+        )
 finally:
     sys.path.remove(str(_extracted))
 
@@ -102,7 +115,7 @@ class CalibrationTests(unittest.TestCase):
         plan = make_plan(settings, RECTANGULAR_BED)
         self.assertEqual([round(sample.actual_flow_mm3_s, 3) for sample in plan.samples], [1, 1.5, 2])
         sample_gcode = render(settings).split("; Sample 1:", 1)[1]
-        rates = re.findall(r"^G1 Y[\d.]+ E[\d.]+ F([\d.]+)$", sample_gcode, re.M)
+        rates = re.findall(r"^G1 Y[\d.]+ E[\d.]+ F([\d.]+)$", sample_gcode, re.MULTILINE)
         self.assertEqual(set(rates), {f"{flow * 60 / (1 + pi / 4):.3f}" for flow in (1, 1.5, 2)})
         with self.assertRaisesRegex(CalibrationError, "error.flow_resolution"):
             make_plan(replace(settings, end_flow_mm3_s=1.00001), RECTANGULAR_BED)
@@ -113,7 +126,7 @@ class CalibrationTests(unittest.TestCase):
             sample_blocks = re.split(r"; Sample \d+: .*?\n", render(settings))[1:]
             self.assertGreater(len(sample_blocks), 1)
             for block in sample_blocks:
-                extruder_values = [float(value) for value in re.findall(r"^G1 [^;\n]*\bE(-?[\d.]+)", block, re.M)]
+                extruder_values = [float(value) for value in re.findall(r"^G1 [^;\n]*\bE(-?[\d.]+)", block, re.MULTILINE)]
                 if relative:
                     self.assertAlmostEqual(sum(extruder_values), 200, places=3)
                 else:
@@ -280,7 +293,7 @@ class IntegrationContractTests(unittest.TestCase):
         resolved = resolve_fields(read_snapshot(Bundle()).values, {
             "bed_polygon": [[0, 0], [40, 40], [0, 50], [50, 0]],
         })
-        values, errors = resolved.values, resolved.errors
+        errors = resolved.errors
         self.assertEqual([(error.field, error.key) for error in errors], [("bed_polygon", "error.polygon")])
 
     def test_accepts_orca_encoded_manual_polygons(self):
@@ -402,7 +415,7 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_linux_preview_starts_orca_with_the_calibration_file(self):
         executable = Path("/opt/OrcaSlicer/orca-slicer")
-        destination = "/tmp/job.3mf"
+        destination = str(Path(_installation.name) / "job.3mf")
         with patch.object(preview_module.sys, "platform", "linux"), \
                 patch.object(preview_module, "_linux_orca_executable", return_value=executable), \
                 patch.object(preview_module.subprocess, "Popen") as popen:
@@ -436,7 +449,7 @@ class IntegrationContractTests(unittest.TestCase):
             bundle = Bundle()
             host = SimpleNamespace(
                 preset_bundle=lambda: bundle,
-                model=lambda: SimpleNamespace(objects=lambda: []),
+                model=lambda: SimpleNamespace(objects=list),
                 plugin=SimpleNamespace(storage=lambda: directory),
                 ui=SimpleNamespace(message=Mock()),
             )
@@ -505,7 +518,7 @@ class IntegrationContractTests(unittest.TestCase):
 
             class LiveBundle(Bundle):
                 temperature_c = 215
-                filament_tool_mapping = [2, 1]
+                filament_tool_mapping: tuple[int,int] = (2, 1)
 
                 @override
                 def full_config_value(self, key: str):
@@ -625,7 +638,7 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertEqual(page.responses[-1], {"type": "settings_event"})
                 page.on_message({"type": "check_settings", "base_revision": base_revision})
                 self.assertEqual(page.responses[-1]["revision"], base_revision)
-                bundle.filament_tool_mapping = [1, 2]
+                bundle.filament_tool_mapping = (1, 2)
                 page.on_message({"type": "check_settings", "base_revision": base_revision})
                 self.assertEqual(page.responses[-1]["type"], "settings_check")
                 self.assertNotEqual(page.responses[-1]["revision"], base_revision)
@@ -743,9 +756,9 @@ class IntegrationContractTests(unittest.TestCase):
                     self.assertEqual(page.responses[-1],
                                      {"type": "analysis_image_saved", "ok": True, "path": "C:/tmp/report.png"})
 
-                with patch.object(controller, "open_text_file", return_value=SimpleNamespace(path="C:/tmp/report.csv", content="a,b")) as opened:
+                with patch.object(controller, "open_text_file", return_value=SimpleNamespace(path="C:/tmp/report.csv", content="a,b")) as open_csv:
                     page.on_message({"type": "load_analysis_csv", "title": "Load CSV"})
-                    opened.assert_called_once_with("Load CSV")
+                    open_csv.assert_called_once_with("Load CSV")
                     self.assertEqual(page.responses[-1],
                                      {"type": "analysis_load", "ok": True,
                                       "path": "C:/tmp/report.csv", "content": "a,b"})

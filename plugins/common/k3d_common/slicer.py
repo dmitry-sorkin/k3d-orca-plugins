@@ -32,7 +32,7 @@ _COMPATIBLE_TAGS = {
 }
 
 
-class SliceMarkersMissing(ValueError):
+class SliceMarkersMissing(ValueError):  # noqa: N818 - preserve the existing public exception name
     """The exported file has no usable block, prologue or epilogue."""
 
 
@@ -62,16 +62,7 @@ def _compatible_preview_line(line: str) -> str:
     return line
 
 
-def splice(exported: str, body: str) -> str:
-    """Put the calibration body in place of the sliced model motion.
-
-    The block prologue (machine start G-code) and the block epilogue (machine
-    end G-code and the printer's own teardown) are preserved, because Orca emits
-    both inside the executable block. The body replaces everything between the
-    first layer marker and the first end-of-print marker, using the same
-    preview tags as the sliced model. Missing markers raise `SliceMarkersMissing`.
-    """
-    lines = exported.splitlines(keepends=True)
+def _executable_block(lines: list[str]) -> range:
     start_index = end_index = None
     for index, line in enumerate(lines):
         stripped = _stripped(line).lstrip(";").strip()
@@ -83,6 +74,21 @@ def splice(exported: str, body: str) -> str:
             break
     if start_index is None or end_index is None:
         raise SliceMarkersMissing("exported G-code has no executable block")
+    return range(start_index, end_index)
+
+
+def splice(exported: str, body: str) -> str:
+    """Put the calibration body in place of the sliced model motion.
+
+    The block prologue (machine start G-code) and the block epilogue (machine
+    end G-code and the printer's own teardown) are preserved, because Orca emits
+    both inside the executable block. The body replaces everything between the
+    first layer marker and the first end-of-print marker, using the same
+    preview tags as the sliced model. Missing markers raise `SliceMarkersMissing`.
+    """
+    lines = exported.splitlines(keepends=True)
+    block = _executable_block(lines)
+    start_index, end_index = block.start, block.stop
 
     layer_indices = [index for index in range(start_index + 1, end_index) if _is_layer_marker(lines[index])]
     if not layer_indices:

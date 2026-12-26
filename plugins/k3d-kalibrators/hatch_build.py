@@ -1,16 +1,16 @@
 """Map the sibling calibrators into Orca's single importable package."""
 
-from typing_extensions import override
 import json
 import re
 import tomllib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from hatchling.builders.config import BuilderConfig
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+from typing_extensions import override
 
 
 class CollectionHook(BuildHookInterface[BuilderConfig]):
@@ -35,7 +35,7 @@ class CollectionHook(BuildHookInterface[BuilderConfig]):
 
         self.staging = TemporaryDirectory()
         stamp = Path(self.staging.name) / "build_info.py"
-        build_id = self.config.get("build-id") or datetime.now(timezone.utc).astimezone().strftime("%d%m%Y%H%M")
+        build_id = self.config.get("build-id") or datetime.now(UTC).astimezone().strftime("%d%m%Y%H%M")
         stamp.write_text(
             f'"""Generated build stamp."""\n\nBUILD_ID = {json.dumps(build_id)}\n'
             f'VERSION = "{self.metadata.version}"\n', encoding="utf-8", newline="\n"

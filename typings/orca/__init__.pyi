@@ -1,7 +1,10 @@
 from typing import TypeVar
-from . import host as host, pages as pages, slicing as slicing
 
-class base:
+from . import host as host
+from . import pages as pages
+from . import slicing as slicing
+
+class base:  # noqa: N801 - name provided by the Orca API
     def register_capabilities(self) -> None: ...
 
 _T = TypeVar("_T", bound=base)

@@ -11,7 +11,6 @@ from ...common.templates import render_template
 from ...common.workspace import Workspace
 from ..domain.calibration import Path, Plan, Segment, Settings
 
-
 MIN_PRINT_MOVE_MM = 0.8
 """The source skips extruding on short connectors, including perimeter transitions."""
 
@@ -69,9 +68,8 @@ def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_
         "; Original by Dmitry Sorkin @ k3d.tech, Kekht and YTKAB0BP",
         f"; Mode: {mode_name}, {plan.layers_per_segment} layers per segment",
     ]
-    for segment in plan.segments:
-        lines.append(f"; Segment {segment.number}: Z {segment.first_z_mm:g} mm, "
-                     f"retract {segment.retract_length_mm:g} mm at {segment.retract_speed_mm_s:g} mm/s")
+    lines.extend(f"; Segment {segment.number}: Z {segment.first_z_mm:g} mm, "
+                     f"retract {segment.retract_length_mm:g} mm at {segment.retract_speed_mm_s:g} mm/s" for segment in plan.segments)
     lines.extend(start)
     if tool_count > 1:
         lines.append(f"T{tool_index} ; Select the calibration tool")

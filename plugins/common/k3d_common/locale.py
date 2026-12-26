@@ -1,10 +1,9 @@
 """Read locale preferences and the built-in JSON catalogs shipped in the wheel."""
 
-from typing import Any
 import json
 import re
 from pathlib import Path
-
+from typing import Any
 
 LOCALE_TAG = re.compile(r"[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*")
 """Accepted language tags, with an optional region or script component."""

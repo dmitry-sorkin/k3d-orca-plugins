@@ -2,13 +2,12 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from ...common.errors import CalibrationError
 from ...common.geometry import Bed, Point, bounds
 from ...common.jobs import require_tower_budget
 from ...common.paths import diagonal_zigzag
-
 
 TOWER_SIZE_MM = 15.0
 RAFT_SIZE_MM = 30.0

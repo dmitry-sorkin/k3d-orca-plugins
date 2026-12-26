@@ -1,8 +1,8 @@
 """Store accuracy runs and their project artifacts in private plugin storage."""
 
-from typing import Any
 import json
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from ...common.errors import CalibrationError
@@ -76,7 +76,7 @@ class AccuracyStorage:
         for path in self.root.glob("*.run.json"):
             try:
                 runs.append(self.run(path.name.split(".", 1)[0]))
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # noqa: PERF203 - skip individual unreadable history files
                 continue
         return sorted(runs, key=lambda run: run["created"], reverse=True)
 

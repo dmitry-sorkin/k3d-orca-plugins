@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-
 SHARED_VIEW_DIRECTORY = Path(__file__).with_name("calibration_view")
 """Location of the common calculator form and its reusable header."""
 

@@ -1,22 +1,27 @@
 """Shared Orca Pages protocol for calibrators with a profile, form and G-code job."""
 
+import json
+import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from hashlib import sha256
-import json
 from pathlib import Path
 from typing import Any
-import webbrowser
 
 import orca
 
 from .assets import CALIBRATION_VIEW
 from .errors import CalibrationError
 from .firmware import FIRMWARES
-from .forms import Values, Field, field_schema, resolve_fields
+from .forms import Field, Values, field_schema, resolve_fields
 from .jobs import save_job
 from .locale import host_locale, normalize_locale
-from .preferences import TranslationPreferences, TranslationState, notify_language_changed, register_language_listener
+from .preferences import (
+    TranslationPreferences,
+    TranslationState,
+    notify_language_changed,
+    register_language_listener,
+)
 from .preview import open_in_current_preview
 from .profiles import OrcaSnapshot, read_snapshot
 from .session import CalibrationSession
@@ -102,7 +107,7 @@ class CalibrationController:
         """Assemble the UI from the packaged shared calculator view."""
         return CALIBRATION_VIEW.document()
 
-    def on_lifecycle_event(self, event: Any, context: Any) -> None:
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Ask the browser to recheck after the host finishes applying a change."""
         # The event can arrive before Orca finishes applying the preset. Let
         # the WebView request a fresh snapshot on a later turn of the UI loop.
@@ -149,7 +154,7 @@ class CalibrationController:
                 self.post_message(self.session.state_message("shared_state"))
                 base_revision = self.session.form_state["settings_revision"]
             revision = self.current_snapshot().revision()
-        except Exception:
+        except Exception:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             # The host may be between projects. The next event or focus checks
             # again; a passive probe should not replace an existing form error.
             return
@@ -177,6 +182,55 @@ class CalibrationController:
         self.send_error(CalibrationError("error.occupied"), catalog)
         return False
 
+    def _handle_local_action(self, action: str, message: dict[str, Any]) -> bool:
+        if action == "open_methodology":
+            self.open_methodology()
+            return True
+        if action == "open_support":
+            self.open_support(message.get("site"))
+            return True
+        if action == "check_settings":
+            self.check_settings(message)
+            return True
+        if action in {"edit_draft", "clear_draft"}:
+            self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
+            return True
+        return False
+
+
+    def _action_snapshot(self, action: str, message: dict[str,Any]) -> OrcaSnapshot:
+        if action == "select_tool":
+            return self.select_tool(message)
+        if self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS:
+            return self.session.snapshot
+        return self.current_snapshot()
+
+    def _process_action(self, action: str, message: dict[str,Any], catalog: dict[str,str], preferences: TranslationState, app_language: str, auto_language_label: str, translation_loaded: bool) -> None:
+        use_confirmed = self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
+        snapshot = self._action_snapshot(action, message)
+        revision = snapshot.revision()
+        base_revision = message.get("base_revision")
+        if action in {"inspect", "generate"} and base_revision and revision != base_revision:
+            # Settings may have changed since the last passive check.
+            # Do not generate a job with values the form has not shown.
+            self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision,
+                               "requires_refresh": True})
+            return
+        if action == "preview":
+            self.calculate(message, action, snapshot, catalog)
+            return
+        if action in {"language", "translation", "clear_translations"}:
+            notify_language_changed(self)
+        self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
+                            translation_loaded)
+        if use_confirmed:
+            self.check_settings({"base_revision": revision})
+        if action == "generate" and not self.require_empty_project(catalog):
+            return
+        if action in {"inspect", "generate"}:
+            self.calculate(message, action, snapshot, catalog)
+
+
     def on_message(self, message: Any) -> None:
         """Handle a browser action, reporting failures with the selected catalog.
 
@@ -189,17 +243,7 @@ class CalibrationController:
         action = message["type"]
         if isinstance(message.get("webview_locale"), str):
             self.webview_locale = message["webview_locale"]
-        if action == "open_methodology":
-            self.open_methodology()
-            return
-        if action == "open_support":
-            self.open_support(message.get("site"))
-            return
-        if action == "check_settings":
-            self.check_settings(message)
-            return
-        if action in {"edit_draft", "clear_draft"}:
-            self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
+        if self._handle_local_action(action, message):
             return
         if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate", "select_tool", "preview"}:
             return
@@ -213,36 +257,10 @@ class CalibrationController:
             translation_loaded = self._apply_translation_action(storage, preferences, action, message)
             catalog = messages(self.catalogs, app_language, preferences["language"], preferences["custom"])
 
-            shared_snapshot = self.session.snapshot
-            use_confirmed = shared_snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
-            if action == "select_tool":
-                snapshot = self.select_tool(message)
-            else:
-                snapshot = shared_snapshot if use_confirmed else self.current_snapshot()
-            revision = snapshot.revision()
-            base_revision = message.get("base_revision")
-            if action in {"inspect", "generate"} and base_revision and revision != base_revision:
-                # Settings may have changed since the last passive check.
-                # Do not generate a job with values the form has not shown.
-                self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision,
-                                   "requires_refresh": True})
-                return
-            if action == "preview":
-                self.calculate(message, action, snapshot, catalog)
-                return
-            if action in {"language", "translation", "clear_translations"}:
-                notify_language_changed(self)
-            self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
-                                translation_loaded)
-            if use_confirmed:
-                self.check_settings({"base_revision": revision})
-            if action == "generate" and not self.require_empty_project(catalog):
-                return
-            if action in {"inspect", "generate"}:
-                self.calculate(message, action, snapshot, catalog)
+            self._process_action(action, message, catalog, preferences, app_language, auto_language_label, translation_loaded)
         except CalibrationError as error:
             self.send_error(error, catalog)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             self.send_error(CalibrationError("error.runtime", detail=str(error) or type(error).__name__), catalog)
 
     def open_methodology(self) -> None:

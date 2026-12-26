@@ -1,11 +1,11 @@
 """Deliver local files to OrcaSlicer using platform-specific handlers."""
 
-from typing import TYPE_CHECKING, Any
-from collections.abc import Callable
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ctypes import CDLL, CFUNCTYPE, c_char_p, c_void_p
@@ -128,13 +128,13 @@ def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen[bytes]:
         executable = Path(sys.executable)
         if not executable.is_absolute() or executable.stem.lower() not in ("orcaslicer", "orca-slicer"):
             raise RuntimeError("The running OrcaSlicer executable could not be identified.")
-    return subprocess.Popen([str(executable), "--datadir", str(data), str(path)])
+    return subprocess.Popen([str(executable), "--datadir", str(data), str(path)])  # noqa: S603 - validated Orca executable and separate path arguments
 
 
 def _open_in_current_orca_linux(path: str | Path) -> None:
     """Start OrcaSlicer with the file; Linux has no in-process file-open API."""
     try:
-        subprocess.Popen(
+        subprocess.Popen(  # noqa: S603 - validated Orca executable and separate path arguments
             [str(_linux_orca_executable()), str(path)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

@@ -8,7 +8,6 @@ from ...common.translations import format_message, language_choices
 from ...common.translations import messages as catalog_messages
 from ...common.translations import read_translation as validate_translation
 
-
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 """Default messages, hints and errors for the Max Flowrate page."""
 

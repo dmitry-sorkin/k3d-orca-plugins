@@ -1,19 +1,19 @@
 """Check the packaged pages and the routing contract."""
 
-from typing import Any
-import tomllib
 import importlib
 import json
-from math import pi
-from pathlib import Path
 import re
 import runpy
 import sys
 import tempfile
-from types import SimpleNamespace
+import tomllib
 import unittest
+from math import pi
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
-from xml.etree import ElementTree
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 
@@ -30,8 +30,8 @@ class CollectionTests(unittest.TestCase):
         plugin_directory = Path(__file__).resolve().parents[1]
         project_version = tomllib.loads((plugin_directory / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
         builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
             wheel = builder(plugin_directory, directory)
             extracted = directory / "__whl_extracted__" / wheel.stem
             with ZipFile(wheel) as archive:
@@ -241,7 +241,7 @@ class CollectionTests(unittest.TestCase):
                                                   r"[0-9.]+-[0-9.]+)?\.3mf$")
                 self.assertEqual(Path(opened.call_args.args[0]), placeholder)
                 with ZipFile(placeholder) as archive:
-                    model = ElementTree.fromstring(archive.read("3D/3dmodel.model"))
+                    model = ET.fromstring(archive.read("3D/3dmodel.model"))  # noqa: S314 - parse the XML of an Orca-generated project copy
                 height = max(float(v.attrib["z"]) for v in model.findall(".//{*}vertex"))
                 last_layer_z = float(re.findall(r"^; Z_HEIGHT: ([0-9.]+)", body, re.MULTILINE)[-1])
                 self.assertEqual(height, last_layer_z)
@@ -529,7 +529,7 @@ class CollectionTests(unittest.TestCase):
                 router.on_message({"type": "open", "key": "max-flowrate"})
                 instance = SimpleNamespace(printable=True, id=lambda: 1, scaling_factor=Mock(return_value=(1, 1, 1)))
                 model_objects.return_value = [SimpleNamespace(name="Cube", is_mm_painted=lambda: False,
-                    config_value=lambda key: None, volumes=lambda: [], instances=lambda: [instance])]
+                    config_value=lambda key: None, volumes=list, instances=lambda: [instance])]
                 router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
                 notify.assert_not_called()
                 run_storage.save_run(run | {"applied": True})

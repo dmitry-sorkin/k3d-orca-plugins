@@ -1,11 +1,9 @@
 """Render the supported subset of Orca and K3D machine placeholders."""
 
 import re
-
 from typing import Protocol
 
 from .errors import CalibrationError
-
 
 # The alias table accepts scalar temperature placeholders from Orca and K3D.
 # Full Orca template expressions need the slicer's parser and runtime context.
@@ -21,7 +19,7 @@ BED_KEYS = {
       for suffix in ("", "_initial_layer")),
 }
 TEMPLATE_TOKEN = re.compile(r"\{[^{}\n]*\}|\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]|\$[A-Za-z_]\w*")
-TEMPERATURE_REFERENCE = re.compile(r"([a-z_]\w*)(?:\s*\[\s*(?:\d+|initial_extruder)\s*\])?", re.I)
+TEMPERATURE_REFERENCE = re.compile(r"([a-z_]\w*)(?:\s*\[\s*(?:\d+|initial_extruder)\s*\])?", re.IGNORECASE)
 
 
 class TemplateTemperatures(Protocol):
@@ -47,30 +45,25 @@ def render_template(template: str, settings: TemplateTemperatures, tool_index: i
     CalibrationError associated with the source form field. A caller may
     supply additional K3D dollar tokens by uppercase name, including the $ prefix.
     """
+    aliases = {"$HOTTEMP":str(settings.nozzle_temperature_c), "$BEDTEMP":str(settings.bed_temperature_c),
+               "$FLOW": f"{flow_percent:g}", **(extra_tokens or {})}
+    values = {**dict.fromkeys(NOZZLE_KEYS, str(settings.nozzle_temperature_c)),
+              **dict.fromkeys(BED_KEYS, str(settings.bed_temperature_c)),
+              **dict.fromkeys(("chamber_temperature","chamber_minimal_temperature"),str(settings.chamber_temperature_c)),
+              **dict.fromkeys(("initial_extruder","current_extruder","initial_no_support_extruder"),str(tool_index)),
+              "initial_filament": str(filament_index)}
+
     def replacement(match: re.Match[str]) -> str:
         token = match.group()
-        if extra_tokens and token.upper() in extra_tokens:
-            return extra_tokens[token.upper()]
+        if token.upper() in aliases:
+            return aliases[token.upper()]
         key = token[1:-1].strip().lower()
         reference = TEMPERATURE_REFERENCE.fullmatch(key)
         if reference:
             key = reference[1].lower()
-        if token.upper() == "$HOTTEMP" or key in NOZZLE_KEYS:
-            return str(settings.nozzle_temperature_c)
-        if token.upper() == "$BEDTEMP" or key in BED_KEYS:
-            return str(settings.bed_temperature_c)
-        if token.upper() == "$FLOW":
-            return f"{flow_percent:g}"
-        if key in {"chamber_temperature", "chamber_minimal_temperature"}:
-            return str(settings.chamber_temperature_c)
-        if key in {"initial_extruder", "current_extruder", "initial_no_support_extruder"}:
-            return str(tool_index)
-        if key == "initial_filament_type":
-            # This token needs the actual material name from Orca's template context.
+        if key not in values:
             raise CalibrationError("error.template", field, detail=token)
-        if key == "initial_filament":
-            return str(filament_index)
-        raise CalibrationError("error.template", field, detail=token)
+        return values[key]
 
     lines = []
     for line in template.splitlines():

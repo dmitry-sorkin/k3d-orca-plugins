@@ -1,14 +1,13 @@
 """Validate calculator forms with a shared schema and override precedence."""
 
 import json
-from typing import Any, TypeVar, Generic, cast
 from dataclasses import asdict, dataclass
 from math import isfinite
+from typing import Any, Generic, TypeVar, cast
 
 from .errors import CalibrationError
 from .geometry import Bed, Polygon, polygon_edges, segment_crossings
 from .profiles import points_from_config
-
 
 FieldValue = str | bool | int | float | Polygon | tuple[Polygon, ...] | None
 Values = dict[str, FieldValue]
@@ -44,8 +43,8 @@ class ValidatedFields:
 
     def bed(self) -> Bed:
         # The polygon parser has already checked every coordinate and edge.
-        return Bed(cast(Polygon, self.values["bed_polygon"]),
-                   cast(tuple[Polygon, ...], self.values["bed_exclusions"]))
+        return Bed(cast("Polygon", self.values["bed_polygon"]),
+                   cast("tuple[Polygon, ...]", self.values["bed_exclusions"]))
 
 
 

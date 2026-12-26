@@ -1,8 +1,8 @@
 """Register the K3D collection as the plugin's only Orca page."""
 
-from .common.compat import override
 import orca
 
+from .common.compat import override
 from .max_flowrate.pipeline import MaxFlowratePipeline
 from .ui.router import CalibratorsPage
 

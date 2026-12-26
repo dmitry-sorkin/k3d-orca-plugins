@@ -1,6 +1,5 @@
 """Connect the retraction tower to the shared Orca Pages form."""
 
-from ...common.compat import override
 from collections.abc import Callable
 from dataclasses import replace
 from math import isfinite
@@ -9,10 +8,11 @@ from typing import Any
 
 import orca
 
-from ...common.forms import Values
 from ...common.assets import CALIBRATION_VIEW
 from ...common.calibrator import CalibrationController, CalibrationOutput, ResultTable
+from ...common.compat import override
 from ...common.errors import CalibrationError
+from ...common.forms import Values
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
 from ...common.profiles import OrcaSnapshot
@@ -21,7 +21,6 @@ from ..domain.calibration import make_plan
 from ..gcode.renderer import generate_gcode
 from ..integration.orca_settings import read_retraction_snapshot
 from ..parameters import FIELDS, settings_and_bed
-
 
 VIEW = CALIBRATION_VIEW
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))

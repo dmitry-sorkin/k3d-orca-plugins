@@ -1,11 +1,10 @@
 """Persist a calculator's locale override and uploaded translations."""
 
-from typing import Any
 import json
-from pathlib import Path
-from typing import TypedDict
 import weakref
-
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, TypedDict
 
 _LANGUAGE_LISTENERS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 """Live pages that should receive a language change made in another page."""
@@ -28,10 +27,9 @@ def notify_language_changed(source: Any | None = None) -> None:
         refresh = getattr(listener, "refresh_language", None)
         if refresh is None:
             continue
-        try:
+        # A hidden page must not break the active one
+        with suppress(Exception):
             refresh()
-        except Exception:  # noqa: BLE001 - a hidden page must not break the active one
-            pass
 
 
 class TranslationState(TypedDict):

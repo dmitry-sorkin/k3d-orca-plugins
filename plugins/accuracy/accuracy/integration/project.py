@@ -5,21 +5,20 @@ the last three positions. Settings on an object are shared by all its copies.
 That is why an object with copies across plates is skipped as a unit.
 """
 
-from typing import Any, cast
+import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from math import hypot, isclose, isfinite
 from pathlib import Path
-import re
+from typing import Any, cast
 from xml.dom import minidom
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from .placement import PrintGeometry
 from ..calculation import Correction
-
+from .placement import PrintGeometry
 
 MODEL = "3D/3dmodel.model"
 OBJECTS = "Metadata/model_settings.config"
@@ -52,7 +51,7 @@ def printable_parts(element: ET.Element) -> list[ET.Element]:
 def project_receipt_id(path: Path) -> str | None:
     """Read only the leading root metadata from an Orca project export."""
     with ZipFile(path) as archive, archive.open(MODEL) as model:
-        for event, element in ET.iterparse(model, events=("start", "end")):
+        for event, element in ET.iterparse(model, events=("start", "end")):  # noqa: S314 - parse the XML of an Orca-generated project copy
             tag = element.tag.rsplit("}", 1)[-1]
             if event == "start" and tag == "resources":
                 break
@@ -121,14 +120,58 @@ class Instance:
     printable: bool
 
 
+@dataclass(frozen=True)
+class ProjectPlan:
+    changes: list[dict[str, Any]]
+    skipped: list[dict[str, Any]]
+
+
+InstanceKey = tuple[str, int]
+ReceiptKey = str | InstanceKey
+
+
+@dataclass(frozen=True)
+class _Receipts:
+    entries: list[dict[str,Any]]
+    live_names: list[str]
+    matches: dict[InstanceKey,dict[str,Any]]
+    used: set[ReceiptKey]
+
+    def previous(self, key: InstanceKey, name: str) -> dict[str,Any] | None:
+        if key in self.matches:
+            return self.matches[key]
+        same_name = [row for row in self.entries if row["name"] == name]
+        if not same_name:
+            return None
+        first = same_name[0]
+        if (len(same_name) != 1 or self.live_names.count(name) != 1
+                or (first["object_id"], first["index"]) != key or receipt_entry_id(first) in self.used):
+            raise ProjectError("changed")
+        return first
+
+
+def _original_scale(starting_transform: tuple[float,...], previous: dict[str,Any] | None) -> tuple[float,...]:
+    if previous is None:
+        return starting_transform
+    # Undo only linear scaling. Retain placement and any current rotation.
+    factors = [base / corrected for base, corrected in
+               zip(scale_values(previous["base"]), scale_values(previous["transform"]), strict=True)]
+    if any(not isclose(factor, 1, abs_tol=1e-10) and not same_scale((actual,), (expected,))
+           for factor, actual, expected in
+           zip(factors, scale_values(starting_transform), scale_values(previous["transform"]), strict=True)):
+        raise ProjectError("changed")
+    return tuple(value * factors[index // 3] if index < 9 else value
+                               for index, value in enumerate(starting_transform))
+
+
 class Project:
     """Read the two Orca XML documents and global settings of a project copy."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
         with ZipFile(path) as archive:
-            self.model = minidom.parseString(archive.read(MODEL))
-            self.settings = ET.fromstring(archive.read(OBJECTS))
+            self.model = minidom.parseString(archive.read(MODEL))  # noqa: S318 - retain the original XML nodes from the Orca project export
+            self.settings = ET.fromstring(archive.read(OBJECTS))  # noqa: S314 - parse the XML of an Orca-generated project copy
             self.config = json.loads(archive.read(CONFIG))
             resources = self.model.getElementsByTagName("resources")[0]
             root = self.model.documentElement
@@ -185,16 +228,7 @@ class Project:
         return single_filament_slot(metadata(obj).get("extruder"),
                                     (metadata(part).get("extruder") for part in printable_parts(obj)))
 
-    def plan(self, plate: int, slots: set[int], correction: Correction, receipt: dict[str, Any] | None = None,
-             *, tool_index: int = 0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Return planned instance changes and skipped objects on this plate.
-
-        A receipt records the original and expected scales of completed copies.
-        Reapplying those corrections reuses the original scales. A manually
-        changed, ambiguous scale is left alone to avoid multiplying it twice.
-        """
-        selected = self.plates.get(plate, set())
-        entries = (receipt or {}).get("entries", [])
+    def _match_receipts(self, entries: list[dict[str,Any]]) -> _Receipts:
         live_names = [metadata(self.objects[item.object_id]).get("name", item.object_id) for item in self.instances.values()]
         matches = {}
         used = set()
@@ -208,50 +242,55 @@ class Project:
                 if entry_key not in used:
                     matches[key] = match
                     used.add(entry_key)
+        return _Receipts(entries, live_names, matches, used)
+
+
+    def _skip_reason(self, object_id: str, slots: set[int], selected: set[InstanceKey]) -> str | None:
+        obj = self.objects[object_id]
+        slot = self.filament_slot(obj)
+        reason = None
+        if object_id in self.painted or slot is None:
+            reason = "mixed"
+        elif slot not in slots:
+            reason = "filament"
+        elif any(key[0] == object_id and key not in selected for key in self.instances):
+            reason = "shared"
+        return reason
+
+
+    def _printable_instances(self, selected: set[InstanceKey]) -> dict[str, list[Instance]]:
+        groups: dict[str, list[Instance]] = {}
+        for key, item in self.instances.items():
+            if key in selected and item.printable:
+                groups.setdefault(item.object_id, []).append(item)
+        return groups
+
+    def plan(self, plate: int, slots: set[int], correction: Correction, receipt: dict[str, Any] | None = None,
+             *, tool_index: int = 0) -> ProjectPlan:
+        """Return planned instance changes and skipped objects on this plate.
+
+        A receipt records the original and expected scales of completed copies.
+        Reapplying those corrections reuses the original scales. A manually
+        changed, ambiguous scale is left alone to avoid multiplying it twice.
+        """
+        selected = self.plates.get(plate, set())
+        entries = (receipt or {}).get("entries", [])
+        receipts = self._match_receipts(entries)
         changes: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
-        for object_id in dict.fromkeys(item.object_id for key, item in self.instances.items() if key in selected):
+        for object_id, items in self._printable_instances(selected).items():
             obj = self.objects[object_id]
-            items = [item for key, item in self.instances.items() if key in selected and item.object_id == object_id and item.printable]
-            if not items:
-                continue
             name = metadata(obj).get("name", object_id)
-            slot = self.filament_slot(obj)
-            reason = None
-            if object_id in self.painted or slot is None:
-                reason = "mixed"
-            elif slot not in slots:
-                reason = "filament"
-            elif any(key[0] == object_id and key not in selected for key in self.instances):
-                reason = "shared"
+            reason = self._skip_reason(object_id, slots, selected)
             if reason:
                 skipped.append({"name": name, "reason": reason, "count": len(items)})
                 continue
             proposed = []
             for item in items:
-                starting_transform = item.transform
                 key = object_id, item.index
-                previous = matches.get(key)
-                same_name = [row for row in entries if row["name"] == name]
-                if previous is None and same_name:
-                    if (len(same_name) != 1 or live_names.count(name) != 1
-                            or (same_name[0]["object_id"], same_name[0]["index"]) != key
-                            or receipt_entry_id(same_name[0]) in used):
-                        reason = "changed"
-                        break
-                    previous = same_name[0]
-                if previous:
-                    # Undo only linear scaling. Retain placement and any current rotation.
-                    factors = [base / corrected for base, corrected in
-                               zip(scale_values(previous["base"]), scale_values(previous["transform"]), strict=True)]
-                    if any(not isclose(factor, 1, abs_tol=1e-10) and not same_scale((actual,), (expected,))
-                           for factor, actual, expected in
-                           zip(factors, scale_values(starting_transform), scale_values(previous["transform"]), strict=True)):
-                        reason = "changed"
-                        break
-                    starting_transform = tuple(value * factors[index // 3] if index < 9 else value
-                                               for index, value in enumerate(starting_transform))
                 try:
+                    previous = receipts.previous(key, name)
+                    starting_transform = _original_scale(item.transform, previous)
                     transformed = scale_transform(starting_transform, correction)
                 except ProjectError as error:
                     reason = str(error)
@@ -269,7 +308,18 @@ class Project:
                 skipped.append({"name": name, "reason": reason, "count": len(items)})
             else:
                 changes.extend(proposed)
-        return changes, skipped
+        return ProjectPlan(changes, skipped)
+
+    def _set_receipt(self, receipt_id: str) -> None:
+        root = self.root
+        for node in list(root.childNodes):
+            if _is_receipt(node):
+                root.removeChild(node)
+        marker = self.model.createElement("metadata")
+        marker.setAttribute("name", RECEIPT_MARKER)
+        marker.appendChild(self.model.createTextNode(receipt_id))
+        root.insertBefore(marker, self.model.getElementsByTagName("resources")[0])
+
 
     def write(self, target: Path, changes: list[dict[str, Any]], *, receipt_id: str | None = None) -> None:
         """Write a new project, invalidating cached slices and preserving geometry.
@@ -278,14 +328,7 @@ class Project:
         local scale by the same ratio as the corresponding build item.
         """
         if receipt_id is not None:
-            root = self.root
-            for node in list(root.childNodes):
-                if _is_receipt(node):
-                    root.removeChild(node)
-            marker = self.model.createElement("metadata")
-            marker.setAttribute("name", RECEIPT_MARKER)
-            marker.appendChild(self.model.createTextNode(receipt_id))
-            root.insertBefore(marker, self.model.getElementsByTagName("resources")[0])
+            self._set_receipt(receipt_id)
         previous = {(entry["object_id"], entry["index"]): entry for entry in changes}
         for key, entry in previous.items():
             self.nodes[key].setAttribute("transform", " ".join(map(str, entry["transform"])))

@@ -5,11 +5,11 @@ contour correction grows each outer edge. Beam widths are measured across
 the named beam and therefore belong to the other axis.
 """
 
-from typing import Any
+from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from math import fsum, isfinite
-from typing import Mapping
+from typing import Any
 
 from ..common.errors import CalibrationError
 
@@ -105,8 +105,40 @@ def correction_for_orca(correction: Correction, values: Mapping[str, float], bas
     return rounded
 
 
+def _axis_scale(values: Mapping[str,float], axis: str, goal: str, use_contour: bool, baseline_contour_mm: float) -> float:
+    dimensions = [item for item in DIMENSIONS if item.axis == axis and (not use_contour or item.kind == "depth")]
+    total = fsum(item.nominal_mm for item in dimensions)
+    relative_weight = 1 / len(dimensions)
+    weights = []
+    for item in dimensions:
+        absolute_weight = item.nominal_mm / total
+        weights.append({"absolute": absolute_weight, "relative": relative_weight,
+                        "balanced": (absolute_weight + relative_weight) / 2}[goal])
+    references = [item.nominal_mm + (2 * baseline_contour_mm if not use_contour and item.kind != "depth" else 0)
+                  for item in dimensions]
+    if any(not isfinite(reference) or reference <= 0 for reference in references):
+        raise CalibrationError("error.correction_range")
+    try:
+        mean_ratio = fsum(values[item.code] / reference * weight
+                          for item, reference, weight in zip(dimensions, references, weights, strict=True))
+    except OverflowError as error:
+        raise CalibrationError("error.correction_range") from error
+    if not isfinite(mean_ratio) or mean_ratio <= 0:
+        raise CalibrationError("error.correction_range")
+    scale = 1 / mean_ratio
+    if not isfinite(scale):
+        raise CalibrationError("error.correction_range")
+    return scale
+
+
+@dataclass(frozen=True)
+class Calculation:
+    correction: Correction
+    predicted: dict[str, float]
+
+
 def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
-              baseline_contour_mm: float = 0.0) -> tuple[Correction, dict[str, float]]:
+              baseline_contour_mm: float = 0.0) -> Calculation:
     """Return the workbook correction and the ten theoretical dimensions.
 
     With the contour enabled, only depth measurements enter the scale fit.
@@ -126,28 +158,7 @@ def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
         raise CalibrationError("error.correction_range")
     scales = {}
     for axis in ("x", "y"):
-        dimensions = [item for item in DIMENSIONS if item.axis == axis and (not use_contour or item.kind == "depth")]
-        total = fsum(item.nominal_mm for item in dimensions)
-        relative_weight = 1 / len(dimensions)
-        weights = []
-        for item in dimensions:
-            absolute_weight = item.nominal_mm / total
-            weights.append({"absolute": absolute_weight, "relative": relative_weight,
-                            "balanced": (absolute_weight + relative_weight) / 2}[goal])
-        references = [item.nominal_mm + (2 * baseline_contour_mm if not use_contour and item.kind != "depth" else 0)
-                      for item in dimensions]
-        if any(not isfinite(reference) or reference <= 0 for reference in references):
-            raise CalibrationError("error.correction_range")
-        try:
-            mean_ratio = fsum(values[item.code] / reference * weight
-                              for item, reference, weight in zip(dimensions, references, weights, strict=True))
-        except OverflowError as error:
-            raise CalibrationError("error.correction_range") from error
-        if not isfinite(mean_ratio) or mean_ratio <= 0:
-            raise CalibrationError("error.correction_range")
-        scales[axis] = 1 / mean_ratio
-        if not isfinite(scales[axis]):
-            raise CalibrationError("error.correction_range")
+        scales[axis] = _axis_scale(values, axis, goal, use_contour, baseline_contour_mm)
 
     contour_mm = 0.0
     if use_contour:
@@ -159,4 +170,4 @@ def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
         contour_mm = baseline_contour_mm - mean_edge_error_mm
     correction = Correction(scales["x"], scales["y"], contour_mm)
     correction_for_orca(correction, values, baseline_contour_mm)
-    return correction, predict_dimensions(values, correction, baseline_contour_mm)
+    return Calculation(correction, predict_dimensions(values, correction, baseline_contour_mm))

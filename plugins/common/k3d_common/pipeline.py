@@ -11,12 +11,12 @@ user's print profile stores, so a single stable name keeps saved profiles valid
 while new calibrators are added.
 """
 
-from .compat import override
 from pathlib import Path
 
 import orca
 
 from .build_info import BUILD_ID, VERSION
+from .compat import override
 from .slicer import EXECUTABLE_END, EXECUTABLE_START, SliceMarkersMissing, splice
 
 PENDING_NAME = "max_flowrate_body.gcode"

@@ -1,13 +1,11 @@
 """Form schema, defaults and conditional inputs for the PA tower."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
-from ..common.forms import CalibrationInputs, ValidatedFields, Values
-from ..common.firmware import FIRMWARES
-from ..common.forms import Field
 from ..common.errors import CalibrationError
+from ..common.firmware import FIRMWARES
+from ..common.forms import CalibrationInputs, Field, ValidatedFields, Values
 from .domain.calibration import MAX_FAST_SPEED_MM_S, MIN_SPEED_DIFFERENCE_MM_S, Goal, Settings
-
 
 FIELDS = (
     Field("firmware", "printer", "choice", choices=tuple(FIRMWARES)),

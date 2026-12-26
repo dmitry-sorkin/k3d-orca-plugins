@@ -1,9 +1,10 @@
 """Expose the dimensional accuracy workflow as a dedicated Orca Pages capability."""
 
-from ...common.compat import override
 from typing import Any
+
 import orca
 
+from ...common.compat import override
 from .controller import AccuracyController
 from .notifications import ACCURACY_NOTIFICATIONS
 
@@ -33,6 +34,6 @@ class AccuracyPage(orca.pages.PagesPluginCapabilityBase):
         self.controller.on_message(message)
 
     @override
-    def on_lifecycle_event(self, event: Any, context: Any) -> None:
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Check corrections when the dedicated tab is enabled in Orca."""
         ACCURACY_NOTIFICATIONS.on_lifecycle_event(event)

@@ -1,11 +1,14 @@
 """Shared plate, pipeline and pending-body checks for calibration wizards."""
-from .compat import override
 import json
 from collections.abc import Callable
-from typing import Any
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
+
 import orca
+
 from .calibrator import CalibrationController
+from .compat import override
 from .errors import CalibrationError
 from .translations import format_message
 
@@ -67,10 +70,8 @@ class WizardController(CalibrationController):
     def reset_preparation(cls) -> None:
         """Disarm the next slice by removing every prepared body."""
         for path in cls.prepared_bodies():
-            try:
+            with suppress(OSError):
                 path.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     @staticmethod
     @override
@@ -93,7 +94,8 @@ class WizardController(CalibrationController):
             if message.get("poll"):
                 post(message)
                 return
-            try:
+            # Diagnostics must never break a reply
+            with suppress(Exception):
                 kind = message.get("type") if isinstance(message, dict) else type(message).__name__
                 detail = ""
                 if isinstance(message, dict) and message.get("type") == "errors":
@@ -101,8 +103,6 @@ class WizardController(CalibrationController):
                 elif isinstance(message, dict) and message.get("type") == "status":
                     detail = " " + str(message.get("message"))
                 self.log_action(f"-> {kind}{detail}")
-            except Exception:  # noqa: BLE001 - diagnostics must never break a reply
-                pass
             post(message)
 
         return send

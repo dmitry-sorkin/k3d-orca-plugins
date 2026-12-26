@@ -1,15 +1,14 @@
 """Generate pdoc HTML for the Orca plugin code using the actual wheel layouts."""
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from build_wheel import build
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 """Location of the project sources and default documentation output."""

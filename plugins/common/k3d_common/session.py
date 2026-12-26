@@ -6,10 +6,10 @@ from weakref import WeakSet
 from .build_info import BUILD_ID
 from .errors import CalibrationError
 from .forms import Field, parse_field
-from .profiles import OrcaSnapshot
 
 if TYPE_CHECKING:
     from .calibrator import CalibrationController
+    from .profiles import OrcaSnapshot
 
 
 class CalibrationSession:
@@ -53,9 +53,7 @@ class CalibrationSession:
                 return
             if value is None:
                 self.draft.pop(field.key, None)
-            elif field.kind == "boolean" and type(value) is bool:
-                self.draft[field.key] = value
-            elif field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000:
+            elif (field.kind == "boolean" and type(value) is bool) or (field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000):
                 self.draft[field.key] = value
             else:
                 return
