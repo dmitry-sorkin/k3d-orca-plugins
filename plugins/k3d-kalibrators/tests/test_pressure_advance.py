@@ -572,13 +572,15 @@ class PressureAdvanceTests(unittest.TestCase):
         controller.footprint = (50, 50, 150, 150)
         controller.placeholder_height_mm = 33.0
         controller.model_name = self.controller_module.pa_model_name(self.settings)
-        controller.body_gcode = self.tower_body
         self.host.model.return_value.objects = list
         with (
             patch.object(sys, "platform", "win32"),
             patch.object(self.controller_module, "open_in_current_orca", side_effect=RuntimeError),
         ):
-            controller.publish_job(None, controller.catalogs["en"])
+            controller.publish_job(
+                SimpleNamespace(gcode=self.tower_body),
+                controller.catalogs["en"],
+            )
         message = reply.call_args.args[0]
         self.assertIn(str(self.body.parent / controller.model_name), message["message"])
         self.assertEqual(self.body.read_text(encoding="utf-8"), self.tower_body)

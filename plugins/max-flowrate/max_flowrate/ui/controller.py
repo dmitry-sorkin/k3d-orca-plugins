@@ -2,7 +2,6 @@
 
 import base64
 from collections.abc import Callable
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +15,8 @@ from ...common.orca_workspace import resolve_workspace
 from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
-from ...common.translations import format_message
 from ...common.wizard import WizardController
-from ..domain.calibration import Plan, Settings, make_plan, minimum_fitting_step
+from ..domain.calibration import make_plan, minimum_fitting_step
 from ..gcode.model import model_name
 from ..gcode.renderer import render_body
 from ..parameters import FIELDS, settings_and_bed
@@ -29,6 +27,28 @@ from .session import SESSION, MaxFlowrateSession
 
 VIEW = CalculatorView(Path(__file__).with_name("assets"), wizard=True)
 """Wizard page shipped by this calibrator instead of the shared form."""
+
+
+ANALYSIS_REPLIES = {
+    "save_analysis_csv": "analysis_saved",
+    "save_analysis_image": "analysis_image_saved",
+    "load_analysis_csv": "analysis_load",
+}
+
+
+def _analysis_file(action: str, message: dict[str, Any]) -> dict[str, str] | None:
+    title = str(message.get("title") or "")
+    if action == "load_analysis_csv":
+        loaded = open_text_file(title)
+        return None if loaded is None else {"path": loaded.path, "content": loaded.content}
+    content = str(message.get("content") or "")
+    if action == "save_analysis_image":
+        name = str(message.get("filename") or "k3d_max_flowrate_analysis.png")
+        path = save_png_file(name, base64.b64decode(content, validate=True), title)
+    else:
+        name = str(message.get("filename") or "k3d_max_flowrate_analysis.csv")
+        path = save_text_file(name, content, title)
+    return None if path is None else {"path": path}
 
 
 class MaxFlowrateController(WizardController):
@@ -46,17 +66,6 @@ class MaxFlowrateController(WizardController):
         session: MaxFlowrateSession | None = None,
     ) -> None:
         super().__init__(post_message, SESSION if session is None else session)
-        # The base stores the host callback as an instance attribute, which
-        # shadows any method of the same name. Wrap it to log the reply types.
-        self.post_message = self.logged_reply(post_message)
-        self.body_gcode = ""
-        """Test body without machine start and end G-code, prepared by build_output."""
-        self.footprint: tuple[float, float, float, float] | None = None
-        """XY box the prepared plan occupies, filled by build_output."""
-        self.model_name = ""
-        """Placeholder name for the prepared plan, filled by build_output."""
-        self.extruder_slot = 1
-        """One-based filament slot of the chosen tool, filled by build_output."""
 
     @staticmethod
     @override
@@ -101,137 +110,30 @@ class MaxFlowrateController(WizardController):
         )
 
     @override
-    def on_message(self, message: Any) -> None:
-        """Answer the wizard checks, then defer everything else to the base."""
-        if isinstance(message, dict) and not message.get("poll"):
-            self.log_action(str(message.get("type")))
-        if isinstance(message, dict):
-            kind = message.get("type")
-            if kind in {"check_plate", "check_pipeline"}:
-                self.answer_check(str(kind), message.get("check_token"))
-                return
-            if kind == "preparation_status":
-                self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-                return
-            if kind == "preparation_state":
-                self.report_preparation(message)
-                return
-            if kind == "reset_preparation":
-                self.reset_preparation()
-                self.post_message({"type": "preparation", "prepared": False})
-                return
-            handlers = {
-                "save_analysis_csv": self.save_analysis_csv,
-                "load_analysis_csv": self.load_analysis_csv,
-                "save_analysis_image": self.save_analysis_image,
-            }
-            if isinstance(kind, str) and kind in handlers:
-                handlers[kind](message)
-                return
-        super().on_message(message)
+    def _handle_wizard_action(self, action: str, message: dict[str, Any]) -> bool:
+        if action == "preparation_state":
+            self.report_preparation(message)
+        elif action in ANALYSIS_REPLIES:
+            self._analysis_dialog(action, message)
+        else:
+            return False
+        return True
 
-    def save_analysis_csv(self, message: dict[str, Any]) -> None:
-        """Ask for a save location and write the analysis CSV exported by the page."""
+    def _analysis_dialog(self, action: str, message: dict[str, Any]) -> None:
+        """Report cancellation, platform support and file errors consistently."""
+        reply: dict[str, Any] = {"type": ANALYSIS_REPLIES[action], "ok": False}
         try:
-            path = save_text_file(
-                str(message.get("filename") or "k3d_max_flowrate_analysis.csv"),
-                str(message.get("content") or ""),
-                str(message.get("title") or ""),
-            )
+            result = _analysis_file(action, message)
         except NotImplementedError as error:
-            self.post_message(
-                {
-                    "type": "analysis_saved",
-                    "ok": False,
-                    "unsupported": True,
-                    "error": str(error),
-                },
-            )
-            return
+            reply.update(unsupported=True, error=str(error))
         except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
-            self.post_message(
-                {
-                    "type": "analysis_saved",
-                    "ok": False,
-                    "error": str(error) or type(error).__name__,
-                },
-            )
-            return
-        if path is None:
-            self.post_message({"type": "analysis_saved", "ok": False, "cancelled": True})
-            return
-        self.post_message({"type": "analysis_saved", "ok": True, "path": path})
-
-    def save_analysis_image(self, message: dict[str, Any]) -> None:
-        """Ask for a save location and write the PNG exported by the analysis page."""
-        try:
-            content = base64.b64decode(str(message.get("content") or ""), validate=True)
-            path = save_png_file(
-                str(message.get("filename") or "k3d_max_flowrate_analysis.png"),
-                content,
-                str(message.get("title") or ""),
-            )
-        except NotImplementedError as error:
-            self.post_message(
-                {
-                    "type": "analysis_image_saved",
-                    "ok": False,
-                    "unsupported": True,
-                    "error": str(error),
-                },
-            )
-            return
-        except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
-            self.post_message(
-                {
-                    "type": "analysis_image_saved",
-                    "ok": False,
-                    "error": str(error) or type(error).__name__,
-                },
-            )
-            return
-        if path is None:
-            self.post_message({"type": "analysis_image_saved", "ok": False, "cancelled": True})
-            return
-        self.post_message({"type": "analysis_image_saved", "ok": True, "path": path})
-
-    def load_analysis_csv(self, message: dict[str, Any]) -> None:
-        """Ask for a CSV path, read it, and send its text back to the analysis page."""
-        try:
-            result = open_text_file(str(message.get("title") or ""))
-        except NotImplementedError as error:
-            self.post_message(
-                {
-                    "type": "analysis_load",
-                    "ok": False,
-                    "unsupported": True,
-                    "error": str(error),
-                },
-            )
-            return
-        except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
-            self.post_message(
-                {
-                    "type": "analysis_load",
-                    "ok": False,
-                    "error": str(error) or type(error).__name__,
-                },
-            )
-            return
-        if result is None:
-            self.post_message({"type": "analysis_load", "ok": False, "cancelled": True})
-            return
-        self.post_message(
-            {"type": "analysis_load", "ok": True, "path": result.path, "content": result.content},
-        )
-
-    @override
-    def on_lifecycle_event(self, event: Any, context: Any) -> None:
-        """Refresh the preparation indicator on any lifecycle change."""
-        # A transient host error must not break events
-        with suppress(Exception):
-            self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-        super().on_lifecycle_event(event, context)
+            reply["error"] = str(error) or type(error).__name__
+        else:
+            if result is None:
+                reply["cancelled"] = True
+            else:
+                reply.update(result, ok=True)
+        self.post_message(reply)
 
     # --- calculation and publishing -----------------------------------------
 
@@ -241,17 +143,17 @@ class MaxFlowrateController(WizardController):
         inputs = settings_and_bed(values, snapshot)
         settings = inputs.settings
         bed = inputs.bed
-        object_definition = inputs.klipper_object_definition
         workspace = resolve_workspace(snapshot, bed)
         plan = make_plan(settings, workspace.bed)
         # The slicer writes the machine start and end G-code, so the plugin only
         # renders the test body that replaces the sliced model motion.
-        self.body_gcode = self.render_test_body(
+        body = render_body(
             settings,
             plan,
-            object_definition,
-            workspace,
-            snapshot,
+            klipper_object_definition=inputs.klipper_object_definition,
+            workspace=workspace,
+            tool_index=snapshot.tool_index,
+            tool_count=snapshot.tool_count,
         )
         self.footprint = plan.footprint()
         self.model_name = model_name(
@@ -269,29 +171,18 @@ class MaxFlowrateController(WizardController):
                 sample.bead.height_mm,
                 sample.bead.speed_mm_s,
             )
-            for number, sample in enumerate(plan.samples, 1)
-        )
-        omitted_rows = tuple(
-            (
-                len(plan.samples) + number,
-                sample.nominal_flow_mm3_s,
-                sample.bead.area_mm2,
-                sample.bead.width_mm,
-                sample.bead.height_mm,
-                sample.bead.speed_mm_s,
-            )
-            for number, sample in enumerate(plan.omitted, 1)
+            for number, sample in enumerate((*plan.samples, *plan.omitted), 1)
         )
         required_step = (
             minimum_fitting_step(settings, workspace.bed) if plan.omitted_count else None
         )
         prefix = f"K3D_MaxFlow_{settings.start_flow_mm3_s:g}-{settings.end_flow_mm3_s:g}"
         return CalibrationOutput(
-            self.body_gcode,
+            body,
             prefix,
             ResultTable(
                 ("number", "flow", "cross_section", "width", "height", "speed"),
-                rows + omitted_rows,
+                rows,
             ),
             omitted_count=plan.omitted_count,
             extra={
@@ -301,30 +192,8 @@ class MaxFlowrateController(WizardController):
             },
         )
 
-    @staticmethod
-    def render_test_body(
-        settings: Settings,
-        plan: Plan,
-        klipper_object_definition: bool,
-        workspace: Any,
-        snapshot: OrcaSnapshot,
-    ) -> str:
-        """Render the motion that replaces the sliced model in an Orca export.
-
-        The body selects the test tool itself, because the machine start code of
-        the sliced file can leave another tool active.
-        """
-        return render_body(
-            settings,
-            plan,
-            klipper_object_definition=klipper_object_definition,
-            workspace=workspace,
-            tool_index=snapshot.tool_index,
-            tool_count=snapshot.tool_count,
-        )
-
     @override
-    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:  # noqa: ARG002 - preserve the callback signature and keyword names
+    def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
         """Arm the next slice, then put the placeholder model on the plate.
 
         The body is written first, so the flag that the next slice is a
@@ -336,8 +205,7 @@ class MaxFlowrateController(WizardController):
             return
         body_path = pending_path()
         body_path.parent.mkdir(parents=True, exist_ok=True)
-        with body_path.open("w", encoding="utf-8", newline="\n") as stream:
-            stream.write(self.body_gcode)
+        body_path.write_text(output.gcode, encoding="utf-8", newline="\n")
         footprint = self.footprint
         if footprint is None or not self.model_name:
             raise RuntimeError("The calibration footprint is unknown")
@@ -348,12 +216,4 @@ class MaxFlowrateController(WizardController):
             extruder_slot=self.extruder_slot,
         )
         open_in_current_orca(placeholder)
-        self.post_message({"type": "preparation", "prepared": True})
-        self.post_message(
-            {
-                "type": "wizard_done",
-                "message": format_message(catalog, "wizard.generate.done"),
-                "hint": format_message(catalog, "wizard.generate.hint"),
-                "path": str(placeholder),
-            },
-        )
+        self._report_ready(placeholder, catalog)

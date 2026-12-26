@@ -32,7 +32,6 @@ class RetractionController(CalibrationController):
 
     fields = FIELDS
     catalogs = CATALOGS
-    preferences_filename = "language.json"
     methodology_url = "https://k3d.tech/calibrations/retractions/"
 
     def __init__(

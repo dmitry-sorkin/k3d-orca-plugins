@@ -26,18 +26,18 @@ BODY_NAMES = (PENDING_NAME, "pressure_advance_body.gcode")
 """Bodies of the calibrators this shared step can complete."""
 
 
-def _log_build() -> None:
-    """Record the loaded build as soon as the plugin imports this module."""
+def _log(message: str) -> None:
+    """Append a diagnostic without interrupting plugin loading or slicing."""
     try:
         directory = Path(orca.host.plugin.storage())
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "slice_pipeline.txt").open("a", encoding="utf-8") as stream:
-            stream.write(f"--- loaded {VERSION} build {BUILD_ID} from {Path(__file__).parent}\n")
+            stream.write(message + "\n")
     except Exception:  # noqa: BLE001 - logging must never break plugin loading
         return
 
 
-_log_build()
+_log(f"--- loaded {VERSION} build {BUILD_ID} from {Path(__file__).parent}")
 
 
 def pending_path() -> Path:
@@ -55,25 +55,19 @@ def find_pending_body() -> Path | None:
     own = pending_path()
     if own.is_file():
         return own
+    # Probe only known body names, even if a version stores many other files.
+    folders = [own.parent]
     try:
-        candidates = [
-            path
-            for path in (
-                *own.parent.parent.glob("k3d_kalibrators-*/*"),
-                *own.parent.parent.glob("k3d_calibrators-*/*"),
-            )
-            if path.is_file() and path.name in BODY_NAMES
-        ]
+        for pattern in ("k3d_kalibrators-*", "k3d_calibrators-*"):
+            folders.extend(own.parent.parent.glob(pattern))
+        bodies = (folder / name for folder in folders for name in BODY_NAMES)
+        return max(
+            (path for path in bodies if path.is_file()),
+            key=lambda path: path.stat().st_mtime,
+            default=None,
+        )
     except OSError:
         return None
-    own_candidates = [
-        path for path in own.parent.glob("*") if path.is_file() and path.name in BODY_NAMES
-    ]
-    bodies = [
-        *own_candidates,
-        *candidates,
-    ]
-    return max(bodies, key=lambda item: item.stat().st_mtime) if bodies else None
 
 
 class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
@@ -120,13 +114,4 @@ class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
         self.log("spliced")
         return orca.ExecutionResult.success()
 
-    @staticmethod
-    def log(message: str) -> None:
-        """Append a line to the step log next to the prepared body."""
-        try:
-            path = Path(orca.host.plugin.storage()) / "slice_pipeline.txt"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(message + "\n")
-        except Exception:  # noqa: BLE001 - logging must never break a slice
-            return
+    log = staticmethod(_log)

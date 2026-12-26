@@ -11,6 +11,7 @@ import orca
 from .calibrator import CalibrationController
 from .compat import override
 from .errors import CalibrationError
+from .session import CalibrationSession
 from .translations import format_message
 
 PIPELINE_KEY = "slicing_pipeline_plugin"
@@ -37,6 +38,50 @@ class WizardController(CalibrationController):
     """Keep preparation and validation consistent across both guided tests."""
 
     body_name: str
+
+    def __init__(
+        self,
+        post_message: Callable[[dict[str, Any]], None],
+        session: CalibrationSession,
+    ) -> None:
+        super().__init__(self.logged_reply(post_message), session)
+        self.footprint: tuple[float, float, float, float] | None = None
+        self.model_name = ""
+        self.extruder_slot = 1  # One-based filament slot for the placeholder.
+
+    @override
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
+        """Refresh preparation even if the event does not change the preset."""
+        with suppress(Exception):
+            self._report_preparation()
+        super().on_lifecycle_event(event, context)
+
+    def _report_preparation(self) -> None:
+        self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
+
+    @override
+    def on_message(self, message: Any) -> None:
+        """Dispatch shared preparation checks before normal form actions."""
+        if not isinstance(message, dict) or not isinstance(action := message.get("type"), str):
+            return
+        if not message.get("poll"):
+            self.log_action(action)
+        if action in {"check_plate", "check_pipeline"}:
+            self.answer_check(action, message.get("check_token"))
+        elif action == "preparation_status":
+            self._report_preparation()
+        elif action == "reset_preparation":
+            self._reset_job()
+        elif not self._handle_wizard_action(action, message):
+            super().on_message(message)
+
+    def _reset_job(self) -> None:
+        self.reset_preparation()
+        self.post_message({"type": "preparation", "prepared": False})
+
+    def _handle_wizard_action(self, action: str, message: dict[str, Any]) -> bool:
+        """Handle actions specific to the calculator before normal form dispatch."""
+        raise NotImplementedError
 
     @staticmethod
     def plate_is_empty() -> bool:
@@ -106,13 +151,13 @@ class WizardController(CalibrationController):
                 return
             # Diagnostics must never break a reply
             with suppress(Exception):
-                kind = message.get("type") if isinstance(message, dict) else type(message).__name__
+                kind = message.get("type")
                 detail = ""
-                if isinstance(message, dict) and message.get("type") == "errors":
+                if kind == "errors":
                     detail = " " + "; ".join(
                         str(item.get("message")) for item in message.get("items", [])
                     )
-                elif isinstance(message, dict) and message.get("type") == "status":
+                elif kind == "status":
                     detail = " " + str(message.get("message"))
                 self.log_action(f"-> {kind}{detail}")
             post(message)
@@ -134,100 +179,67 @@ class WizardController(CalibrationController):
         """Report one preparation check with its error text and a hint."""
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
         extra = {"check_token": token} if token is not None else {}
-        if action == "check_plate":
-            try:
-                empty = self.plate_is_empty()
-                own_only = self.plate_has_only_placeholder()
-            except Exception as error:  # noqa: BLE001 - the host may be between projects
-                self.post_message(
-                    {
-                        "type": "wizard_check",
-                        "step": "plate",
-                        "ok": False,
-                        "message": format_message(catalog, "wizard.plate.error"),
-                        "hint": str(error) or type(error).__name__,
-                        **extra,
-                    },
-                )
-                return
-            self.post_message(
-                {
-                    "type": "wizard_check",
-                    "step": "plate",
-                    "ok": empty,
-                    "plate_own_only": own_only,
-                    "message": format_message(
-                        catalog,
-                        "wizard.plate.ok" if empty else "wizard.plate.error",
-                    ),
-                    "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
-                    **extra,
-                },
-            )
-            return
+        step = "plate" if action == "check_plate" else "pipeline"
         try:
-            ready = self.pipeline_ready()
-        except Exception as error:  # noqa: BLE001 - presets may still be loading
-            self.post_message(
-                {
-                    "type": "wizard_check",
-                    "step": "pipeline",
-                    "ok": False,
-                    "message": format_message(catalog, "wizard.pipeline.error"),
-                    "hint": str(error) or type(error).__name__,
-                    **extra,
-                },
-            )
-            return
+            if step == "plate":
+                ready = self.plate_is_empty()
+                extra["plate_own_only"] = self.plate_has_only_placeholder()
+            else:
+                ready = self.pipeline_ready()
+        except Exception as error:  # noqa: BLE001 - the host may be between projects
+            ready = False
+            hint = str(error) or type(error).__name__
+        else:
+            hint = "" if ready else format_message(catalog, f"wizard.{step}.hint")
+        status = "ok" if ready else "error"
         self.post_message(
             {
                 "type": "wizard_check",
-                "step": "pipeline",
+                "step": step,
                 "ok": ready,
-                "message": format_message(
-                    catalog,
-                    "wizard.pipeline.ok" if ready else "wizard.pipeline.error",
-                ),
-                "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
+                "message": format_message(catalog, f"wizard.{step}.{status}"),
+                "hint": hint,
                 **extra,
             },
         )
 
     def confirm_ready(self, catalog: dict[str, str]) -> bool:
-        """Re-check the plate and the pipeline right before publishing.
-
-        The wizard checks both while the user walks through it, but the project
-        or the print setting can change afterwards, so generation verifies them
-        again and reports the failing block instead of arming a job.
-        """
-        try:
-            empty = self.plate_is_empty()
-        except Exception:  # noqa: BLE001 - the host may be between projects
-            empty = False
-        if not empty:
+        """Recheck in order immediately before publishing, stopping on the first failure."""
+        for step, check, failure in (
+            ("plate", self.plate_is_empty, "occupied"),
+            ("pipeline", self.pipeline_ready, "changed"),
+        ):
+            # A host failure must block publication just like a failed check.
+            with suppress(Exception):
+                if check():
+                    continue
             self.post_message(
                 {
                     "type": "wizard_check",
-                    "step": "plate",
+                    "step": step,
                     "ok": False,
-                    "message": format_message(catalog, "wizard.plate.occupied"),
-                    "hint": format_message(catalog, "wizard.plate.hint"),
-                },
-            )
-            return False
-        try:
-            ready = self.pipeline_ready()
-        except Exception:  # noqa: BLE001 - presets may still be loading
-            ready = False
-        if not ready:
-            self.post_message(
-                {
-                    "type": "wizard_check",
-                    "step": "pipeline",
-                    "ok": False,
-                    "message": format_message(catalog, "wizard.pipeline.changed"),
-                    "hint": format_message(catalog, "wizard.pipeline.hint"),
+                    "message": format_message(catalog, f"wizard.{step}.{failure}"),
+                    "hint": format_message(catalog, f"wizard.{step}.hint"),
                 },
             )
             return False
         return True
+
+    def _report_ready(
+        self,
+        placeholder: Path,
+        catalog: dict[str, str],
+        *,
+        manual: bool = False,
+    ) -> None:
+        """Confirm the prepared body and show the import path when placement failed."""
+        key = "wizard.generate.manual" if manual else "wizard.generate.done"
+        self.post_message({"type": "preparation", "prepared": True})
+        self.post_message(
+            {
+                "type": "wizard_done",
+                "message": format_message(catalog, key, path=placeholder),
+                "hint": format_message(catalog, "wizard.generate.hint"),
+                "path": str(placeholder),
+            },
+        )

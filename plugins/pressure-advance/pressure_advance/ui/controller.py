@@ -2,7 +2,6 @@
 
 import sys
 from collections.abc import Callable, Iterable
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil, inf, isfinite
@@ -26,7 +25,6 @@ from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
 from ...common.translations import format_message
 from ...common.wizard import WizardController
-from ...common.workspace import Workspace
 from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
 from ..gcode.renderer import render_body
 from ..integration.orca_settings import read_pa_snapshot
@@ -101,6 +99,7 @@ def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
     if extra_column:
         columns.append(extra_column)
     columns.append("height")
+    face_values = list_text(face.goal_value for face in plan.faces) if extra_column else None
     rows = []
     for index, segment in enumerate(plan.segments):
         if index + 1 < len(plan.segments):
@@ -112,8 +111,8 @@ def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
             pressure_advance_value(segment.coefficient),
             smooth_time,
         ]
-        if extra_column:
-            row.append(list_text(face.goal_value for face in plan.faces))
+        if face_values is not None:
+            row.append(face_values)
         row.append(range_text(segment.first_z_mm, end_z))
         rows.append(tuple(row))
     return ResultTable(tuple(columns), tuple(rows))
@@ -126,7 +125,6 @@ class PressureAdvanceController(WizardController):
     body_name = BODY_NAME
     fields = FIELDS
     catalogs = CATALOGS
-    preferences_filename = "language.json"
 
     def __init__(
         self,
@@ -134,19 +132,8 @@ class PressureAdvanceController(WizardController):
         session: CalibrationSession | None = None,
     ) -> None:
         super().__init__(post_message, SESSION if session is None else session)
-        # The base stores the host callback as an instance attribute, which
-        # shadows any method of the same name. Wrap it to log the reply types.
-        self.post_message = self.logged_reply(post_message)
-        self.body_gcode = ""
-        """Test body without machine start and end G-code, prepared by build_output."""
-        self.footprint: tuple[float, float, float, float] | None = None
-        """XY box the prepared tower occupies, filled by build_output."""
         self.placeholder_height_mm = 0.0
         """Height Orca uses to expand max_layer_z in the machine end G-code."""
-        self.model_name = ""
-        """Placeholder name for the prepared tower, filled by build_output."""
-        self.extruder_slot = 1
-        """One-based filament slot of the chosen tool, filled by build_output."""
         self._pending_import: _PendingImport | None = None
 
     @staticmethod
@@ -173,36 +160,23 @@ class PressureAdvanceController(WizardController):
         if self._pending_import and event == orca.LifecycleEvent.ObjectAdded:
             self._finish_import(self._pending_import)
             return
-        # A transient host error must not break events
-        with suppress(Exception):
-            self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
         super().on_lifecycle_event(event, context)
 
     @override
-    def on_message(self, message: Any) -> None:
-        """Handle the local preview preference and wizard checks before form actions."""
-        if isinstance(message, dict):
-            self.log_action(str(message.get("type")))
-        if isinstance(message, dict):
-            kind = message.get("type")
-            if kind == "preview_preference":
-                self._preview_preference(message.get("enabled"))
-                return
-            if kind in {"check_plate", "check_pipeline"}:
-                self.answer_check(str(kind))
-                return
-            if kind == "preparation_status":
-                self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-                return
-            if kind == "reset_preparation":
-                if self.waiting_for_model:
-                    # Cancelling an import must not delete another job prepared in the meantime.
-                    self._pending_import = None
-                else:
-                    self.reset_preparation()
-                self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
-                return
-        super().on_message(message)
+    def _reset_job(self) -> None:
+        if self.waiting_for_model:
+            # Cancelling an import must not delete another job prepared in the meantime.
+            self._pending_import = None
+        else:
+            self.reset_preparation()
+        self._report_preparation()
+
+    @override
+    def _handle_wizard_action(self, action: str, message: dict[str, Any]) -> bool:
+        if action != "preview_preference":
+            return False
+        self._preview_preference(message.get("enabled"))
+        return True
 
     def _preview_preference(self, enabled: Any) -> None:
         """Read the preference, or persist an explicit boolean and report the saved state."""
@@ -260,7 +234,13 @@ class PressureAdvanceController(WizardController):
         )
         # The slicer writes the machine start and end G-code, so only the body
         # that replaces the sliced model motion is rendered here.
-        self.body_gcode = self.render_test_body(settings, plan, workspace, snapshot)
+        body = render_body(
+            settings,
+            plan,
+            tool_index=snapshot.tool_index,
+            workspace=workspace,
+            tool_count=snapshot.tool_count,
+        )
         self.footprint = (
             plan.envelope.min_x,
             plan.envelope.min_y,
@@ -318,27 +298,11 @@ class PressureAdvanceController(WizardController):
             notes.append(CalibrationNote("result.speed_unreachable", {}))
         prefix = f"K3D_PA_{plan.segments[0].coefficient:g}-{plan.segments[-1].coefficient:g}_{settings.goal.value}"
         return CalibrationOutput(
-            self.body_gcode,
+            body,
             prefix,
             sections,
             secondary=faces,
             notes=tuple(notes),
-        )
-
-    @staticmethod
-    def render_test_body(
-        settings: Settings,
-        plan: Plan,
-        workspace: Workspace,
-        snapshot: OrcaSnapshot,
-    ) -> str:
-        """Render the motion that replaces the sliced model in an Orca export."""
-        return render_body(
-            settings,
-            plan,
-            tool_index=snapshot.tool_index,
-            workspace=workspace,
-            tool_count=snapshot.tool_count,
         )
 
     @override
@@ -380,7 +344,7 @@ class PressureAdvanceController(WizardController):
                 },
             )
             return
-        (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
+        (storage / BODY_NAME).write_text(output.gcode, encoding="utf-8", newline="\n")
         try:
             open_in_current_orca(placeholder)
         except (OSError, RuntimeError):
@@ -421,22 +385,3 @@ class PressureAdvanceController(WizardController):
             )
             return
         self._report_ready(job.path, catalog)
-
-    def _report_ready(
-        self,
-        placeholder: Path,
-        catalog: dict[str, str],
-        *,
-        manual: bool = False,
-    ) -> None:
-        """Confirm the prepared body and show the import path when placement failed."""
-        key = "wizard.generate.manual" if manual else "wizard.generate.done"
-        self.post_message({"type": "preparation", "prepared": True})
-        self.post_message(
-            {
-                "type": "wizard_done",
-                "message": format_message(catalog, key, path=placeholder),
-                "hint": format_message(catalog, "wizard.generate.hint"),
-                "path": str(placeholder),
-            },
-        )
