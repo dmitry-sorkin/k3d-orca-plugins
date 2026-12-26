@@ -1,6 +1,6 @@
 [project]
 name = "k3d-kalibrators"
-version = "1.2-beta"
+version = "1.3-beta"
 description = "K3D calibration tools for OrcaSlicer"
 requires-python = ">=3.10"
 license = "GPL-3.0-only"
