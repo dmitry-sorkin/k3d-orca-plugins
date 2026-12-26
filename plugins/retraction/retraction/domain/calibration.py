@@ -198,10 +198,8 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     left_x = center_x - settings.tower_spacing_mm / 2
     right_x = center_x + settings.tower_spacing_mm / 2
     first_width_mm = settings.first_layer_line_width_mm
-    left_path, raft_width_mm = diagonal_zigzag(
-        (left_x, center_y), RAFT_SIZE_MM - first_width_mm, first_width_mm
-    )
-    right_path = tuple((x + settings.tower_spacing_mm, y) for x, y in left_path)
+    raft = diagonal_zigzag((left_x, center_y), RAFT_SIZE_MM - first_width_mm, first_width_mm)
+    right_path = tuple((x + settings.tower_spacing_mm, y) for x, y in raft.points)
     # The purge is 25 mm in front of the towers and extends 15 mm past each center.
     purge_y = center_y - 25
     purge = (
@@ -212,15 +210,15 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     )
     footprints = (
         bounds(purge, first_width_mm / 2),
-        bounds(left_path, raft_width_mm / 2),
-        bounds(right_path, raft_width_mm / 2),
+        bounds(raft.points, raft.line_width_mm / 2),
+        bounds(right_path, raft.line_width_mm / 2),
     )
     if not all(bed.contains(footprint) for footprint in footprints):
         raise CalibrationError("error.bed_fit", "tower_spacing_mm")
 
     # The raft footprints enclose the tower perimeters and markers.
     left_tower = make_tower(
-        (left_x, center_y), settings.outer_wall_line_width_mm, left_path, right_side=False
+        (left_x, center_y), settings.outer_wall_line_width_mm, raft.points, right_side=False
     )
     right_tower = make_tower(
         (right_x, center_y), settings.outer_wall_line_width_mm, right_path, right_side=True
@@ -247,5 +245,5 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
         for index in range(settings.segment_count)
     )
     return Plan(
-        left_tower, right_tower, purge, raft_width_mm, first_z_mm, layers_per_segment, segments
+        left_tower, right_tower, purge, raft.line_width_mm, first_z_mm, layers_per_segment, segments
     )

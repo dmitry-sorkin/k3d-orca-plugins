@@ -16,7 +16,7 @@ from ...common.firmware import PRESSURE_ADVANCE_DECIMAL_PLACES
 from ...common.geometry import Bed, Point, Rectangle, bounds
 from ...common.jobs import require_tower_budget
 from ...common.motion import commanded_speed_mm_s
-from ...common.paths import diagonal_zigzag
+from ...common.paths import Infill, diagonal_zigzag
 
 
 class Goal(str, Enum):
@@ -157,9 +157,7 @@ def steps(lower: float, upper: float, count: int, places: int) -> tuple[float, .
     )
 
 
-def raft_path(
-    center: Point, raft_size_mm: float, nominal_width_mm: float
-) -> tuple[tuple[Point, ...], float]:
+def raft_path(center: Point, raft_size_mm: float, nominal_width_mm: float) -> Infill:
     """Return the PA raft path and line width, leaving room for its outline."""
     try:
         return diagonal_zigzag(center, raft_size_mm - nominal_width_mm * 1.5, nominal_width_mm)
@@ -396,8 +394,11 @@ def make_plan(
         (purge_max_x, purge_y + purge_width_mm),
         (purge_min_x, purge_y + purge_width_mm),
     )
-    fill, raft_width_mm = raft_path(center, raft_size_mm, purge_width_mm)
-    start_x, start_y = fill[0][0] - raft_width_mm * 0.75, fill[0][1] + raft_width_mm * 0.75
+    raft = raft_path(center, raft_size_mm, purge_width_mm)
+    start_x, start_y = (
+        raft.points[0][0] - raft.line_width_mm * 0.75,
+        raft.points[0][1] + raft.line_width_mm * 0.75,
+    )
     outline = (
         (start_x, start_y),
         (start_x + raft_size_mm, start_y),
@@ -405,7 +406,7 @@ def make_plan(
         (start_x, start_y - raft_size_mm),
         (start_x, start_y),
     )
-    raft_bounds = bounds(outline + fill, raft_width_mm / 2)
+    raft_bounds = bounds(outline + raft.points, raft.line_width_mm / 2)
     purge_bounds = bounds(purge, purge_width_mm / 2)
     if not bed.contains(raft_bounds) or not bed.contains(purge_bounds):
         field = "flow_end_mm3_s" if settings.goal == Goal.FLOW else "tower_width_mm"
@@ -431,10 +432,10 @@ def make_plan(
         layer_height_mm,
         wall_width_mm,
         purge_width_mm,
-        raft_width_mm,
+        raft.line_width_mm,
         purge,
         outline,
-        fill,
+        raft.points,
         layers_per_segment,
         segments,
         tuple(faces),

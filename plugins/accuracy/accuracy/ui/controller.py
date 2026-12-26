@@ -77,7 +77,13 @@ def export_project(path: Path) -> Project:
     return Project(path)
 
 
-def printable_test(project: Project, plate: int) -> tuple[str, int]:
+@dataclass(frozen=True)
+class TestModel:
+    object_id: str
+    filament_slot: int
+
+
+def printable_test(project: Project, plate: int) -> TestModel:
     """Return the K3D test object's ID and slot for an unscaled baseline."""
     if len(project.instances) != 1 or len(project.plates.get(plate, ())) != 1:
         raise CalibrationError("error.test_model")
@@ -97,7 +103,7 @@ def printable_test(project: Project, plate: int) -> tuple[str, int]:
     slot = project.filament_slot(obj)
     if slot is None:
         raise CalibrationError("error.test_model")
-    return item.object_id, slot
+    return TestModel(item.object_id, slot)
 
 
 @dataclass(frozen=True)
@@ -327,8 +333,8 @@ class AccuracyController:
         try:
             project = export_project(baseline)
             plate = active_plate()
-            object_id, slot = printable_test(project, plate)
-            context = profile(slot - 1)
+            model = printable_test(project, plate)
+            context = profile(model.filament_slot - 1)
             if not context["nozzle"] or not context["filament"]:
                 raise CalibrationError("error.profile")
             run: dict[str, Any] = {
@@ -336,7 +342,7 @@ class AccuracyController:
                 "created": datetime.now(timezone.utc).isoformat(),
                 "profile": context,
                 "plate_index": plate,
-                "baseline_contour": project.contour(object_id),
+                "baseline_contour": project.contour(model.object_id),
                 "verified": False,
                 "applied": False,
                 "goal": "absolute",
@@ -403,7 +409,7 @@ class AccuracyController:
                 self.open_file(path)
                 return
         project = Project(storage.path(run["id"], ".baseline.3mf"))
-        _, slot = printable_test(project, run["plate_index"])
+        slot = printable_test(project, run["plate_index"]).filament_slot
         plan = project.plan(
             run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1
         )
