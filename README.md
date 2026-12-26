@@ -2,6 +2,8 @@
 
 [Русский](README.ru.md)
 
+**[Download the recommended version](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases/latest)** · [Try a Nightly build](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases/tag/nightly) (experimental)
+
 An OrcaSlicer plugin containing calibrations based on [K3D](https://k3d.tech/) methods.
 
 Currently available:
@@ -19,17 +21,21 @@ Planned:
 | [Accuracy](https://k3d.tech/calibrations/accuracy/) | A simple and fast calibration that can significantly improve print accuracy |
 | ??? | There are a few more calibrations it would be nice to implement in the plugin. But which ones — that's still a secret ;-) |
 
-## Installation
+## Installation and updates
+
+Choose **Recommended** for everyday use. **Nightly** includes recent fixes from `main` and may have regressions. Use the same steps to install either version or switch back.
 
 ![OrcaSlicer plugin installation](./pics/orcaslicer_installation.png)
 
-1. Download the plugin from the [releases page](../../releases);
-2. Open the menu;
-3. Select `Plugins`;
-4. In the window that opens, open the installation menu;
-5. Select `Install local plugin` and choose the previously downloaded file;
-6. Activate the plugin;
-7. Add `K3D Kalibrators` to the end of the slicing pipeline.
+1. Follow a download link above. On the release page, download the **`.whl`** file. Older releases list it under **Assets**.
+2. Open the OrcaSlicer menu.
+3. Select **Plugins**.
+4. Open the installation menu.
+5. Choose **Install local plugin**, select the downloaded wheel and confirm replacement if prompted.
+6. Enable the plugin.
+7. Make sure **K3D Kalibrators** is last in the slicing pipeline.
+
+Bookmark the Nightly page for new builds. It links to the latest wheel and up to 19 earlier ones. If a build stops working, install an earlier wheel and include the short commit hash from the nightly title in your report.
 
 ## Building from source
 

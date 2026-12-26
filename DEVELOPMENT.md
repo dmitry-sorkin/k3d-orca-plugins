@@ -164,6 +164,42 @@ Pull requests, pushes to main, version tags and manual runs use two parallel Ubu
 - **Python, WebView and documentation** runs both hook stages, Chromium, pdoc and `npm audit`. The hooks include pytest with coverage, simulated Orca behavior and type checks for Linux, macOS and Windows.
 - **Wheel, installer and workflow checks** verifies the portable `py3-none-any` wheel, loads it on Python 3.10 with a simulated host and checks the isolated build. It also tests the PowerShell installer in a temporary profile and runs PSScriptAnalyzer, actionlint and zizmor.
 
-Only a tag push can create a draft release. After both jobs pass, the draft uses the exact wheel tested on Python 3.10. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease.
+After both jobs pass, the upstream [workflow](.github/workflows/release-plugin.yml) can publish a release. The [publisher](tools/publish_release.py) downloads the same Ubuntu artifact tested on Python 3.10, verifies it again and attaches it to the release. All platforms use that one wheel.
+
+| Event | Result |
+| --- | --- |
+| Pull request, fork or manual run | Checks and downloadable CI artifact only |
+| Documentation-only push to `main` | Checks and CI artifact only |
+| Other push to `main` | A Nightly prerelease for the pushed commit |
+| Push of a matching `v*` tag | A public recommended release marked **Latest** |
+
+### Recommended releases
+
+Pushing a version tag authorizes publication. Check the [plugin version](plugins/k3d-kalibrators/pyproject.toml) and the target commit first. A beta can be the recommended download. For example, prefer `v1.7-beta` for `1.7b0` so older installations recognize the update. The tag and wheel must match after Python version normalization.
+
+Both channels include installation instructions, a direct wheel link and GitHub release notes since the previous recommended version. A retry leaves published versions alone. If a draft already exists, review it before retrying. The workflow never publishes an existing draft.
+
+### Nightly builds
+
+The [Nightly download page](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases/tag/nightly) is a prerelease with a fixed tag. Its notes link to the newest successful build and up to 19 earlier wheels. The first successful Nightly creates this page. Its source archives belong to the index. Use the linked wheels for testing.
+
+Each build has a separate tag such as `nightly-20261226-abcdef01abcd` using the UTC commit date and 12 characters of the Git SHA. A wheel version such as `1.7b0+nightly.142.gabcdef01abcd` adds the workflow run number and commit without changing tracked files. The run number orders builds even when jobs finish out of order. Existing catalog checks ignore the `nightly-` tags.
+
+After updating the index, the workflow removes only expired bot-created Nightly releases with a matching marker, wheel and commit, along with their tags. It leaves recommended releases, drafts and unrelated tags alone. Rerunning the same workflow can repair the index or finish cleanup.
+
+### Check the release process locally
+
+The publication tests use a simulated GitHub client. To inspect an actual Nightly wheel locally, run the following in a POSIX shell with an empty output directory.
+
+~~~sh
+uv run --frozen pytest -q tests/test_packaging.py tests/test_releases.py
+export GITHUB_RUN_NUMBER=142
+export GITHUB_SHA="$(git rev-parse HEAD)"
+uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators --nightly --out build/wheels/nightly
+uv run --frozen python tools/verify_wheel.py build/wheels/nightly --nightly
+uv run --no-project --python 3.10 --with build/wheels/nightly/*.whl python -I tools/smoke_plugin.py
+~~~
+
+### Tooling updates
 
 For a tooling update, refresh the corresponding lockfile with uv or npm.
