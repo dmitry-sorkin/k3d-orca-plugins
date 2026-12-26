@@ -29,25 +29,27 @@ def check() -> int:
             "--output-format",
             "min-text",
         ]
-        # Only host doubles use dynamically populated containers and untyped callbacks.
-        development = [*command, "--python-version", "3.11"]
         checks = [
-            [*development, "tools", "tests", "plugins/k3d-kalibrators/hatch_build.py", "typings"],
             [
-                *development,
-                "--ignore",
-                "implicit-any-lambda",
-                "--ignore",
-                "implicit-any-empty-container",
-                "plugins/max-flowrate/tests",
-                "plugins/k3d-kalibrators/tests",
+                *command,
+                "--python-version",
+                "3.11",
+                "tools",
+                "tests",
+                "typings",
+                "plugins/k3d-kalibrators/hatch_build.py",
+                *(str(path.relative_to(ROOT)) for path in sorted(ROOT.glob("plugins/*/tests"))),
             ],
         ]
         checks.extend(
             [*command, "--python-platform", platform, *modules]
             for platform in ("linux", "darwin", "win32")
         )
-        return max(subprocess.run(args, cwd=ROOT, check=False).returncode for args in checks)  # noqa: S603 - fixed executable and local project paths
+        results = [
+            subprocess.run(args, cwd=ROOT, check=False)  # noqa: S603 - fixed executable and local project paths
+            for args in checks
+        ]
+        return int(any(result.returncode for result in results))
 
 
 if __name__ == "__main__":

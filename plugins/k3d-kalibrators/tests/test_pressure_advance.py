@@ -565,7 +565,9 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(name(smoothing), "k3d_pa_0-0.1_d0.01_smoothing_0.02-0.05.3mf")
 
     def test_pipeline_check_accepts_every_setting_shape(self):
-        controller = self.controller_module.PressureAdvanceController(lambda message: None)
+        controller = self.controller_module.PressureAdvanceController(Mock())
+        host = Mock()
+        setting = host.preset_bundle.return_value.full_config_value
         for value in (
             "K3D Calibrators",
             ["K3D Calibrators"],
@@ -581,33 +583,11 @@ class PressureAdvanceTests(unittest.TestCase):
             '["K3D Kalibrators", "Other step"]',
         ):
             with self.subTest(value=value):
-                fake = SimpleNamespace(
-                    host=SimpleNamespace(
-                        preset_bundle=lambda value=value: SimpleNamespace(
-                            full_config_value=lambda key, value=value: value
-                        )
-                    ),
-                    slicing=SimpleNamespace(
-                        SlicingPipelineCapabilityBase=object,
-                        Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-                    ),
-                    ExecutionResult=SimpleNamespace(success=lambda *a, **k: "success"),
-                )
-                with patch.object(self.controller_module.orca, "host", fake.host, create=True):
+                setting.return_value = value
+                with patch.object(self.controller_module.orca, "host", host, create=True):
                     self.assertTrue(controller.pipeline_ready())
-        other = SimpleNamespace(
-            host=SimpleNamespace(
-                preset_bundle=lambda: SimpleNamespace(
-                    full_config_value=lambda key: ["VOSTOK Fast Tool Swaps"]
-                )
-            ),
-            slicing=SimpleNamespace(
-                SlicingPipelineCapabilityBase=object,
-                Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-            ),
-            ExecutionResult=SimpleNamespace(success=lambda *a, **k: "success"),
-        )
-        with patch.object(self.controller_module.orca, "host", other.host, create=True):
+        setting.return_value = ["VOSTOK Fast Tool Swaps"]
+        with patch.object(self.controller_module.orca, "host", host, create=True):
             self.assertFalse(controller.pipeline_ready())
 
     def test_placeholder_is_a_closed_one_millimetre_box(self):

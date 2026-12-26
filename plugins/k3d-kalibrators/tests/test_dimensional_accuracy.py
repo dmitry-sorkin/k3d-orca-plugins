@@ -1,11 +1,13 @@
 """Test workbook equivalence and safe Orca project round trips."""
 
 import json
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from typing import Any
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -124,7 +126,7 @@ class AccuracyTests(TestCase):
             }
             storage.save_run(run)
             host = SimpleNamespace(plugin=SimpleNamespace(storage=lambda: folder))
-            messages = []
+            messages: list[dict[str, Any]] = []
             controller = self.controller.AccuracyController(messages.append)
             with (
                 patch.object(self.controller, "orca", SimpleNamespace(host=host)),
@@ -289,7 +291,7 @@ class AccuracyTests(TestCase):
             native_project = root / "native.3mf"
             self.write_project(native_project, test_model=True)
             plater = SimpleNamespace(
-                export_3mf_copy=lambda target: copyfile(native_project, target),
+                export_3mf_copy=partial(copyfile, native_project),
                 project_path=lambda: str(native_project),
             )
             bundle = SimpleNamespace(
@@ -307,7 +309,7 @@ class AccuracyTests(TestCase):
                 plugin=SimpleNamespace(storage=lambda: root),
                 ui=SimpleNamespace(message=Mock(side_effect=["no", "yes"])),
             )
-            events = []
+            events: list[dict[str, Any]] = []
             controller = self.controller.AccuracyController(events.append)
             from_native = Mock()
             with (

@@ -3,7 +3,6 @@
 import importlib
 import json
 import re
-import runpy
 import sys
 import tempfile
 import tomllib
@@ -16,6 +15,8 @@ from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from tools.build_wheel import PLUGIN, build
+
 
 class PagesBase:
     def __init__(self):
@@ -27,16 +28,12 @@ class PagesBase:
 
 class CollectionTests(unittest.TestCase):
     def test_wheel_registers_only_pages_and_routes_messages_in_the_pages_callback(self):
-        plugin_directory = Path(__file__).resolve().parents[1]
-        project_version = tomllib.loads(
-            (plugin_directory / "pyproject.toml").read_text(encoding="utf-8")
-        )["project"]["version"]
-        builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))[
-            "build"
-        ]
+        project_version = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))[
+            "project"
+        ]["version"]
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
-            wheel = builder(plugin_directory, directory)
+            wheel = build(PLUGIN, directory)
             extracted = directory / "__whl_extracted__" / wheel.stem
             with ZipFile(wheel) as archive:
                 archive.extractall(extracted)
@@ -60,8 +57,8 @@ class CollectionTests(unittest.TestCase):
                 self.assertRegex(build_info, r'BUILD_ID = "\d{12}"')
                 self.assertIn(f'VERSION = "{project_version}"', build_info)
 
-            plugin_classes = []
-            registered_capabilities = []
+            plugin_classes: list[type[Any]] = []
+            registered_capabilities: list[type[Any]] = []
             storage = Mock(return_value=directory)
 
             def register_plugin(entrypoint: Any):
@@ -90,7 +87,7 @@ class CollectionTests(unittest.TestCase):
                 full_config_value=orca_values.get,
             )
 
-            model_objects = Mock(return_value=[])
+            model_objects: list[SimpleNamespace] = []
             warning = Mock()
             notify = Mock()
             lifecycle = SimpleNamespace(
@@ -105,12 +102,12 @@ class CollectionTests(unittest.TestCase):
                     SlicingPipelineCapabilityBase=PagesBase,
                     Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
                 ),
-                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
+                ExecutionResult=SimpleNamespace(success=Mock()),
                 LifecycleEvent=lifecycle,
                 host=SimpleNamespace(
                     plugin=SimpleNamespace(storage=storage),
                     preset_bundle=lambda: bundle,
-                    model=lambda: SimpleNamespace(objects=model_objects, id=lambda: 1),
+                    model=lambda: SimpleNamespace(objects=lambda: model_objects, id=lambda: 1),
                     plater=lambda: SimpleNamespace(project_path=lambda: ""),
                     ui=SimpleNamespace(
                         message=warning,
@@ -274,7 +271,7 @@ class CollectionTests(unittest.TestCase):
                 )
                 # A model on the plate is refused right before publishing, without
                 # writing a body or opening the placeholder.
-                model_objects.return_value = [object()]
+                model_objects = [SimpleNamespace()]
                 with (
                     patch.object(sys, "platform", "win32"),
                     patch.object(pa_controller_module, "open_in_current_orca") as opened,
@@ -286,7 +283,7 @@ class CollectionTests(unittest.TestCase):
                     opened.assert_not_called()
                     self.assertFalse((Path(directory) / "pressure_advance_body.gcode").exists())
 
-                    model_objects.return_value = []
+                    model_objects = []
                     pa_page.on_message(generation)
                     pa_page.on_message(
                         generation | {"accepted_plan_id": pa_page.messages[-1].get("plan_id")}
@@ -340,7 +337,7 @@ class CollectionTests(unittest.TestCase):
                         input_file=str(path),
                         instance_count=lambda: 1,
                         volume_count=lambda: 1,
-                        volume=lambda i: SimpleNamespace(extruder_id=lambda: slot),
+                        volume=Mock(return_value=SimpleNamespace(extruder_id=lambda: slot)),
                     )
 
                 with (
@@ -369,7 +366,7 @@ class CollectionTests(unittest.TestCase):
                     pa_page.on_message(generation)
                     self.assertEqual(pa_page.messages[-1]["type"], "errors")
                     send.assert_called_once()
-                    model_objects.return_value = [model()]
+                    model_objects = [model()]
                     pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                     self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
                     self.assertEqual(body_path.read_text(encoding="utf-8"), body)
@@ -377,57 +374,60 @@ class CollectionTests(unittest.TestCase):
                     pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                     self.assertFalse(body_path.exists())
 
-                    for mismatch, objects, changed in (
+                    mismatches: tuple[
+                        tuple[str, list[SimpleNamespace], dict[str, list[Any]]], ...
+                    ] = (
                         ("file", [model(Path("/other") / placeholder.name)], {}),
                         ("slot", [model(slot=2)], {}),
                         ("pipeline", [model()], {"slicing_pipeline_plugin": []}),
                         ("profile", [model()], {"nozzle_diameter": [0.6]}),
                         ("extra", [model(), model()], {}),
-                    ):
+                    )
+                    for mismatch, objects, changed in mismatches:
                         with self.subTest(mismatch=mismatch), patch.dict(orca_values):
-                            model_objects.return_value = []
+                            model_objects = []
                             pa_page.on_message(generation)
                             self.assertTrue(pa_page.messages[-1]["waiting"])
-                            model_objects.return_value = objects
+                            model_objects = objects
                             orca_values.update(changed)
                             pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                             self.assertFalse(pa_page.messages[-1]["waiting"])
                             self.assertFalse(body_path.exists())
 
-                    model_objects.return_value = []
+                    model_objects = []
                     send.side_effect = RuntimeError("handler unavailable")
                     pa_page.on_message(generation)
                     self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
                     self.assertNotIn(str(placeholder), pa_page.messages[-1]["message"])
                     self.assertFalse(body_path.exists())
                     pa_page.on_message({"type": "reset_preparation"})
-                    model_objects.return_value = [model()]
+                    model_objects = [model()]
                     pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                     self.assertFalse(body_path.exists())
 
                     # A different Orca version can still import the displayed file manually.
-                    model_objects.return_value = []
+                    model_objects = []
                     fake_orca.host.app_info.return_value["version"] = "2.5.2"
                     send.reset_mock(side_effect=True)
                     pa_page.on_message(generation)
                     send.assert_not_called()
                     self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
                     self.assertFalse(body_path.exists())
-                    model_objects.return_value = [model()]
+                    model_objects = [model()]
                     pa_page.on_lifecycle_event(lifecycle.ObjectAdded, None)
                     self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
                     self.assertEqual(body_path.read_text(encoding="utf-8"), body)
                     pa_page.on_message({"type": "reset_preparation"})
 
                     # The native file event may arrive after switching K3D tabs.
-                    model_objects.return_value = []
+                    model_objects = []
                     fake_orca.host.app_info.return_value["version"] = "2.5.3"
                     router.on_message(
                         {"type": "route_message", "route_id": 1, "payload": generation}
                     )
                     send.assert_called_once()
                     router.open_route("max-flowrate")
-                    model_objects.return_value = [model()]
+                    model_objects = [model()]
                     router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
                     self.assertFalse(body_path.exists())
                     router.on_lifecycle_event(lifecycle.ObjectAdded, None)
@@ -444,16 +444,16 @@ class CollectionTests(unittest.TestCase):
                     )
                     launch.assert_not_called()
 
-                model_objects.return_value = []
+                model_objects = []
                 pa_page.on_message({"type": "check_plate", "webview_locale": "ru-RU"})
                 self.assertTrue(pa_page.messages[-1]["ok"])
-                model_objects.return_value = [object()]
+                model_objects = [SimpleNamespace()]
                 pa_page.on_message({"type": "check_plate", "webview_locale": "ru-RU"})
                 self.assertFalse(pa_page.messages[-1]["ok"])
                 pa_page.on_message({"type": "check_pipeline", "webview_locale": "ru-RU"})
                 pipelined = pa_page.messages[-1]
                 self.assertEqual(pipelined["step"], "pipeline")
-                model_objects.return_value = []
+                model_objects = []
 
                 results = [m for m in pa_page.messages if m.get("type") == "samples"][-1]
                 self.assertEqual(results["columns"], ["segment", "pa", "smooth_time", "height"])
@@ -797,11 +797,11 @@ class CollectionTests(unittest.TestCase):
                 instance = SimpleNamespace(
                     printable=True, id=lambda: 1, scaling_factor=Mock(return_value=(1, 1, 1))
                 )
-                model_objects.return_value = [
+                model_objects = [
                     SimpleNamespace(
                         name="Cube",
                         is_mm_painted=lambda: False,
-                        config_value=lambda key: None,
+                        config_value=Mock(return_value=None),
                         volumes=list,
                         instances=lambda: [instance],
                     )
@@ -835,11 +835,9 @@ class CollectionTests(unittest.TestCase):
                 instance.offset = lambda: (10, 20, 15)
                 instance.rotation = rotated
                 instance.scaling_factor.return_value = (1.02, 1.03, 2)
-                model_objects.return_value[0].config_value = lambda key: (
-                    2 if key == "extruder" else None
-                )
-                model_objects.return_value[0].volumes = lambda: [
-                    SimpleNamespace(config_value=lambda key: 1)
+                model_objects[0].config_value = {"extruder": 2}.get
+                model_objects[0].volumes = lambda: [
+                    SimpleNamespace(config_value=Mock(return_value=1))
                 ]
                 run_storage.write(
                     run_storage.path(marker, ".receipt.json"),

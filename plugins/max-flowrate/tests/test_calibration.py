@@ -3,8 +3,6 @@
 import base64
 import importlib
 import re
-import runpy
-import sys
 import tempfile
 import unittest
 import webbrowser
@@ -18,70 +16,40 @@ from zipfile import ZipFile
 
 from typing_extensions import override
 
-# Import the pure modules from the collection wheel, so this suite checks the
-# same relative imports and packaged catalogs Orca will see.
-_plugin_directory = Path(__file__).resolve().parents[1]
-_build = runpy.run_path(str(_plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
-_installation = tempfile.TemporaryDirectory()
-_extracted = Path(_installation.name) / "installed"
-with ZipFile(
-    _build(_plugin_directory.parent / "k3d-kalibrators", Path(_installation.name))
-) as archive:
-    archive.extractall(_extracted)
-sys.path.insert(0, str(_extracted))
-_fake_orca = SimpleNamespace()
-_fake_orca.base = type("PluginBase", (), {})
-_fake_orca.plugin = lambda cls: cls
-_fake_orca.register_capability = lambda *arguments: None
-_fake_orca.pages = SimpleNamespace(
-    PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {})
-)
-_fake_orca.slicing = SimpleNamespace(
-    SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}),
-    Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-)
-_fake_orca.host = SimpleNamespace(plugin=SimpleNamespace(storage=lambda: _installation.name))
-_fake_orca.LifecycleEvent = SimpleNamespace(PresetSelected="preset_selected")
-_fake_orca.ExecutionResult = SimpleNamespace(success=lambda *a, **k: ("success", a, k))
-try:
-    with patch.dict(sys.modules, {"orca": _fake_orca}):
-        from k3d_kalibrators.common import preview as preview_module
-        from k3d_kalibrators.common.geometry import Rectangle
-        from k3d_kalibrators.common.locale import HostLocale, host_locale
-        from k3d_kalibrators.common.motion import MotionWriter
-        from k3d_kalibrators.common.orca_workspace import resolve_workspace
-        from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
-        from k3d_kalibrators.max_flowrate.domain.calibration import (
-            Settings,
-            flow_steps,
-            make_plan,
-            minimum_fitting_step,
-        )
-        from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
-        from k3d_kalibrators.max_flowrate.domain.geometry import Bed
-        from k3d_kalibrators.max_flowrate.gcode.renderer import (
-            generate_gcode,
-            render_body,
-        )
-        from k3d_kalibrators.max_flowrate.gcode.templates import render_template
-        from k3d_kalibrators.max_flowrate.integration.orca_settings import (
-            machine_gcode,
-            nullable_number_at,
-            orca_boolean,
-            read_snapshot,
-        )
-        from k3d_kalibrators.max_flowrate.parameters import FIELDS, resolve_fields
-        from k3d_kalibrators.max_flowrate.ui.localization import (
-            CATALOGS,
-            messages,
-            read_translation,
-        )
-finally:
-    sys.path.remove(str(_extracted))
+from tools.plugin_fixture import installed_plugin
 
-
-def tearDownModule():
-    _installation.cleanup()
+with installed_plugin():
+    from k3d_kalibrators.common import preview as preview_module
+    from k3d_kalibrators.common.geometry import Rectangle
+    from k3d_kalibrators.common.locale import HostLocale, host_locale
+    from k3d_kalibrators.common.motion import MotionWriter
+    from k3d_kalibrators.common.orca_workspace import resolve_workspace
+    from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
+    from k3d_kalibrators.max_flowrate.domain.calibration import (
+        Settings,
+        flow_steps,
+        make_plan,
+        minimum_fitting_step,
+    )
+    from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
+    from k3d_kalibrators.max_flowrate.domain.geometry import Bed
+    from k3d_kalibrators.max_flowrate.gcode.renderer import (
+        generate_gcode,
+        render_body,
+    )
+    from k3d_kalibrators.max_flowrate.gcode.templates import render_template
+    from k3d_kalibrators.max_flowrate.integration.orca_settings import (
+        machine_gcode,
+        nullable_number_at,
+        orca_boolean,
+        read_snapshot,
+    )
+    from k3d_kalibrators.max_flowrate.parameters import FIELDS, resolve_fields
+    from k3d_kalibrators.max_flowrate.ui.localization import (
+        CATALOGS,
+        messages,
+        read_translation,
+    )
 
 
 BASE_SETTINGS = Settings(
@@ -312,6 +280,31 @@ class Bundle:
         }.get(key)
 
 
+class RecordingPage:
+    def __init__(self) -> None:
+        self.responses: list[dict[str, Any]] = []
+
+    def post_message(self, response: dict[str, Any]) -> None:
+        self.responses.append(response)
+
+
+def configure_page_host(
+    orca: SimpleNamespace,
+    directory: str,
+    bundle: Bundle,
+    objects: list[Any],
+    dialog: Mock,
+) -> None:
+    orca.host = SimpleNamespace(
+        preset_bundle=lambda: bundle,
+        model=lambda: SimpleNamespace(objects=lambda: objects),
+        plugin=SimpleNamespace(storage=lambda: directory),
+        ui=SimpleNamespace(message=dialog),
+    )
+    orca.pages.PagesPluginCapabilityBase = RecordingPage
+    orca.LifecycleEvent = SimpleNamespace(PresetSelected="preset_selected")
+
+
 class IntegrationContractTests(unittest.TestCase):
     def test_workspace_uses_the_stricter_profile_boundary_and_height(self):
         class LimitedBundle(Bundle):
@@ -534,7 +527,7 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_linux_preview_starts_orca_with_the_calibration_file(self):
         executable = Path("/opt/OrcaSlicer/orca-slicer")
-        destination = str(Path(_installation.name) / "job.3mf")
+        destination = str(Path.cwd() / "job.3mf")
         with (
             patch.object(preview_module.sys, "platform", "linux"),
             patch.object(preview_module, "_linux_orca_executable", return_value=executable),
@@ -563,55 +556,11 @@ class IntegrationContractTests(unittest.TestCase):
         self.assertEqual(host_locale(SimpleNamespace(), None), HostLocale("en", "auto.webview"))
 
     def test_tool_selection_reads_the_chosen_tool_and_keeps_it_across_views(self):
-        with tempfile.TemporaryDirectory() as directory:
-
-            class FakePage:
-                def __init__(self):
-                    self.responses = []
-
-                def post_message(self, response: Any):
-                    self.responses.append(response)
-
-            bundle = Bundle()
-            host = SimpleNamespace(
-                preset_bundle=lambda: bundle,
-                model=lambda: SimpleNamespace(objects=list),
-                plugin=SimpleNamespace(storage=lambda: directory),
-                ui=SimpleNamespace(message=Mock()),
-            )
-            fake_orca = SimpleNamespace(
-                host=host,
-                pages=SimpleNamespace(PagesPluginCapabilityBase=FakePage),
-                slicing=SimpleNamespace(
-                    SlicingPipelineCapabilityBase=object,
-                    Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-                ),
-                plugin=lambda cls: cls,
-                base=object,
-                register_capability=lambda *arguments: None,
-                LifecycleEvent=SimpleNamespace(PresetSelected="preset_selected"),
-                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
-            )
-
-            def drop_modules():
-                # A module keeps the fake orca it was imported with, so every
-                # test that patches orca has to import its own copy.
-                for name in [key for key in sys.modules if key.startswith("k3d_kalibrators")]:
-                    del sys.modules[name]
-
-            drop_modules()
-            self.addCleanup(drop_modules)
-            with (
-                patch.dict(sys.modules, {"orca": fake_orca}),
-                patch.object(sys, "path", [str(_extracted), *sys.path]),
-            ):
-                controller_module = importlib.import_module(
-                    "k3d_kalibrators.max_flowrate.ui.controller"
-                )
-                page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
-                page = page_module.MaxFlowratePage()
-                other_page = page_module.MaxFlowratePage()
-            self.addCleanup(setattr, controller_module.SESSION, "tool_index", None)
+        with tempfile.TemporaryDirectory() as directory, installed_plugin() as orca:
+            configure_page_host(orca, directory, Bundle(), [], Mock())
+            page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
+            page = page_module.MaxFlowratePage()
+            other_page = page_module.MaxFlowratePage()
 
             page.on_message({"type": "resume", "webview_locale": "ru-RU"})
             state = self.last_state(page)
@@ -649,7 +598,7 @@ class IntegrationContractTests(unittest.TestCase):
         )
 
     def test_page_saves_then_opens_only_for_empty_project(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, installed_plugin() as orca:
             objects = [object()]
             dialog = Mock()
 
@@ -665,42 +614,11 @@ class IntegrationContractTests(unittest.TestCase):
                         return self.filament_tool_mapping
                     return super().full_config_value(key)
 
-            class PageBase:
-                def __init__(self):
-                    self.responses = []
-
-                def post_message(self, response: Any):
-                    self.responses.append(response)
-
             bundle = LiveBundle()
-            host = SimpleNamespace(
-                preset_bundle=lambda: bundle,
-                model=lambda: SimpleNamespace(objects=lambda: objects),
-                plugin=SimpleNamespace(storage=lambda: directory),
-                ui=SimpleNamespace(message=dialog),
-            )
-            fake_orca = SimpleNamespace(
-                host=host,
-                pages=SimpleNamespace(PagesPluginCapabilityBase=PageBase),
-                slicing=SimpleNamespace(
-                    SlicingPipelineCapabilityBase=object,
-                    Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-                ),
-                plugin=lambda cls: cls,
-                base=object,
-                register_capability=lambda *arguments: None,
-                LifecycleEvent=SimpleNamespace(PresetSelected="preset_selected"),
-                ExecutionResult=SimpleNamespace(success=lambda *a, **k: ("success", a, k)),
-            )
-            with (
-                patch.dict(sys.modules, {"orca": fake_orca}),
-                patch.object(sys, "path", [str(_extracted), *sys.path]),
-            ):
-                for name in [key for key in sys.modules if key.startswith("k3d_kalibrators")]:
-                    del sys.modules[name]
-                controller = importlib.import_module("k3d_kalibrators.max_flowrate.ui.controller")
-                page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
-                page = page_module.MaxFlowratePage()
+            configure_page_host(orca, directory, bundle, objects, dialog)
+            controller = importlib.import_module("k3d_kalibrators.max_flowrate.ui.controller")
+            page_module = importlib.import_module("k3d_kalibrators.max_flowrate.ui.page")
+            page = page_module.MaxFlowratePage()
             with patch.object(controller, "open_in_current_orca") as opened:
                 html = page.get_ui()
                 self.assertIn('id="generate"', html)
