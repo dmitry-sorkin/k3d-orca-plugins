@@ -12,7 +12,10 @@ from zipfile import ZipFile
 import orca
 import pytest
 from k3d_kalibrators.common import preview
+from k3d_kalibrators.common.forms import CalibrationInputs
+from k3d_kalibrators.common.placeholder import box_triangles, write_placeholder
 from k3d_kalibrators.max_flowrate.ui.page import MaxFlowratePage
+from k3d_kalibrators.pressure_advance.domain.calibration import Settings, make_plan
 from k3d_kalibrators.pressure_advance.ui import controller
 from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from k3d_kalibrators.ui.router import CalibratorsPage
@@ -344,7 +347,81 @@ def test_import_completes_after_switching_tabs(
     assert path.read_bytes() == expected
     assert view.page.active_route is not None
     assert view.page.active_route.id == 2
-    assert not getattr(view.page.routes["pressure-advance"].controller, "waiting_for_model", False)
+    hidden = view.page.routes["pressure-advance"].controller
+    assert isinstance(hidden, controller.PressureAdvanceController)
+    assert not hidden.waiting_for_model
     view.send("open", key="pressure-advance")
     view.send("route_message", route_id=1, payload={"type": "reset_preparation"})
     assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "K3D Calibrators",
+        ["K3D Calibrators"],
+        "K3D Max Flowrate",
+        ["K3D Max Flowrate"],
+        "k3d_kalibrators-1.0-py3-none-any;;K3D Calibrators",
+        "k3d_kalibrators-1.0-py3-none-any;;K3D Max Flowrate",
+        [
+            "VOSTOK Fast Tool Swaps",
+            "K3D Calibrators",
+        ],
+        [
+            "VOSTOK Fast Tool Swaps",
+            "K3D Max Flowrate",
+        ],
+        "K3D Kalibrators",
+        '"K3D Kalibrators"',
+        '["K3D Kalibrators"]',
+        '["K3D Kalibrators", "Other step"]',
+    ],
+)
+def test_pipeline_names(profile: dict[str, Any], value: str | list[str]) -> None:
+    profile["slicing_pipeline_plugin"] = value
+    assert controller.PressureAdvanceController.pipeline_ready()
+
+
+def test_unrelated_pipeline(profile: dict[str, Any]) -> None:
+    profile["slicing_pipeline_plugin"] = ["VOSTOK Fast Tool Swaps"]
+    assert not controller.PressureAdvanceController.pipeline_ready()
+
+
+@pytest.mark.parametrize(
+    ("name", "slot"),
+    [("k3d_max_flowrate_5-25_d2.3mf", 2), ("k3d_pa_0-0.1_d0.01.3mf", 3)],
+)
+def test_placeholder_mesh_and_extruder(
+    tmp_path: Path,
+    pa: CalibrationInputs[Settings],
+    name: str,
+    slot: int,
+) -> None:
+    if name.startswith("k3d_pa_"):
+        area = make_plan(pa.settings, pa.bed).envelope
+        footprint = (area.min_x, area.min_y, area.max_x, area.max_y)
+    else:
+        footprint = (12.5, 8.0, 42.5, 30.0)
+    vertices, triangles = box_triangles(*footprint)
+    assert len(vertices) == 8
+    assert len(triangles) == 12
+    x, y, z = zip(*vertices, strict=True)
+    assert (min(x), min(y), max(x), max(y)) == pytest.approx(footprint, abs=5e-5)
+    assert (min(z), max(z)) == pytest.approx((0, 1), abs=5e-5)
+    path = write_placeholder(tmp_path, name, footprint, extruder_slot=slot)
+    assert path.name == name
+    with ZipFile(path) as archive:
+        assert {
+            "[Content_Types].xml",
+            "_rels/.rels",
+            "3D/3dmodel.model",
+            "Metadata/model_settings.config",
+        } <= set(archive.namelist())
+        settings = archive.read("Metadata/model_settings.config").decode()
+        assert f'key="extruder" value="{slot}"' in settings
+        assert f'key="name" value="{name}"' in settings
+        model = archive.read("3D/3dmodel.model").decode()
+        assert f'name="{name}"' in model
+        assert model.count("<vertex ") == 8
+        assert model.count("<triangle ") == 12

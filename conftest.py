@@ -33,10 +33,15 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 @pytest.fixture
-def storage(tmp_path: Path) -> Path:
-    """Keep the wizard's search for sibling plugin versions inside this test."""
-    directory = tmp_path / "plugin"
-    directory.mkdir()
+def orca_data_dir(tmp_path: Path) -> Path:
+    return tmp_path / "OrcaSlicer"
+
+
+@pytest.fixture
+def storage(orca_data_dir: Path) -> Path:
+    """Mirror Orca's storage layout and isolate searches for sibling plugin versions."""
+    directory = orca_data_dir / "orca_plugins" / "plugin_data" / "k3d_kalibrators"
+    directory.mkdir(parents=True)
     return directory
 
 
