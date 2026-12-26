@@ -7,8 +7,9 @@ from dataclasses import asdict, dataclass, field
 from functools import cache
 from hashlib import sha256
 from math import isfinite
-from typing import Any
+from typing import Any, Protocol
 
+from .errors import CalibrationError
 from .firmware import ORCA_FIRMWARE_IDS
 
 PLATE_TEMPERATURE_KEYS = {
@@ -19,6 +20,20 @@ PLATE_TEMPERATURE_KEYS = {
     "textured pei plate": "textured_plate_temp",
     "textured cool plate": "textured_cool_plate_temp",
 }
+
+
+class NamedPreset(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class PresetSource(Protocol):
+    """Subset of the live Orca bundle consumed by the profile readers."""
+
+    def full_config_value(self, key: str) -> Any: ...
+    def current_printer_preset(self) -> NamedPreset: ...
+    def current_process_preset(self) -> NamedPreset: ...
+    def current_filament_preset_names(self) -> list[str]: ...
 
 
 def vector(value: Any) -> tuple[Any, ...]:
@@ -237,17 +252,21 @@ def _retraction(
             include(field_name, material_key, material_value)
 
 
+def _requested_tool(tool_index: int | None, tool_count: int) -> int | None:
+    if tool_index is not None and (type(tool_index) is not int or not 0 <= tool_index < tool_count):
+        raise CalibrationError("error.tool")
+    return tool_index
+
+
 def _physical_tool(
     requested_tool: int | None, filament_map: tuple[Any, ...], filament_index: int, tool_count: int
 ) -> int:
     if requested_tool is not None:
-        tool_index = requested_tool
-    else:
-        # Orca stores physical tool mappings one-based.
-        mapped_tool = at(filament_map, filament_index)
-        mapped_tool = int(mapped_tool) if str(mapped_tool).strip().isdigit() else 0
-        tool_index = mapped_tool - 1 if 1 <= mapped_tool <= tool_count else 0
-    return tool_index
+        return requested_tool
+    # Orca stores physical tool mappings one-based.
+    mapped_tool = at(filament_map, filament_index)
+    mapped_tool = int(mapped_tool) if str(mapped_tool).strip().isdigit() else 0
+    return mapped_tool - 1 if 1 <= mapped_tool <= tool_count else 0
 
 
 def _plate_name(config: Callable[[str], Any]) -> str:
@@ -258,7 +277,7 @@ def _plate_name(config: Callable[[str], Any]) -> str:
 
 
 def read_snapshot(
-    bundle: Any, tool_index: int | None = None, filament_index: int | None = None
+    bundle: PresetSource, tool_index: int | None = None, filament_index: int | None = None
 ) -> OrcaSnapshot:
     """Read the active merged presets and project overrides through Orca's bundle.
 
@@ -279,9 +298,7 @@ def read_snapshot(
     tool_count = len(tool_diameters)
     filament_names = tuple(bundle.current_filament_preset_names()) or ("",)
     slot_given = type(filament_index) is int
-    requested_tool = (
-        tool_index if type(tool_index) is int and 0 <= tool_index < tool_count else None
-    )
+    requested_tool = _requested_tool(tool_index, tool_count)
     filament_index = _material_slot(filament_index, requested_tool, filament_names, filament_map)
     tool_index = _physical_tool(requested_tool, filament_map, filament_index, tool_count)
     result = {}

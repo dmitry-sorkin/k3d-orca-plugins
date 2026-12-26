@@ -87,7 +87,7 @@ def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
 
 
 def _corrections_by_slot(
-    storage: AccuracyStorage, bundle: Any
+    storage: AccuracyStorage, bundle: "orca.host.PresetBundle"
 ) -> dict[int, tuple[dict[str, Any], Correction]]:
     runs = []
     for run in storage.runs():
@@ -141,7 +141,7 @@ class AccuracyNotifications:
 
     def _needs_warning(
         self,
-        instance: Any,
+        instance: "orca.host.ModelInstance",
         name: str,
         storage: AccuracyStorage,
         path: str,
@@ -170,9 +170,9 @@ class AccuracyNotifications:
     def _missing(
         self,
         storage: AccuracyStorage,
-        model: Any,
+        model: "orca.host.Model",
         path: str,
-        bundle: Any,
+        bundle: "orca.host.PresetBundle",
         by_slot: dict[int, tuple[dict[str, Any], Correction]],
     ) -> list[tuple[int, str]]:
         missing = []
@@ -188,7 +188,7 @@ class AccuracyNotifications:
                     if _is_printable_part(volume)
                 ),
             )
-            if slot not in by_slot:
+            if slot is None or slot not in by_slot:
                 continue
             run, correction = by_slot[slot]
             object_contour = obj.config_value(CONTOUR)

@@ -2,13 +2,12 @@
 
 from dataclasses import replace
 from math import isfinite
-from typing import Any
 
-from ...common.profiles import OrcaSnapshot, nullable_number_at
+from ...common.profiles import OrcaSnapshot, PresetSource, nullable_number_at
 from ...common.tower_profiles import read_tower_snapshot
 
 
-def read_pa_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot:
+def read_pa_snapshot(bundle: PresetSource, tool_index: int | None = None) -> OrcaSnapshot:
     """Read process layer heights and normal-mode machine limits from Orca.
 
     Machine limit vectors use the normal profile first and the silent

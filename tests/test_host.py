@@ -129,3 +129,33 @@ def test_profile_refresh_does_not_rewrite_language_preferences(
         save.assert_not_called()
         storage.apply_action(saved, "language", {"language": "ru"}, {})
         save.assert_called_once_with({"language": "ru", "custom": {}})
+
+
+def test_profile_switch_rejects_a_missing_tool_before_falling_back(plugin: None) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import orca
+    from k3d_kalibrators.common.errors import CalibrationError
+    from k3d_kalibrators.common.profiles import read_snapshot
+    from k3d_kalibrators.max_flowrate.ui.controller import MaxFlowrateController
+    from k3d_kalibrators.max_flowrate.ui.session import MaxFlowrateSession
+
+    bundle = Mock()
+    bundle.current_printer_preset.return_value.name = "Printer"
+    bundle.current_process_preset.return_value.name = "Process"
+    bundle.current_filament_preset_names.return_value = ["PLA"]
+    bundle.full_config_value.side_effect = {"nozzle_diameter": [0.4], "filament_map": [1]}.get
+    with pytest.raises(CalibrationError, match=r"error\.tool"):
+        read_snapshot(bundle, tool_index=1)
+    session = MaxFlowrateSession()
+    controller = MaxFlowrateController(Mock(), session)
+    session.tool_index = 1
+    with patch.object(
+        orca, "host", SimpleNamespace(preset_bundle=Mock(return_value=bundle)), create=True
+    ):
+        with pytest.raises(CalibrationError, match=r"error\.tool"):
+            controller._action_snapshot("generate", {})
+        assert controller.session.tool_index is None
+        assert controller.current_snapshot().tool_index == 0
+    controller.disconnect()

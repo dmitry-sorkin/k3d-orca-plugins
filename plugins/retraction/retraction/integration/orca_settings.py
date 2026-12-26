@@ -1,14 +1,13 @@
 """Add retraction sweep defaults to Orca's effective printer and material settings."""
 
 from dataclasses import replace
-from typing import Any
 
-from ...common.profiles import OrcaSnapshot, at, nullable_number_at, orca_boolean
+from ...common.profiles import OrcaSnapshot, PresetSource, at, nullable_number_at, orca_boolean
 from ...common.tower_profiles import read_tower_snapshot
 
 
 def _profile_number(
-    bundle: Any, key: str, index: int, percent_base: float | None = None
+    bundle: PresetSource, key: str, index: int, percent_base: float | None = None
 ) -> float | None:
     raw = at(bundle.full_config_value(key), index)
     if isinstance(raw, str) and raw.strip().endswith("%"):
@@ -17,7 +16,7 @@ def _profile_number(
     return nullable_number_at(raw, 0)
 
 
-def read_retraction_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot:
+def read_retraction_snapshot(bundle: PresetSource, tool_index: int | None = None) -> OrcaSnapshot:
     """Resolve line widths, speeds and material settings from the selected profiles.
 
     Orca expresses line-width percentages against the active nozzle. A

@@ -142,11 +142,17 @@ class CalibrationController:
         if type(tool) is not int or tool < 0:
             raise CalibrationError("error.tool")
         self.session.tool_index = tool
-        snapshot = self.current_snapshot()
-        if snapshot.tool_index != tool:
-            self.session.tool_index = None
-            raise CalibrationError("error.tool")
-        return snapshot
+        return self._selected_snapshot()
+
+    def _selected_snapshot(self) -> OrcaSnapshot:
+        try:
+            return self.current_snapshot()
+        except CalibrationError as error:
+            if error.key == "error.tool":
+                # A profile change can remove the selected tool. Reject this
+                # action and let the next refresh resolve the new mapping.
+                self.session.tool_index = None
+            raise
 
     def check_settings(self, message: dict[str, Any]) -> None:
         """Compare a form's confirmed revision with the current Orca revision.
@@ -219,7 +225,7 @@ class CalibrationController:
             return self.select_tool(message)
         if self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS:
             return self.session.snapshot
-        return self.current_snapshot()
+        return self._selected_snapshot()
 
     def _process_action(
         self,
