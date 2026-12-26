@@ -193,10 +193,13 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     purge_bead = bead_at_flow(PURGE_FLOW_MM3_S, settings.print_speed_mm_s)
     filament_area = filament_area_mm2(settings.filament_diameter_mm)
     purge_leg_mm = min(
-        PURGE_FILAMENT_MM * filament_area / purge_bead.area_mm2 / 2, area.width_mm - 10
+        PURGE_FILAMENT_MM * filament_area / purge_bead.area_mm2 / 2,
+        area.width_mm - 10,
     )
     flow_values = flow_steps(
-        settings.start_flow_mm3_s, settings.end_flow_mm3_s, settings.flow_step_mm3_s
+        settings.start_flow_mm3_s,
+        settings.end_flow_mm3_s,
+        settings.flow_step_mm3_s,
     )
     samples: list[Sample] = []
     sample_x_mm = area.min_x + BED_EDGE_MARGIN_MM
@@ -213,13 +216,15 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
             purge_y_mm - purge_half_width_mm,
             purge_x_mm + purge_leg_mm + purge_half_width_mm,
             purge_y_mm + purge_bead.width_mm + purge_half_width_mm,
-        )
+        ),
     ):
         raise CalibrationError("error.bed_fit")
     omitted: list[OmittedSample] = []
     for index, nominal_flow_mm3_s in enumerate(flow_values):
         bead = bead_at_flow(
-            nominal_flow_mm3_s, settings.print_speed_mm_s, settings.nozzle_diameter_mm
+            nominal_flow_mm3_s,
+            settings.print_speed_mm_s,
+            settings.nozzle_diameter_mm,
         )
         if bead.speed_mm_s <= 0 or bead.height_mm + settings.z_offset_mm <= 0:
             raise CalibrationError("error.bed_or_z")
@@ -235,7 +240,7 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
                 sample_y_mm - half_width_mm,
                 end_x_mm + half_width_mm,
                 sample_y_mm + line_length_mm + half_width_mm,
-            )
+            ),
         )
         if not fits:
             omitted = [OmittedSample(nominal_flow_mm3_s, bead)]
@@ -248,16 +253,22 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
                             settings.print_speed_mm_s,
                             settings.nozzle_diameter_mm,
                         ),
-                    )
+                    ),
                 )
             break
         sample = Sample(
-            nominal_flow_mm3_s, bead, sample_x_mm, sample_y_mm, line_length_mm, line_count
+            nominal_flow_mm3_s,
+            bead,
+            sample_x_mm,
+            sample_y_mm,
+            line_length_mm,
+            line_count,
         )
         # The sample table and G-code mapping show flow to three decimals.
         # An extra endpoint with the same displayed flow cannot guide calibration.
         if samples and round(sample.actual_flow_mm3_s, 3) <= round(
-            samples[-1].actual_flow_mm3_s, 3
+            samples[-1].actual_flow_mm3_s,
+            3,
         ):
             raise CalibrationError("error.flow_resolution", "flow_step_mm3_s")
         samples.append(sample)

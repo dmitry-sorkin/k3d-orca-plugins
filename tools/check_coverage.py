@@ -21,10 +21,18 @@ def combined_coverage(data: coverage.CoverageData, sources: dict[str, str]) -> c
 
 def check() -> int:
     trace = coverage.Coverage(
-        branch=True, config_file=False, data_file=None, include=["*/k3d_kalibrators/*"]
+        branch=True,
+        config_file=False,
+        data_file=None,
+        include=["*/k3d_kalibrators/*"],
     )
     with trace.collect():
-        status = pytest.main(["-q", "--tb=short"])
+        status = pytest.main(
+            [
+                "-q",
+                "--tb=short",
+            ],
+        )
     if status:
         return status
     sources = {key: str(path) for key, path in package_files("*.py").items()}

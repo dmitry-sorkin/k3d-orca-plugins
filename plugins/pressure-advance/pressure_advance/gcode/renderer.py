@@ -69,7 +69,9 @@ def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: P
     writer.move(z=lift_z_mm, speed_mm_s=settings.travel_speed_mm_s)
     writer.retract(True)
     writer.move(
-        x=plan.purge_path[0][0], y=plan.purge_path[0][1], speed_mm_s=settings.travel_speed_mm_s
+        x=plan.purge_path[0][0],
+        y=plan.purge_path[0][1],
+        speed_mm_s=settings.travel_speed_mm_s,
     )
     writer.move(z=first_z_mm, speed_mm_s=settings.travel_speed_mm_s)
     writer.retract(False)
@@ -81,13 +83,17 @@ def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: P
     raft_bead = Bead(plan.raft_line_width_mm, plan.layer_height_mm, settings.slow_speed_mm_s)
     writer.retract(True)
     writer.move(
-        x=plan.raft_outline[0][0], y=plan.raft_outline[0][1], speed_mm_s=settings.travel_speed_mm_s
+        x=plan.raft_outline[0][0],
+        y=plan.raft_outline[0][1],
+        speed_mm_s=settings.travel_speed_mm_s,
     )
     writer.retract(False)
     for x_mm, y_mm in plan.raft_outline[1:]:
         writer.move(x=x_mm, y=y_mm, speed_mm_s=raft_bead.speed_mm_s, bead=raft_bead)
     writer.move(
-        x=plan.raft_fill[0][0], y=plan.raft_fill[0][1], speed_mm_s=settings.travel_speed_mm_s
+        x=plan.raft_fill[0][0],
+        y=plan.raft_fill[0][1],
+        speed_mm_s=settings.travel_speed_mm_s,
     )
     for x_mm, y_mm in plan.raft_fill[1:]:
         writer.move(x=x_mm, y=y_mm, speed_mm_s=raft_bead.speed_mm_s, bead=raft_bead)
@@ -181,7 +187,7 @@ def _render(
                 filament_index,
                 "start_gcode",
                 **template_args,
-            )
+            ),
         )
     if tool_count > 1:
         lines.append(f"T{tool_index} ; Select the calibration tool")
@@ -193,13 +199,17 @@ def _render(
             if settings.relative_extrusion
             else "M82 ; Absolute E coordinates",
             "G92 E0 ; Reset the extruder coordinate",
-        )
+        ),
     )
     # M221 also affects E-only moves. Apply flow to deposition in the writer so
     # the requested retract and recovery distances reach the firmware unchanged.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
     writer = FixedRetractionMotionWriter(
-        lines, settings, firmware, workspace, deposition_factor=settings.flow_percent / 100
+        lines,
+        settings,
+        firmware,
+        workspace,
+        deposition_factor=settings.flow_percent / 100,
     )
 
     _write_base(writer, settings, plan)
@@ -221,7 +231,7 @@ def _render(
                 filament_index,
                 "end_gcode",
                 **template_args,
-            )
+            ),
         )
     return "\n".join(lines) + "\n"
 

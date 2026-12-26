@@ -31,7 +31,7 @@ class PressureAdvanceTests(unittest.TestCase):
         forms = importlib.import_module("k3d_kalibrators.common.forms")
         parameters = importlib.import_module("k3d_kalibrators.pressure_advance.parameters")
         cls.controller_module = importlib.import_module(
-            "k3d_kalibrators.pressure_advance.ui.controller"
+            "k3d_kalibrators.pressure_advance.ui.controller",
         )
         cls.router = importlib.import_module("k3d_kalibrators.ui.router")
         cls.pipeline = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
@@ -64,10 +64,19 @@ class PressureAdvanceTests(unittest.TestCase):
         plan = self.tower.make_plan(self.settings, self.bed)
         self.assertEqual(plan.center, (110, 110))
         self.assertEqual(plan.layers_per_segment, 15)
-        self.assertEqual([face.name for face in plan.faces], ["rear", "right", "front", "left"])
+        self.assertEqual(
+            [face.name for face in plan.faces],
+            [
+                "rear",
+                "right",
+                "front",
+                "left",
+            ],
+        )
         self.assertEqual([face.slow_length_mm for face in plan.faces], [2, 4, 8, 16])
         self.assertEqual(
-            [segment.coefficient for segment in plan.segments], [i / 100 for i in range(11)]
+            [segment.coefficient for segment in plan.segments],
+            [i / 100 for i in range(11)],
         )
         self.assertAlmostEqual(plan.segments[0].first_z_mm, 0.4)
         self.assertAlmostEqual(plan.segments[-1].first_z_mm, 30.2)
@@ -75,7 +84,8 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(gcode.count("; CHANGE_LAYER"), 165)
         self.assertEqual(gcode.count("SET_PRESSURE_ADVANCE ADVANCE="), 11)
         self.assertIn(
-            "; Z_HEIGHT: 30.200\n; LAYER_HEIGHT: 0.200\nSET_PRESSURE_ADVANCE ADVANCE=0.1", gcode
+            "; Z_HEIGHT: 30.200\n; LAYER_HEIGHT: 0.200\nSET_PRESSURE_ADVANCE ADVANCE=0.1",
+            gcode,
         )
         self.assertIn("; FEATURE: Outer wall", gcode)
 
@@ -149,11 +159,20 @@ class PressureAdvanceTests(unittest.TestCase):
             with self.subTest(firmware=firmware):
                 self.assertIn(command, self.render(replace(self.settings, firmware=firmware)))
         smoothing = replace(
-            self.settings, goal=self.tower.Goal.SMOOTH_TIME, goal_start=0.02, goal_end=0.05
+            self.settings,
+            goal=self.tower.Goal.SMOOTH_TIME,
+            goal_start=0.02,
+            goal_end=0.05,
         )
         lines = [line for line in self.render(smoothing).splitlines() if "SMOOTH_TIME=" in line]
         self.assertEqual(
-            [line.split("=")[1] for line in lines[:4]], ["0.02", "0.03", "0.04", "0.05"]
+            [line.split("=")[1] for line in lines[:4]],
+            [
+                "0.02",
+                "0.03",
+                "0.04",
+                "0.05",
+            ],
         )
         with self.assertRaises(self.error) as rejected:
             self.render(replace(smoothing, firmware="marlin"))
@@ -161,11 +180,23 @@ class PressureAdvanceTests(unittest.TestCase):
 
     def test_acceleration_sweeps_the_four_faces_in_order(self):
         settings = replace(
-            self.settings, goal=self.tower.Goal.ACCELERATION, goal_start=1000, goal_end=10000
+            self.settings,
+            goal=self.tower.Goal.ACCELERATION,
+            goal_start=1000,
+            goal_end=10000,
         )
         gcode = self.render(settings)
         commands = [line.split()[1] for line in gcode.splitlines() if line.startswith("M204 S")]
-        self.assertEqual(commands[:5], ["S5000", "S1000", "S4000", "S7000", "S10000"])
+        self.assertEqual(
+            commands[:5],
+            [
+                "S5000",
+                "S1000",
+                "S4000",
+                "S7000",
+                "S10000",
+            ],
+        )
 
     def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(self):
         settings = replace(
@@ -204,7 +235,13 @@ class PressureAdvanceTests(unittest.TestCase):
                 reduced = self.render(replace(settings, flow_percent=80))
                 for gcode in (baseline, reduced):
                     pairs = re.findall(r"^G1 E(-?[\d.]+) F2100\.000$", gcode, re.MULTILINE)
-                    self.assertEqual(list(map(float, pairs[:2])), [-1, 1 if relative else 0])
+                    self.assertEqual(
+                        list(map(float, pairs[:2])),
+                        [
+                            -1,
+                            1 if relative else 0,
+                        ],
+                    )
                 deposited = r"^G1 [XY][\d.]+ E([\d.]+) "
                 self.assertAlmostEqual(
                     float(re.findall(deposited, reduced, re.MULTILINE)[0])
@@ -215,7 +252,10 @@ class PressureAdvanceTests(unittest.TestCase):
 
     def test_deretraction_follows_the_final_retract_speed_only_at_zero(self):
         settings = replace(
-            self.settings, retract_length_mm=1, retract_speed_mm_s=20, relative_extrusion=True
+            self.settings,
+            retract_length_mm=1,
+            retract_speed_mm_s=20,
+            relative_extrusion=True,
         )
         for recovery_mm_s, feedrate in ((0, "1200.000"), (30, "1800.000")):
             with self.subTest(recovery_mm_s=recovery_mm_s):
@@ -265,7 +305,7 @@ class PressureAdvanceTests(unittest.TestCase):
 
     def test_fit_checks_purge_raft_z_and_tower_height(self):
         centered_bed = type(self.bed)(
-            tuple((105 * cos(index * pi / 16), 105 * sin(index * pi / 16)) for index in range(32))
+            tuple((105 * cos(index * pi / 16), 105 * sin(index * pi / 16)) for index in range(32)),
         )
         plan = self.tower.make_plan(self.settings, centered_bed)
         self.assertEqual(plan.center, (0, 0))
@@ -277,7 +317,7 @@ class PressureAdvanceTests(unittest.TestCase):
                     (plan.raft_outline + plan.raft_fill, plan.raft_line_width_mm),
                     (plan.purge_path, plan.purge_line_width_mm),
                 )
-            )
+            ),
         )
         for changes, field in (
             ({"z_offset_mm": -0.2}, "z_offset_mm"),
@@ -310,7 +350,11 @@ class PressureAdvanceTests(unittest.TestCase):
         plan = self.tower.make_plan(self.settings, self.bed)
         self.assertNotIn("Select the calibration tool", self.render(self.settings))
         gcode = self.renderer.generate_gcode(
-            self.settings, plan, tool_index=1, filament_index=0, tool_count=2
+            self.settings,
+            plan,
+            tool_index=1,
+            filament_index=0,
+            tool_count=2,
         )
         self.assertIn("T1 ; Select the calibration tool", gcode)
         self.assertLess(gcode.index("T1 ;"), gcode.index("G21 ; Use millimeters"))
@@ -379,7 +423,7 @@ class PressureAdvanceTests(unittest.TestCase):
                 LifecycleEvent=self.events,
                 LifecycleEvtCode=SimpleNamespace(Ok="ok"),
                 ExecutionResult=Mock(),
-            )
+            ),
         )
         self.page = self.router.CalibratorsPage()
         self.page.active_route = Mock()
@@ -412,7 +456,7 @@ class PressureAdvanceTests(unittest.TestCase):
         exported = self.source.with_suffix(".gcode.pp")
         exported.write_bytes(self.original)
         self.pipeline.MaxFlowratePipeline().execute(
-            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(exported))
+            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(exported)),
         )
         result = exported.read_bytes()
         self.assertEqual(result.count(b";LAYER_CHANGE"), 165)
@@ -464,7 +508,7 @@ class PressureAdvanceTests(unittest.TestCase):
         exported = self.source.with_suffix(".gcode.pp")
         exported.write_bytes(self.original)
         self.pipeline.MaxFlowratePipeline().execute(
-            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(exported))
+            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(exported)),
         )
         self.assertEqual(exported.read_bytes(), preview)
         self.assertFalse(self.body.exists())
@@ -509,7 +553,10 @@ class PressureAdvanceTests(unittest.TestCase):
         self.host.model.assert_not_called()
         self.finished.msg = str(self.source)
         obj = self.host.model.return_value.objects()[0]
-        self.host.model.return_value.objects = lambda: [obj, obj]
+        self.host.model.return_value.objects = lambda: [
+            obj,
+            obj,
+        ]
         self._slice()
         self.host.model.return_value.objects = lambda: [obj]
         obj.input_file = "/other/project.3mf"
@@ -575,8 +622,14 @@ class PressureAdvanceTests(unittest.TestCase):
             ["K3D Max Flowrate"],
             "k3d_kalibrators-1.0-py3-none-any;;K3D Calibrators",
             "k3d_kalibrators-1.0-py3-none-any;;K3D Max Flowrate",
-            ["VOSTOK Fast Tool Swaps", "K3D Calibrators"],
-            ["VOSTOK Fast Tool Swaps", "K3D Max Flowrate"],
+            [
+                "VOSTOK Fast Tool Swaps",
+                "K3D Calibrators",
+            ],
+            [
+                "VOSTOK Fast Tool Swaps",
+                "K3D Max Flowrate",
+            ],
             "K3D Kalibrators",
             '"K3D Kalibrators"',
             '["K3D Kalibrators"]',
@@ -606,7 +659,10 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertAlmostEqual(max(point[2] for point in vertices), 1.0, places=4)
         with tempfile.TemporaryDirectory() as directory:
             path = placeholder.write_placeholder(
-                directory, "k3d_pa_0-0.1_d0.01.3mf", footprint, extruder_slot=3
+                directory,
+                "k3d_pa_0-0.1_d0.01.3mf",
+                footprint,
+                extruder_slot=3,
             )
             self.assertEqual(path.name, "k3d_pa_0-0.1_d0.01.3mf")
             with ZipFile(path) as archive:

@@ -69,7 +69,10 @@ def find_pending_body() -> Path | None:
     own_candidates = [
         path for path in own.parent.glob("*") if path.is_file() and path.name in BODY_NAMES
     ]
-    bodies = [*own_candidates, *candidates]
+    bodies = [
+        *own_candidates,
+        *candidates,
+    ]
     return max(bodies, key=lambda item: item.stat().st_mtime) if bodies else None
 
 
@@ -102,7 +105,7 @@ class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
             exported = stream.read()
         self.log(
             f"gcode={gcode_path} bytes={len(exported)} markers={EXECUTABLE_START in exported}/"
-            f"{EXECUTABLE_END in exported}"
+            f"{EXECUTABLE_END in exported}",
         )
         try:
             with body_file.open("r", encoding="utf-8", newline="") as stream:

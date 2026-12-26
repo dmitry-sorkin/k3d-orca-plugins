@@ -12,7 +12,9 @@ from .workspace import CollisionVolume, Workspace
 
 
 def _collision_volume(
-    region: str, maximum_z_mm: float, offset: tuple[float, float]
+    region: str,
+    maximum_z_mm: float,
+    offset: tuple[float, float],
 ) -> CollisionVolume | None:
     lower, upper = 0.0, inf
     coordinates = None
@@ -29,13 +31,17 @@ def _collision_volume(
     lower, upper = max(lower, 0.0), min(upper, maximum_z_mm)
     if lower < upper:
         return CollisionVolume(
-            tuple((x + offset[0], y + offset[1]) for x, y in boundary), lower, upper
+            tuple((x + offset[0], y + offset[1]) for x, y in boundary),
+            lower,
+            upper,
         )
     return None
 
 
 def collision_volumes(
-    spec: str, maximum_z_mm: float, offset: tuple[float, float]
+    spec: str,
+    maximum_z_mm: float,
+    offset: tuple[float, float],
 ) -> tuple[CollisionVolume, ...]:
     """Decode Orca's pipe/newline-delimited polygons with optional Z ranges.
 
@@ -54,7 +60,9 @@ def collision_volumes(
 
 
 def resolve_workspace(
-    snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: float = 0.0
+    snapshot: OrcaSnapshot,
+    bed: Bed,
+    requested_height_mm: float = 0.0,
 ) -> Workspace:
     """Intersect editable layout bounds with Orca's selected printer/tool limits.
 
@@ -95,7 +103,9 @@ def resolve_workspace(
 
 
 def _tool_volumes(
-    config: dict[str, Any], maximum_z_mm: float, tool_index: int
+    config: dict[str, Any],
+    maximum_z_mm: float,
+    tool_index: int,
 ) -> tuple[CollisionVolume, ...]:
     mode = config.get("bed_exclude_volume_mode") or "shared"
     spec = config.get("bed_exclude_volumes") or ""
@@ -120,7 +130,10 @@ def _tool_volumes(
 
 
 def workspace_from_config(
-    bed: Bed, maximum_z_mm: float, config: dict[str, Any], tool_index: int
+    bed: Bed,
+    maximum_z_mm: float,
+    config: dict[str, Any],
+    tool_index: int,
 ) -> Workspace:
     """Add an Orca tool's printable polygon and collision volumes to a bed."""
     boundaries = list(bed.limiting_polygons_mm)

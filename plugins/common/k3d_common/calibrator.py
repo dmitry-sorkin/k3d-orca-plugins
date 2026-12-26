@@ -101,7 +101,9 @@ class CalibrationController:
     methodology_url: str | None = None
 
     def __init__(
-        self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession
+        self,
+        post_message: Callable[[dict[str, Any]], None],
+        session: CalibrationSession,
     ) -> None:
         self.post_message = post_message
         self.session = session
@@ -178,7 +180,7 @@ class CalibrationController:
             # again; a passive probe should not replace an existing form error.
             return
         self.post_message(
-            {"type": "settings_check", "revision": revision, "base_revision": base_revision}
+            {"type": "settings_check", "revision": revision, "base_revision": base_revision},
         )
 
     def send_error(self, error: CalibrationError, catalog: dict[str, str]) -> None:
@@ -215,7 +217,11 @@ class CalibrationController:
             return True
         if action in {"edit_draft", "clear_draft"}:
             self.session.edit_draft(
-                self, action, message.get("key"), message.get("value"), message.get("edit_id")
+                self,
+                action,
+                message.get("key"),
+                message.get("value"),
+                message.get("edit_id"),
             )
             return True
         return False
@@ -249,7 +255,7 @@ class CalibrationController:
                     "revision": revision,
                     "base_revision": base_revision,
                     "requires_refresh": True,
-                }
+                },
             )
             return
         if action == "preview":
@@ -301,11 +307,17 @@ class CalibrationController:
             host = host_locale(orca.host, message.get("webview_locale"))
             selected_language = preferences.get("language", "auto")
             catalog = messages(
-                self.catalogs, host.language, selected_language, preferences["custom"]
+                self.catalogs,
+                host.language,
+                selected_language,
+                preferences["custom"],
             )
             translation_loaded = storage.apply_action(preferences, action, message, self.catalogs)
             catalog = messages(
-                self.catalogs, host.language, preferences["language"], preferences["custom"]
+                self.catalogs,
+                host.language,
+                preferences["language"],
+                preferences["custom"],
             )
 
             self._process_action(
@@ -343,7 +355,7 @@ class CalibrationController:
             {
                 "type": "status",
                 "message": format_message(catalog, "methodology.unavailable", url=url),
-            }
+            },
         )
 
     def open_support(self, site: Any) -> None:
@@ -361,7 +373,7 @@ class CalibrationController:
             {
                 "type": "status",
                 "message": format_message(catalog, "support.unavailable", url=url),
-            }
+            },
         )
 
     def refresh_language(self) -> None:
@@ -374,7 +386,10 @@ class CalibrationController:
         preferences = storage.read()
         host = host_locale(orca.host, self.webview_locale)
         catalog = messages(
-            self.catalogs, host.language, preferences["language"], preferences["custom"]
+            self.catalogs,
+            host.language,
+            preferences["language"],
+            preferences["custom"],
         )
         revision = form_state.get("settings_revision") or snapshot.revision()
         self._publish_state(snapshot, revision, catalog, preferences, host, False)
@@ -393,7 +408,7 @@ class CalibrationController:
             self.write_tool_probe()
         custom = preferences["custom"]
         locale = normalize_locale(
-            host.language if preferences["language"] == "auto" else preferences["language"]
+            host.language if preferences["language"] == "auto" else preferences["language"],
         )
         base_locale = locale.split("-")[0]
         if locale not in custom and base_locale not in custom and base_locale not in self.catalogs:
@@ -409,7 +424,11 @@ class CalibrationController:
             "languages": language_choices(custom),
             "auto_language_label": host.label,
             "has_translations": bool(custom),
-            "profile": [snapshot.printer_name, snapshot.process_name, snapshot.plate_name],
+            "profile": [
+                snapshot.printer_name,
+                snapshot.process_name,
+                snapshot.plate_name,
+            ],
             "tool_index": snapshot.tool_index,
             "tool_count": snapshot.tool_count,
             "tool_diameters": list(snapshot.tool_diameters),
@@ -428,14 +447,20 @@ class CalibrationController:
             self.session.notify_other_views(self, self.session.state_message("shared_state"))
 
     def calculate(
-        self, message: dict[str, Any], action: str, snapshot: OrcaSnapshot, catalog: dict[str, str]
+        self,
+        message: dict[str, Any],
+        action: str,
+        snapshot: OrcaSnapshot,
+        catalog: dict[str, str],
     ) -> None:
         """Validate and return the plan, then export it on a confirmed generation request."""
         if snapshot.belt_printer:
             raise CalibrationError("error.belt")
         overrides = message.get("overrides")
         resolved = resolve_fields(
-            self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {}
+            self.fields,
+            snapshot.values,
+            overrides if isinstance(overrides, dict) else {},
         )
         values, errors = resolved.values, resolved.errors
         if errors:
@@ -443,7 +468,7 @@ class CalibrationController:
                 {
                     "type": "errors",
                     "items": [self.localized_error(error, catalog) for error in errors],
-                }
+                },
             )
             return
         output = self.build_output(values, snapshot)
@@ -473,7 +498,7 @@ class CalibrationController:
                 ],
                 "requires_confirmation": requires_confirmation,
                 **output.extra,
-            }
+            },
         )
         if action != "generate" or (
             requires_confirmation and plan_id != message.get("accepted_plan_id")
@@ -504,7 +529,8 @@ class CalibrationController:
             probe["printer"] = bundle.current_printer_preset().name
             path = Path(orca.host.plugin.storage()) / "tool_probe.json"
             path.write_text(
-                json.dumps(probe, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+                json.dumps(probe, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
             )
         except Exception:  # noqa: BLE001 - diagnostics must never break the form
             return
@@ -524,11 +550,11 @@ class CalibrationController:
                     "type": "status",
                     "message": format_message(catalog, "result.saved", path=path),
                     "detail": str(error),
-                }
+                },
             )
         else:
             self.post_message(
-                {"type": "status", "message": format_message(catalog, "result.ready", path=path)}
+                {"type": "status", "message": format_message(catalog, "result.ready", path=path)},
             )
 
     def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:

@@ -79,7 +79,9 @@ RECTANGULAR_BED = Bed(((0, 0), (235, 0), (235, 235), (0, 235)))
 
 
 def render(
-    settings: Any = BASE_SETTINGS, bed: Any = RECTANGULAR_BED, object_definition: bool = False
+    settings: Any = BASE_SETTINGS,
+    bed: Any = RECTANGULAR_BED,
+    object_definition: bool = False,
 ):
     return generate_gcode(
         settings,
@@ -115,7 +117,8 @@ class CalibrationTests(unittest.TestCase):
         )
         plan = make_plan(settings, RECTANGULAR_BED)
         self.assertEqual(
-            [round(sample.actual_flow_mm3_s, 3) for sample in plan.samples], [1, 1.5, 2]
+            [round(sample.actual_flow_mm3_s, 3) for sample in plan.samples],
+            [1, 1.5, 2],
         )
         sample_gcode = render(settings).split("; Sample 1:", 1)[1]
         rates = re.findall(r"^G1 Y[\d.]+ E[\d.]+ F([\d.]+)$", sample_gcode, re.MULTILINE)
@@ -169,14 +172,16 @@ class CalibrationTests(unittest.TestCase):
         self.assertIsInstance(step, int)
         self.assertEqual(
             make_plan(
-                replace(settings, flow_step_mm3_s=float(step)), RECTANGULAR_BED
+                replace(settings, flow_step_mm3_s=float(step)),
+                RECTANGULAR_BED,
             ).omitted_count,
             0,
         )
         if step > 1:
             self.assertGreater(
                 make_plan(
-                    replace(settings, flow_step_mm3_s=float(step - 1)), RECTANGULAR_BED
+                    replace(settings, flow_step_mm3_s=float(step - 1)),
+                    RECTANGULAR_BED,
                 ).omitted_count,
                 0,
             )
@@ -201,11 +206,15 @@ class CalibrationTests(unittest.TestCase):
             ["M109 S210 ; [note]"],
         )
         self.assertEqual(
-            render_template("T[initial_no_support_extruder]", klipper, 1, 0, "start_gcode"), ["T1"]
+            render_template("T[initial_no_support_extruder]", klipper, 1, 0, "start_gcode"),
+            ["T1"],
         )
         with self.assertRaisesRegex(CalibrationError, "error.template"):
             render(
-                replace(BASE_SETTINGS, start_gcode="{if nozzle_temperature[0] > 200}\nG28\n{endif}")
+                replace(
+                    BASE_SETTINGS,
+                    start_gcode="{if nozzle_temperature[0] > 200}\nG28\n{endif}",
+                ),
             )
 
     def test_gcode_header_identifies_k3d_as_the_external_producer(self):
@@ -230,11 +239,16 @@ class CalibrationTests(unittest.TestCase):
                 )
                 self.assertIn(f"T{tool_index} ; Select the calibration tool", output)
                 self.assertLess(
-                    output.index(f"T{tool_index} ;"), output.index("G21 ; Use millimeters")
+                    output.index(f"T{tool_index} ;"),
+                    output.index("G21 ; Use millimeters"),
                 )
         # The slicing step splices only the body, so the choice must already be in it.
         body = render_body(
-            BASE_SETTINGS, plan, klipper_object_definition=False, tool_index=1, tool_count=2
+            BASE_SETTINGS,
+            plan,
+            klipper_object_definition=False,
+            tool_index=1,
+            tool_count=2,
         )
         self.assertIn("T1 ; Select the calibration tool", body)
         self.assertNotIn("G28", body)
@@ -254,7 +268,10 @@ class Bundle:
         return Preset()
 
     def current_filament_preset_names(self):
-        return ["PLA", "PETG"]
+        return [
+            "PLA",
+            "PETG",
+        ]
 
     def full_config_value(self, key: str):
         return {
@@ -267,7 +284,10 @@ class Bundle:
             "filament_diameter": [1.75, 1.75],
             "printable_area": "0x0,235x0,235x235,0x235",
             "retraction_length": [1.2, 1.5],
-            "filament_retraction_length": [None, 0],
+            "filament_retraction_length": [
+                None,
+                0,
+            ],
             "filament_retraction_speed": "nil,45",
             "retraction_speed": [35, 40],
             "deretraction_speed": [0, 0],
@@ -330,7 +350,10 @@ class IntegrationContractTests(unittest.TestCase):
         writer.move(x=15, y=15, z=4, speed_mm_s=20)  # Legacy keep-out is traversable.
         with self.assertRaisesRegex(CalibrationError, "error.motion_xy"):
             writer.move(
-                x=19, y=15, speed_mm_s=20, bead=make_plan(BASE_SETTINGS, RECTANGULAR_BED).purge_bead
+                x=19,
+                y=15,
+                speed_mm_s=20,
+                bead=make_plan(BASE_SETTINGS, RECTANGULAR_BED).purge_bead,
             )
         with self.assertRaisesRegex(CalibrationError, "error.motion_xy"):
             writer.move(x=81, y=15, speed_mm_s=20)
@@ -347,7 +370,10 @@ class IntegrationContractTests(unittest.TestCase):
             {"bed_exclude_volumes": "0..2;" + outline},
             {
                 "bed_exclude_volume_mode": "per_extruder",
-                "extruder_bed_exclude_volumes": ["", "0..2;" + outline],
+                "extruder_bed_exclude_volumes": [
+                    "",
+                    "0..2;" + outline,
+                ],
             },
             {
                 "bed_exclude_volume_mode": "toolhead_offset",
@@ -358,7 +384,8 @@ class IntegrationContractTests(unittest.TestCase):
         for config in modes:
             with self.subTest(config=config):
                 workspace = resolve_workspace(
-                    replace(profile, workspace_config=config), RECTANGULAR_BED
+                    replace(profile, workspace_config=config),
+                    RECTANGULAR_BED,
                 )
                 writer = MotionWriter([], BASE_SETTINGS, workspace)
                 writer.move(x=10, y=35, z=1.5, speed_mm_s=200)
@@ -367,7 +394,9 @@ class IntegrationContractTests(unittest.TestCase):
                 writer.move(z=3, speed_mm_s=200)
                 writer.move(x=60, speed_mm_s=200)
                 writer.move(
-                    x=10, z=1.5, speed_mm_s=200
+                    x=10,
+                    z=1.5,
+                    speed_mm_s=200,
                 )  # Descends below 2 mm after clearing the volume.
                 with self.assertRaisesRegex(CalibrationError, "error.motion_collision"):
                     writer.move(x=35, z=2, speed_mm_s=200)
@@ -376,12 +405,18 @@ class IntegrationContractTests(unittest.TestCase):
         resolved = resolve_fields(
             read_snapshot(Bundle()).values,
             {
-                "bed_polygon": [[0, 0], [40, 40], [0, 50], [50, 0]],
+                "bed_polygon": [
+                    [0, 0],
+                    [40, 40],
+                    [0, 50],
+                    [50, 0],
+                ],
             },
         )
         errors = resolved.errors
         self.assertEqual(
-            [(error.field, error.key) for error in errors], [("bed_polygon", "error.polygon")]
+            [(error.field, error.key) for error in errors],
+            [("bed_polygon", "error.polygon")],
         )
 
     def test_accepts_orca_encoded_manual_polygons(self):
@@ -424,7 +459,7 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_travel_does_not_cross_a_concave_cutout(self):
         bed = Bed(
-            ((0, 0), (100, 0), (100, 100), (60, 100), (60, 40), (40, 40), (40, 100), (0, 100))
+            ((0, 0), (100, 0), (100, 100), (60, 100), (60, 40), (40, 40), (40, 100), (0, 100)),
         )
         workspace = resolve_workspace(read_snapshot(Bundle()), bed)
         writer = MotionWriter([], BASE_SETTINGS, workspace)
@@ -451,7 +486,15 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_serialized_nil_retraction_inherits_tool_speed(self):
         self.assertIsNone(nullable_number_at("nil", 0))
-        self.assertIsNone(nullable_number_at(["nil", 0], 0))
+        self.assertIsNone(
+            nullable_number_at(
+                [
+                    "nil",
+                    0,
+                ],
+                0,
+            ),
+        )
         self.assertEqual(nullable_number_at("nil,0", 1), 0)
         snapshot = read_snapshot(Bundle())
         self.assertEqual(snapshot.values["retract_speed_mm_s"], (35, "retraction_speed"))
@@ -466,7 +509,8 @@ class IntegrationContractTests(unittest.TestCase):
         self.assertEqual(snapshot.values["retract_speed_mm_s"], (45, "filament_retraction_speed"))
         self.assertEqual(snapshot.values["deretract_speed_mm_s"], (0, "deretraction_speed"))
         resolved = resolve_fields(
-            snapshot.values, {"nozzle_temperature_c": "245", "flow_step_mm3_s": "1,25"}
+            snapshot.values,
+            {"nozzle_temperature_c": "245", "flow_step_mm3_s": "1,25"},
         )
         values, errors = resolved.values, resolved.errors
         self.assertEqual(errors, [])
@@ -483,7 +527,8 @@ class IntegrationContractTests(unittest.TestCase):
             self.assertIn("help." + field.key, CATALOGS["en"])
         translation = read_translation('{"locale":"ru_RU","strings":{"title":"Тест"}}')
         self.assertEqual(
-            messages("ru_RU", "auto", {translation.locale: translation.strings})["title"], "Тест"
+            messages("ru_RU", "auto", {translation.locale: translation.strings})["title"],
+            "Тест",
         )
         self.assertEqual(messages("de_DE", "auto", {})["title"], CATALOGS["en"]["title"])
         with self.assertRaisesRegex(CalibrationError, "error.translation"):
@@ -521,9 +566,17 @@ class IntegrationContractTests(unittest.TestCase):
                 patch.object(preview_module.subprocess, "Popen") as popen,
             ):
                 self.assertIs(
-                    preview_module.open_in_separate_preview(path, data), popen.return_value
+                    preview_module.open_in_separate_preview(path, data),
+                    popen.return_value,
                 )
-                popen.assert_called_once_with([str(executable), "--datadir", str(data), str(path)])
+                popen.assert_called_once_with(
+                    [
+                        str(executable),
+                        "--datadir",
+                        str(data),
+                        str(path),
+                    ],
+                )
 
     def test_linux_preview_starts_orca_with_the_calibration_file(self):
         executable = Path("/opt/OrcaSlicer/orca-slicer")
@@ -535,7 +588,13 @@ class IntegrationContractTests(unittest.TestCase):
         ):
             preview_module.open_in_current_orca(destination)
         arguments, keywords = popen.call_args
-        self.assertEqual(arguments[0], [str(executable), destination])
+        self.assertEqual(
+            arguments[0],
+            [
+                str(executable),
+                destination,
+            ],
+        )
         self.assertTrue(keywords["start_new_session"])
         self.assertEqual(keywords["stdin"], preview_module.subprocess.DEVNULL)
         self.assertEqual(keywords["stdout"], preview_module.subprocess.DEVNULL)
@@ -543,7 +602,8 @@ class IntegrationContractTests(unittest.TestCase):
 
     def test_automatic_language_prefers_orca_when_available(self):
         mock_host = SimpleNamespace(
-            app_info=lambda: {"language": "ru_RU"}, app_language=lambda: "en_US"
+            app_info=lambda: {"language": "ru_RU"},
+            app_language=lambda: "en_US",
         )
         self.assertEqual(host_locale(mock_host, "en-US"), HostLocale("ru_RU", "auto"))
         mock_host.app_info = Mock(side_effect=RuntimeError("UI thread required"))
@@ -551,7 +611,8 @@ class IntegrationContractTests(unittest.TestCase):
         mock_host = SimpleNamespace(app_language=lambda: "ru_RU")
         self.assertEqual(host_locale(mock_host, "en-US"), HostLocale("ru_RU", "auto"))
         self.assertEqual(
-            host_locale(SimpleNamespace(), "ru-RU"), HostLocale("ru-RU", "auto.webview")
+            host_locale(SimpleNamespace(), "ru-RU"),
+            HostLocale("ru-RU", "auto.webview"),
         )
         self.assertEqual(host_locale(SimpleNamespace(), None), HostLocale("en", "auto.webview"))
 
@@ -609,7 +670,10 @@ class IntegrationContractTests(unittest.TestCase):
                 @override
                 def full_config_value(self, key: str):
                     if key == "nozzle_temperature_initial_layer":
-                        return [self.temperature_c, 235]
+                        return [
+                            self.temperature_c,
+                            235,
+                        ]
                     if key == "filament_map":
                         return self.filament_tool_mapping
                     return super().full_config_value(key)
@@ -679,7 +743,7 @@ class IntegrationContractTests(unittest.TestCase):
                         "webview_locale": "ru-RU",
                         "filament_index": 1,
                         "tool_index": 0,
-                    }
+                    },
                 )
                 self.assertEqual(page.responses[-1]["type"], "state")
                 self.assertEqual(page.responses[-1]["auto_language_label"], "auto.webview")
@@ -696,14 +760,14 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertEqual(page.responses[-1]["type"], "samples")
                 self.assertTrue(page.responses[-1]["preview"])
                 self.assertFalse(
-                    any(item.get("type") == "state" for item in page.responses[preview_start:])
+                    any(item.get("type") == "state" for item in page.responses[preview_start:]),
                 )
                 page.on_message(
                     {
                         "type": "preview",
                         "webview_locale": "ru-RU",
                         "overrides": {"start_flow_mm3_s": "abc"},
-                    }
+                    },
                 )
                 self.assertEqual(page.responses[-1]["type"], "errors")
                 self.assertEqual(
@@ -715,7 +779,7 @@ class IntegrationContractTests(unittest.TestCase):
                         "type": "preview",
                         "webview_locale": "ru-RU",
                         "overrides": {"start_flow_mm3_s": "999"},
-                    }
+                    },
                 )
                 self.assertEqual(page.responses[-1]["type"], "errors")
                 self.assertEqual(
@@ -758,7 +822,10 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertFalse(page.responses[-1]["hint"])
                 page.on_message({"type": "check_pipeline"})
                 self.assertTrue(page.responses[-1]["ok"])
-                bundle.slicing_pipeline = ["Other step", "K3D Max Flowrate"]
+                bundle.slicing_pipeline = [
+                    "Other step",
+                    "K3D Max Flowrate",
+                ]
                 page.on_message({"type": "check_pipeline"})
                 self.assertTrue(page.responses[-1]["ok"])
 
@@ -773,9 +840,14 @@ class IntegrationContractTests(unittest.TestCase):
                     request
                     | {
                         "overrides": {
-                            "bed_polygon": [[300, 300], [535, 300], [535, 535], [300, 535]],
-                        }
-                    }
+                            "bed_polygon": [
+                                [300, 300],
+                                [535, 300],
+                                [535, 535],
+                                [300, 535],
+                            ],
+                        },
+                    },
                 )
                 opened.assert_not_called()
                 self.assertFalse((Path(directory) / "jobs").exists())
@@ -803,12 +875,12 @@ class IntegrationContractTests(unittest.TestCase):
 
                 opened.reset_mock()
                 page.on_message(
-                    request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 0.5}}
+                    request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 0.5}},
                 )
                 opened.assert_not_called()
                 self.assertEqual(page.responses[-1]["items"][0]["field"], "deretract_speed_mm_s")
                 page.on_message(
-                    request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 30}}
+                    request | {"overrides": request["overrides"] | {"deretract_speed_mm_s": 30}},
                 )
                 gcode = (Path(directory) / "max_flowrate_body.gcode").read_text(encoding="utf-8")
                 self.assertIn("G1 E-1.20000 F1200.000", gcode)
@@ -822,7 +894,14 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertEqual(results["warnings"], [])
                 self.assertEqual(
                     results["columns"],
-                    ["number", "flow", "cross_section", "width", "height", "speed"],
+                    [
+                        "number",
+                        "flow",
+                        "cross_section",
+                        "width",
+                        "height",
+                        "speed",
+                    ],
                 )
                 self.assertEqual(results["filament_per_sample_mm"], 200)
                 self.assertAlmostEqual(results["rows"][0][2], 0.25)
@@ -841,7 +920,9 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertFalse(page.responses[-1]["ok"])
 
                 with patch.object(
-                    controller, "save_text_file", return_value="C:/tmp/report.csv"
+                    controller,
+                    "save_text_file",
+                    return_value="C:/tmp/report.csv",
                 ) as saved:
                     page.on_message(
                         {
@@ -849,7 +930,7 @@ class IntegrationContractTests(unittest.TestCase):
                             "content": "a,b",
                             "filename": "report.csv",
                             "title": "Save CSV",
-                        }
+                        },
                     )
                     saved.assert_called_once()
                     self.assertEqual(
@@ -859,7 +940,9 @@ class IntegrationContractTests(unittest.TestCase):
 
                 png = b"\x89PNG\r\n\x1a\n" + b"test"
                 with patch.object(
-                    controller, "save_png_file", return_value="C:/tmp/report.png"
+                    controller,
+                    "save_png_file",
+                    return_value="C:/tmp/report.png",
                 ) as saved:
                     page.on_message(
                         {
@@ -867,7 +950,7 @@ class IntegrationContractTests(unittest.TestCase):
                             "content": base64.b64encode(png).decode("ascii"),
                             "filename": "report.png",
                             "title": "Save image",
-                        }
+                        },
                     )
                     saved.assert_called_once_with("report.png", png, "Save image")
                     self.assertEqual(

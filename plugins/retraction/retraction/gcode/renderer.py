@@ -19,7 +19,10 @@ LAYER_Z_SPEED_MM_S = 5.0
 
 
 def travel_to(
-    writer: MotionWriter, point: Point, segment: Segment, travel_speed_mm_s: float
+    writer: MotionWriter,
+    point: Point,
+    segment: Segment,
+    travel_speed_mm_s: float,
 ) -> None:
     """Retract, travel in XY, and recover using the current segment's settings.
 
@@ -82,7 +85,12 @@ def generate_gcode(
         **template_options,
     )
     end = render_template(
-        settings.end_gcode, settings, tool_index, filament_index, "end_gcode", **template_options
+        settings.end_gcode,
+        settings,
+        tool_index,
+        filament_index,
+        "end_gcode",
+        **template_options,
     )
     mode_name = "hard" if settings.hard_mode else "normal"
     lines = [
@@ -106,7 +114,7 @@ def generate_gcode(
             if settings.relative_extrusion
             else "M82 ; Absolute E coordinates",
             "G92 E0 ; Reset the extruder coordinate",
-        )
+        ),
     )
     # M221 scales E-only moves in firmware too. Bake the flow factor into
     # deposited paths so the sweep distances remain the commanded E values.
@@ -134,7 +142,10 @@ def generate_gcode(
 
     lines.extend(("; FEATURE: Support interface", f"; LINE_WIDTH: {plan.raft_line_width_mm:.3f}"))
     raft_bead = RectangularBead(
-        plan.raft_line_width_mm, layer_height_mm, settings.first_layer_speed_mm_s, deposition_factor
+        plan.raft_line_width_mm,
+        layer_height_mm,
+        settings.first_layer_speed_mm_s,
+        deposition_factor,
     )
     for tower in (plan.left_tower, plan.right_tower):
         travel_to(writer, tower.raft[0], plan.segments[0], settings.travel_speed_mm_s)

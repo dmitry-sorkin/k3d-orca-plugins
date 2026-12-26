@@ -21,7 +21,7 @@ class RetractionTests(unittest.TestCase):
         cls.domain = importlib.import_module("k3d_kalibrators.retraction.domain.calibration")
         cls.renderer = importlib.import_module("k3d_kalibrators.retraction.gcode.renderer")
         cls.integration = importlib.import_module(
-            "k3d_kalibrators.retraction.integration.orca_settings"
+            "k3d_kalibrators.retraction.integration.orca_settings",
         )
         cls.forms = importlib.import_module("k3d_kalibrators.common.forms")
         cls.error = importlib.import_module("k3d_kalibrators.common.errors").CalibrationError
@@ -50,11 +50,23 @@ class RetractionTests(unittest.TestCase):
     def test_matches_the_web_rafts_and_tower_order_for_both_modes(self):
         normal = self.settings
         hard = replace(normal, hard_mode=True)
-        for settings, order in ((normal, [True, False, True, False]), (hard, [True] * 4)):
+        for settings, order in (
+            (
+                normal,
+                [
+                    True,
+                    False,
+                    True,
+                    False,
+                ],
+            ),
+            (hard, [True] * 4),
+        ):
             with self.subTest(hard_mode=settings.hard_mode):
                 plan = self.domain.make_plan(settings, self.bed)
                 self.assertEqual(
-                    plan.purge, ((52.5, 92.5), (182.5, 92.5), (182.5, 93.1), (52.5, 93.1))
+                    plan.purge,
+                    ((52.5, 92.5), (182.5, 92.5), (182.5, 93.1), (52.5, 93.1)),
                 )
                 self.assertAlmostEqual(plan.left_tower.raft[0][0], 52.8)
                 self.assertAlmostEqual(plan.right_tower.raft[0][0], 152.8)
@@ -62,7 +74,8 @@ class RetractionTests(unittest.TestCase):
                 walls = list(plan.wall_layers(settings))
                 self.assertEqual(len(walls), 119)
                 self.assertEqual(
-                    [layer.tower_paths[0][0][0][0] > 117.5 for layer in walls[:4]], order
+                    [layer.tower_paths[0][0][0][0] > 117.5 for layer in walls[:4]],
+                    order,
                 )
                 first_tower = plan.right_tower if settings.hard_mode else plan.left_tower
                 self.assertEqual(walls[11].tower_paths[0], first_tower.separator_perimeters)
@@ -83,7 +96,11 @@ class RetractionTests(unittest.TestCase):
         plan = self.domain.make_plan(settings, self.bed)
         self.assertEqual(
             [(row.retract_length_mm, row.retract_speed_mm_s) for row in plan.segments],
-            [(1, 20), (0.5, 30), (0, 40)],
+            [
+                (1, 20),
+                (0.5, 30),
+                (0, 40),
+            ],
         )
         gcode = self.render(settings)
         self.assertIn("G1 E-1.00000 F1200.000", gcode)
@@ -100,7 +117,11 @@ class RetractionTests(unittest.TestCase):
         )
         self.assertEqual(
             [(row.retract_length_mm, row.retract_speed_mm_s) for row in increasing.segments],
-            [(0, 20), (0.5, 20), (1, 20)],
+            [
+                (0, 20),
+                (0.5, 20),
+                (1, 20),
+            ],
         )
 
     def test_gcode_flow_adjusts_only_deposition_in_both_extrusion_modes(self):
@@ -112,7 +133,13 @@ class RetractionTests(unittest.TestCase):
                 self.assertIn("M221 S100", low_flow)
                 for gcode in (normal, low_flow):
                     first_pair = re.findall(r"^G1 E(-?[\d.]+) F1800\.000$", gcode, re.MULTILINE)[:2]
-                    self.assertEqual(list(map(float, first_pair)), [-1, 1 if relative else 0])
+                    self.assertEqual(
+                        list(map(float, first_pair)),
+                        [
+                            -1,
+                            1 if relative else 0,
+                        ],
+                    )
                 deposited_prefix = r"^G1 X182\.500 E([\d.]+) F1800\.000$"
                 baseline = float(re.findall(deposited_prefix, normal, re.MULTILINE)[0])
                 reduced = float(re.findall(deposited_prefix, low_flow, re.MULTILINE)[0])
@@ -133,10 +160,12 @@ class RetractionTests(unittest.TestCase):
         ):
             with self.subTest(firmware=firmware):
                 self.assertEqual(
-                    self.render(replace(settings, firmware=firmware)).splitlines().count(command), 1
+                    self.render(replace(settings, firmware=firmware)).splitlines().count(command),
+                    1,
                 )
         self.assertNotIn(
-            "SET_PRESSURE_ADVANCE", self.render(replace(settings, pressure_advance=None))
+            "SET_PRESSURE_ADVANCE",
+            self.render(replace(settings, pressure_advance=None)),
         )
         settings_map = {
             "nozzle_diameter": [0.4, 0.6],
@@ -159,7 +188,8 @@ class RetractionTests(unittest.TestCase):
         )
         snapshot = self.integration.read_retraction_snapshot(bundle)
         self.assertEqual(
-            snapshot.values["retract_length_bottom_mm"], (0, "filament_retraction_length")
+            snapshot.values["retract_length_bottom_mm"],
+            (0, "filament_retraction_length"),
         )
         self.assertEqual(snapshot.values["retract_speed_top_mm_s"], (30, "retraction_speed"))
         self.assertEqual(snapshot.values["first_layer_line_width_mm"], (0.62, "line_width"))
@@ -212,7 +242,11 @@ class RetractionTests(unittest.TestCase):
         plan = self.domain.make_plan(self.settings, self.bed)
         self.assertNotIn("Select the calibration tool", self.render(self.settings))
         gcode = self.renderer.generate_gcode(
-            self.settings, plan, tool_index=1, filament_index=0, tool_count=2
+            self.settings,
+            plan,
+            tool_index=1,
+            filament_index=0,
+            tool_count=2,
         )
         self.assertIn("T1 ; Select the calibration tool", gcode)
         self.assertLess(gcode.index("T1 ;"), gcode.index("G21 ; Use millimeters"))

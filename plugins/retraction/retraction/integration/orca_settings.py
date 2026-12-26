@@ -7,7 +7,10 @@ from ...common.tower_profiles import read_tower_snapshot
 
 
 def _profile_number(
-    bundle: PresetSource, key: str, index: int, percent_base: float | None = None
+    bundle: PresetSource,
+    key: str,
+    index: int,
+    percent_base: float | None = None,
 ) -> float | None:
     raw = at(bundle.full_config_value(key), index)
     if isinstance(raw, str) and raw.strip().endswith("%"):
@@ -33,7 +36,10 @@ def read_retraction_snapshot(bundle: PresetSource, tool_index: int | None = None
     nozzle_width_mm = nullable_number_at(snapshot.tool_diameters, tool_index)
 
     def positive_field(
-        field: str, keys: tuple[str, ...], *, percent_base: float | None = None
+        field: str,
+        keys: tuple[str, ...],
+        *,
+        percent_base: float | None = None,
     ) -> bool:
         for key in keys:
             value = _profile_number(bundle, key, tool_index, percent_base=percent_base)
@@ -63,7 +69,7 @@ def read_retraction_snapshot(bundle: PresetSource, tool_index: int | None = None
         ]
 
     pa_enabled = orca_boolean(
-        at(bundle.full_config_value("enable_pressure_advance"), filament_index)
+        at(bundle.full_config_value("enable_pressure_advance"), filament_index),
     )
     if pa_enabled is not None:
         values["apply_pressure_advance"] = (pa_enabled, "enable_pressure_advance")

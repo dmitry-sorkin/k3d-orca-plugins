@@ -31,7 +31,13 @@ def test_translation_keys_are_unique(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "content", ["x: list[object]", "def f() -> 'object': ...", "x=1  # noqa", "x=1  # type: ignore"]
+    "content",
+    [
+        "x: list[object]",
+        "def f() -> 'object': ...",
+        "x=1  # noqa",
+        "x=1  # type: ignore",
+    ],
 )
 def test_annotation_and_suppression_policy(tmp_path: Path, content: str) -> None:
     path = tmp_path / "example.py"

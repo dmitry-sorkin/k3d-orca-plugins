@@ -75,7 +75,9 @@ def single_filament_slot(object_slot: Any, part_slots: Iterable[Any]) -> int | N
 
 
 def receipt_entry(
-    entries: Iterable[dict[str, Any]], name: str, position: tuple[float, ...]
+    entries: Iterable[dict[str, Any]],
+    name: str,
+    position: tuple[float, ...],
 ) -> dict[str, Any] | None:
     """Match by name and placement even when Orca reassigns 3MF object IDs."""
     matches = [
@@ -181,7 +183,8 @@ class _Receipts:
 
 
 def _original_scale(
-    starting_transform: tuple[float, ...], previous: dict[str, Any] | None
+    starting_transform: tuple[float, ...],
+    previous: dict[str, Any] | None,
 ) -> tuple[float, ...]:
     if previous is None:
         return starting_transform
@@ -189,7 +192,9 @@ def _original_scale(
     factors = [
         base / corrected
         for base, corrected in zip(
-            scale_values(previous["base"]), scale_values(previous["transform"]), strict=True
+            scale_values(previous["base"]),
+            scale_values(previous["transform"]),
+            strict=True,
         )
     ]
     if any(
@@ -251,7 +256,10 @@ class Project:
                 raise ProjectError("transform")
             self.nodes[key] = item
             self.instances[key] = Instance(
-                object_id, index, transform, item.getAttribute("printable") != "0"
+                object_id,
+                index,
+                transform,
+                item.getAttribute("printable") != "0",
             )
         self.plates = {}
         for plate in self.settings.findall("plate"):
@@ -267,7 +275,7 @@ class Project:
         with ZipFile(self.path) as archive:
             for entry in archive.infolist():
                 if entry.filename in {MODEL, OBJECTS, CONFIG} or entry.filename.startswith(
-                    "3D/Objects/"
+                    "3D/Objects/",
                 ):
                     digest.update(f"{entry.filename}:{entry.CRC}:{entry.file_size}\n".encode())
         return digest.hexdigest()
@@ -303,7 +311,10 @@ class Project:
         return _Receipts(entries, live_names, matches, used)
 
     def _skip_reason(
-        self, object_id: str, slots: set[int], selected: set[InstanceKey]
+        self,
+        object_id: str,
+        slots: set[int],
+        selected: set[InstanceKey],
     ) -> str | None:
         obj = self.objects[object_id]
         slot = self.filament_slot(obj)
@@ -383,7 +394,7 @@ class Project:
                         "current_contour": self.contour(object_id),
                         "contour": correction.contour_mm,
                         "previous_key": receipt_entry_id(previous) if previous else None,
-                    }
+                    },
                 )
             if reason:
                 skipped.append({"name": name, "reason": reason, "count": len(items)})
@@ -402,7 +413,11 @@ class Project:
         root.insertBefore(marker, self.model.getElementsByTagName("resources")[0])
 
     def write(
-        self, target: Path, changes: list[dict[str, Any]], *, receipt_id: str | None = None
+        self,
+        target: Path,
+        changes: list[dict[str, Any]],
+        *,
+        receipt_id: str | None = None,
     ) -> None:
         """Write a new project, invalidating cached slices and preserving geometry.
 

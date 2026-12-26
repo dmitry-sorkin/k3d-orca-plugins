@@ -67,7 +67,7 @@ def _live_xy_metric(instance: "orca.host.ModelInstance") -> tuple[float, float, 
             0,
             sy * (cz * ty * tx - tz * cx),
             sy * (tz * ty * tx + cz * cx),
-        )
+        ),
     )
 
 
@@ -87,7 +87,8 @@ def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
 
 
 def _corrections_by_slot(
-    storage: AccuracyStorage, bundle: "orca.host.PresetBundle"
+    storage: AccuracyStorage,
+    bundle: "orca.host.PresetBundle",
 ) -> dict[int, tuple[dict[str, Any], Correction]]:
     runs = []
     for run in storage.runs():
@@ -158,7 +159,8 @@ class AccuracyNotifications:
                 self.expected[identifier] = expected
         if expected:
             bad = not same_scale(
-                _live_xy_metric(instance), _xy_metric(expected["transform"])
+                _live_xy_metric(instance),
+                _xy_metric(expected["transform"]),
             ) or not isclose(contour, expected["contour"], abs_tol=1e-5)
         else:
             bad = not isclose(contour, correction.contour_mm, abs_tol=1e-5) or (

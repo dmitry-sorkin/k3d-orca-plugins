@@ -73,7 +73,9 @@ class PrintGeometry:
         return self.meshes[key]
 
     def _parts(
-        self, object_id: str, printable_parts: list[ET.Element]
+        self,
+        object_id: str,
+        printable_parts: list[ET.Element],
     ) -> tuple[tuple[Point3, ...], ...]:
         if object_id in self.part_geometry:
             return self.part_geometry[object_id]
@@ -95,7 +97,7 @@ class PrintGeometry:
                     meshes.append(
                         vertices
                         if matrix == IDENTITY
-                        else tuple(transform_point(matrix, vertex) for vertex in vertices)
+                        else tuple(transform_point(matrix, vertex) for vertex in vertices),
                     )
                 if not meshes:
                     raise ValueError("Missing printable components")
@@ -126,7 +128,8 @@ class PrintGeometry:
                 nullable_number_at(self.config.get("extruder_printable_height"), tool_index),
             )
             maximum_z_mm = min(
-                (z for z in configured_heights if z and isfinite(z) and z > 0), default=inf
+                (z for z in configured_heights if z and isfinite(z) and z > 0),
+                default=inf,
             )
             workspace = workspace_from_config(bed, maximum_z_mm, self.config, tool_index)
             plate_bounds = bounds(bed_polygon, 0)

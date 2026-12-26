@@ -58,7 +58,14 @@ FIELDS = (
         when=(("goal", ("smooth_time",)),),
     ),
     Field(
-        "smooth_end_s", "test", "number", "s", 0.005, 0.2, 0.05, when=(("goal", ("smooth_time",)),)
+        "smooth_end_s",
+        "test",
+        "number",
+        "s",
+        0.005,
+        0.2,
+        0.05,
+        when=(("goal", ("smooth_time",)),),
     ),
     Field(
         "acceleration_start_mm_s2",
@@ -118,7 +125,9 @@ def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
         < MIN_SPEED_DIFFERENCE_MM_S
     ):
         raise CalibrationError(
-            "error.speed_difference", "slow_speed_mm_s", minimum=MIN_SPEED_DIFFERENCE_MM_S
+            "error.speed_difference",
+            "slow_speed_mm_s",
+            minimum=MIN_SPEED_DIFFERENCE_MM_S,
         )
     pa_step = Decimal(str(values["pa_step"]))
     span = abs(Decimal(str(values["pa_end"])) - Decimal(str(values["pa_start"])))

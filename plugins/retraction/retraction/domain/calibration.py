@@ -218,10 +218,16 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
 
     # The raft footprints enclose the tower perimeters and markers.
     left_tower = make_tower(
-        (left_x, center_y), settings.outer_wall_line_width_mm, raft.points, right_side=False
+        (left_x, center_y),
+        settings.outer_wall_line_width_mm,
+        raft.points,
+        right_side=False,
     )
     right_tower = make_tower(
-        (right_x, center_y), settings.outer_wall_line_width_mm, right_path, right_side=True
+        (right_x, center_y),
+        settings.outer_wall_line_width_mm,
+        right_path,
+        right_side=True,
     )
     segments = tuple(
         Segment(
@@ -245,5 +251,11 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
         for index in range(settings.segment_count)
     )
     return Plan(
-        left_tower, right_tower, purge, raft.line_width_mm, first_z_mm, layers_per_segment, segments
+        left_tower,
+        right_tower,
+        purge,
+        raft.line_width_mm,
+        first_z_mm,
+        layers_per_segment,
+        segments,
     )

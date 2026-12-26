@@ -93,7 +93,10 @@ def printable_test(project: Project, plate: int) -> TestModel:
     sources = [metadata(part).get("source_file", "") for part in obj.findall("part")]
     if not any(
         Path(value).name.lower().removesuffix(".stl") == TEST_MODEL.removesuffix(".stl")
-        for value in [name, *sources]
+        for value in [
+            name,
+            *sources,
+        ]
     ):
         raise CalibrationError("error.test_model")
     # Rotating the test relabels its asymmetrical measuring arms. Require
@@ -176,7 +179,7 @@ class AccuracyController:
                     "type": "reset",
                     "history": self.history(storage),
                     "message": self.catalog["new_run_status"],
-                }
+                },
             )
         elif action in {"load", "delete", "calculate", "verification", "confirm", "plan", "apply"}:
             self._run_action(storage, action, message)
@@ -196,14 +199,14 @@ class AccuracyController:
                 {
                     "type": "error",
                     "message": format_message(self.catalog, error.key, **error.values),
-                }
+                },
             )
         except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             self.send(
                 {
                     "type": "error",
                     "message": format_message(self.catalog, "error.runtime", detail=str(error)),
-                }
+                },
             )
 
     def state(self, storage: AccuracyStorage, action: str, payload: dict[str, Any]) -> None:
@@ -227,7 +230,7 @@ class AccuracyController:
                 "has_translations": bool(saved["custom"]),
                 "methodology_url": METHOD,
                 **({"images": DIMENSION_GUIDE} if action == "ready" else {}),
-            }
+            },
         )
 
     def refresh_language(self) -> None:
@@ -288,7 +291,7 @@ class AccuracyController:
                 "orca_correction": asdict(correction) if correction else None,
                 "correction_error": correction_error,
                 **({"history": self.history(storage)} if storage is not None else {}),
-            }
+            },
         )
 
     def delete_run(self, storage: AccuracyStorage, run: dict[str, Any]) -> None:
@@ -308,7 +311,7 @@ class AccuracyController:
                 "type": "reset",
                 "history": self.history(storage),
                 "message": self.catalog["deleted_status"],
-            }
+            },
         )
 
     def open_file(self, path: Path) -> None:
@@ -360,7 +363,10 @@ class AccuracyController:
         self.publish_run(run, storage)
 
     def calculate_run(
-        self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]
+        self,
+        storage: AccuracyStorage,
+        run: dict[str, Any],
+        payload: dict[str, Any],
     ) -> None:
         """Calculate workbook results and invalidate any earlier verification.
 
@@ -411,7 +417,10 @@ class AccuracyController:
         project = Project(storage.path(run["id"], ".baseline.3mf"))
         slot = printable_test(project, run["plate_index"]).filament_slot
         plan = project.plan(
-            run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1
+            run["plate_index"],
+            {slot},
+            correction,
+            tool_index=run["profile"].get("tool", 1) - 1,
         )
         changes = plan.changes
         skipped = plan.skipped
@@ -428,7 +437,10 @@ class AccuracyController:
         self.open_file(path)
 
     def confirm_run(
-        self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]
+        self,
+        storage: AccuracyStorage,
+        run: dict[str, Any],
+        payload: dict[str, Any],
     ) -> None:
         """Save all measurements from the second print and confirm the run."""
         if not run["verification"]:
@@ -439,7 +451,10 @@ class AccuracyController:
         self.publish_run(run, storage)
 
     def apply_to_project(
-        self, storage: AccuracyStorage, run: dict[str, Any], confirmed: bool
+        self,
+        storage: AccuracyStorage,
+        run: dict[str, Any],
+        confirmed: bool,
     ) -> None:
         """Preview or create a corrected copy of the current plate.
 
@@ -466,12 +481,20 @@ class AccuracyController:
             if project.receipt_id is not None and receipt is None:
                 raise CalibrationError("error.receipt_missing")
             plan = project.plan(
-                plate, slots, correction, receipt, tool_index=run["profile"].get("tool", 1) - 1
+                plate,
+                slots,
+                correction,
+                receipt,
+                tool_index=run["profile"].get("tool", 1) - 1,
             )
             rows = plan.changes
             skipped = plan.skipped
             revision = ProjectRevision(
-                run["id"], correction, plate, project_file, project.revision()
+                run["id"],
+                correction,
+                plate,
+                project_file,
+                project.revision(),
             )
             changed = [
                 row
@@ -488,7 +511,7 @@ class AccuracyController:
                         "skipped": skipped,
                         "unchanged": len(rows) - len(changed),
                         "stale": confirmed and bool(changed),
-                    }
+                    },
                 )
                 return
             target = storage.root / f"K3D-Accuracy-Applied-{key}.3mf"

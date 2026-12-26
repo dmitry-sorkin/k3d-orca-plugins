@@ -93,7 +93,11 @@ def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
     else:
         smooth_time = "—"
     extra_column = {Goal.ACCELERATION: "acceleration", Goal.FLOW: "goal_flow"}.get(settings.goal)
-    columns = ["segment", "pa", "smooth_time"]
+    columns = [
+        "segment",
+        "pa",
+        "smooth_time",
+    ]
     if extra_column:
         columns.append(extra_column)
     columns.append("height")
@@ -103,7 +107,11 @@ def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
             end_z = plan.segments[index + 1].first_z_mm - plan.layer_height_mm
         else:
             end_z = segment.first_z_mm + (plan.layers_per_segment - 1) * plan.layer_height_mm
-        row = [segment.number, pressure_advance_value(segment.coefficient), smooth_time]
+        row = [
+            segment.number,
+            pressure_advance_value(segment.coefficient),
+            smooth_time,
+        ]
         if extra_column:
             row.append(list_text(face.goal_value for face in plan.faces))
         row.append(range_text(segment.first_z_mm, end_z))
@@ -208,7 +216,7 @@ class PressureAdvanceController(WizardController):
         except OSError:
             failed = True
         self.post_message(
-            {"type": "preview_preference", "enabled": flag.is_file(), "failed": failed}
+            {"type": "preview_preference", "enabled": flag.is_file(), "failed": failed},
         )
 
     # --- calculation and publishing -----------------------------------------
@@ -234,7 +242,8 @@ class PressureAdvanceController(WizardController):
             profile_limits.get(f"machine_max_speed_{axis}", (inf, ""))[0] for axis in "xy"
         )
         print_acceleration_limit = profile_limits.get(
-            "machine_max_acceleration_extruding", (inf, "")
+            "machine_max_acceleration_extruding",
+            (inf, ""),
         )[0]
         acceleration_limits = tuple(
             min(
@@ -303,18 +312,25 @@ class PressureAdvanceController(WizardController):
         notes = []
         if plan.tower_width_mm > settings.tower_width_mm:
             notes.append(
-                CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)})
+                CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)}),
             )
         if speed_limited:
             notes.append(CalibrationNote("result.speed_unreachable", {}))
         prefix = f"K3D_PA_{plan.segments[0].coefficient:g}-{plan.segments[-1].coefficient:g}_{settings.goal.value}"
         return CalibrationOutput(
-            self.body_gcode, prefix, sections, secondary=faces, notes=tuple(notes)
+            self.body_gcode,
+            prefix,
+            sections,
+            secondary=faces,
+            notes=tuple(notes),
         )
 
     @staticmethod
     def render_test_body(
-        settings: Settings, plan: Plan, workspace: Workspace, snapshot: OrcaSnapshot
+        settings: Settings,
+        plan: Plan,
+        workspace: Workspace,
+        snapshot: OrcaSnapshot,
     ) -> str:
         """Render the motion that replaces the sliced model in an Orca export."""
         return render_body(
@@ -361,7 +377,7 @@ class PressureAdvanceController(WizardController):
                     "waiting": True,
                     "message": format_message(catalog, key),
                     "hint": str(placeholder),
-                }
+                },
             )
             return
         (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
@@ -401,13 +417,17 @@ class PressureAdvanceController(WizardController):
                     "type": "wizard_import",
                     "waiting": False,
                     "message": format_message(catalog, "wizard.import.failed"),
-                }
+                },
             )
             return
         self._report_ready(job.path, catalog)
 
     def _report_ready(
-        self, placeholder: Path, catalog: dict[str, str], *, manual: bool = False
+        self,
+        placeholder: Path,
+        catalog: dict[str, str],
+        *,
+        manual: bool = False,
     ) -> None:
         """Confirm the prepared body and show the import path when placement failed."""
         key = "wizard.generate.manual" if manual else "wizard.generate.done"
@@ -418,5 +438,5 @@ class PressureAdvanceController(WizardController):
                 "message": format_message(catalog, key, path=placeholder),
                 "hint": format_message(catalog, "wizard.generate.hint"),
                 "path": str(placeholder),
-            }
+            },
         )

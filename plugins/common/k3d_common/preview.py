@@ -32,7 +32,9 @@ def orca_argument_list(*arguments: str) -> str:
 
 
 def deliver_copydata(
-    send_message: Callable[..., int], target_hwnd: int, copy_data_address: int
+    send_message: Callable[..., int],
+    target_hwnd: int,
+    copy_data_address: int,
 ) -> None:
     """Send WM_COPYDATA and check whether Windows delivered it.
 
@@ -93,14 +95,19 @@ def _send_macos_message(arguments: str) -> None:
 
     def string(value: bytes) -> int:
         return send(pointer, c_char_p)(
-            get_class(b"NSString"), selector(b"stringWithUTF8String:"), value
+            get_class(b"NSString"),
+            selector(b"stringWithUTF8String:"),
+            value,
         )
 
     data = string(arguments.encode("utf-8"))
     if not data:
         raise RuntimeError("Could not encode the calibration file path.")
     user_info = send(pointer, pointer, pointer)(
-        get_class(b"NSDictionary"), selector(b"dictionaryWithObject:forKey:"), data, string(b"data")
+        get_class(b"NSDictionary"),
+        selector(b"dictionaryWithObject:forKey:"),
+        data,
+        string(b"data"),
     )
     note = send(pointer, pointer, pointer, pointer)(
         get_class(b"NSNotification"),
@@ -144,14 +151,24 @@ def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen[bytes]:
             "orca-slicer",
         ):
             raise RuntimeError("The running OrcaSlicer executable could not be identified.")
-    return subprocess.Popen([str(executable), "--datadir", str(data), str(path)])  # noqa: S603 - validated Orca executable and separate path arguments
+    return subprocess.Popen(  # noqa: S603 - validated Orca executable and separate path arguments
+        [
+            str(executable),
+            "--datadir",
+            str(data),
+            str(path),
+        ],
+    )
 
 
 def _open_in_current_orca_linux(path: str | Path) -> None:
     """Start OrcaSlicer with the file; Linux has no in-process file-open API."""
     try:
         subprocess.Popen(  # noqa: S603 - validated Orca executable and separate path arguments
-            [str(_linux_orca_executable()), str(path)],
+            [
+                str(_linux_orca_executable()),
+                str(path),
+            ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -185,12 +202,29 @@ def open_in_current_orca(path: str | Path) -> None:
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         window_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        user32.EnumWindows.argtypes = [window_callback, wintypes.LPARAM]
-        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.EnumWindows.argtypes = [
+            window_callback,
+            wintypes.LPARAM,
+        ]
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetClassNameW.argtypes = [
+            wintypes.HWND,
+            wintypes.LPWSTR,
+            ctypes.c_int,
+        ]
+        user32.GetWindowTextW.argtypes = [
+            wintypes.HWND,
+            wintypes.LPWSTR,
+            ctypes.c_int,
+        ]
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
-        user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetWindow.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+        ]
         user32.GetWindow.restype = wintypes.HWND
         user32.SendMessageTimeoutW.argtypes = [
             wintypes.HWND,

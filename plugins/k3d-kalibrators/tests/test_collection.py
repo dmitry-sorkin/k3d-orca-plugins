@@ -51,7 +51,8 @@ class CollectionTests(unittest.TestCase):
                 for extension in ("html", "css", "js"):
                     self.assertIn(f"k3d_kalibrators/ui/assets/page.{extension}", paths)
                     self.assertIn(
-                        f"k3d_kalibrators/common/calibration_view/page.{extension}", paths
+                        f"k3d_kalibrators/common/calibration_view/page.{extension}",
+                        paths,
                     )
                 build_info = archive.read("k3d_kalibrators/common/build_info.py").decode()
                 self.assertRegex(build_info, r'BUILD_ID = "\d{12}"')
@@ -68,7 +69,12 @@ class CollectionTests(unittest.TestCase):
             orca_values = {
                 "nozzle_diameter": [0.4],
                 "nozzle_temperature_initial_layer": [210],
-                "printable_area": [[0, 0], [220, 0], [220, 220], [0, 220]],
+                "printable_area": [
+                    [0, 0],
+                    [220, 0],
+                    [220, 220],
+                    [0, 220],
+                ],
                 "printable_height": 250,
                 "gcode_flavor": "klipper",
                 "hot_plate_temp_initial_layer": [60],
@@ -91,7 +97,9 @@ class CollectionTests(unittest.TestCase):
             warning = Mock()
             notify = Mock()
             lifecycle = SimpleNamespace(
-                ObjectAdded="added", ObjectTransformed="transform", SliceStarted="slice"
+                ObjectAdded="added",
+                ObjectTransformed="transform",
+                SliceStarted="slice",
             )
             fake_orca = SimpleNamespace(
                 base=object,
@@ -118,7 +126,14 @@ class CollectionTests(unittest.TestCase):
             )
             with (
                 patch.dict(sys.modules, {"orca": fake_orca}),
-                patch.object(sys, "path", [str(extracted), *sys.path]),
+                patch.object(
+                    sys,
+                    "path",
+                    [
+                        str(extracted),
+                        *sys.path,
+                    ],
+                ),
             ):
                 collection = importlib.import_module("k3d_kalibrators")
                 self.assertEqual(plugin_classes, [collection.K3DKalibratorsPlugin])
@@ -166,12 +181,14 @@ class CollectionTests(unittest.TestCase):
                 self.assertNotIn("<!-- calibration heading -->", accuracy_page.get_ui())
                 self.assertIn('id="zero-contour"', accuracy_page.get_ui())
                 self.assertIn(
-                    'aria-describedby="contour-explanation contour-delta"', accuracy_page.get_ui()
+                    'aria-describedby="contour-explanation contour-delta"',
+                    accuracy_page.get_ui(),
                 )
                 self.assertIn('id="delete-run"', accuracy_page.get_ui())
                 accuracy_page.on_message({"type": "ready", "webview_locale": "ru-RU"})
                 self.assertEqual(
-                    accuracy_page.messages[-1]["strings"]["title"], "Точность печати K3D"
+                    accuracy_page.messages[-1]["strings"]["title"],
+                    "Точность печати K3D",
                 )
                 self.assertIn(
                     "к исходному контуру Orca",
@@ -208,13 +225,27 @@ class CollectionTests(unittest.TestCase):
                 items = router.messages[-1]["items"]
                 self.assertEqual(
                     [item["key"] for item in items],
-                    ["pressure-advance", "max-flowrate", "retraction", "accuracy"],
+                    [
+                        "pressure-advance",
+                        "max-flowrate",
+                        "retraction",
+                        "accuracy",
+                    ],
                 )
-                self.assertEqual([item["hidden"] for item in items], [False, False, True, True])
+                self.assertEqual(
+                    [item["hidden"] for item in items],
+                    [
+                        False,
+                        False,
+                        True,
+                        True,
+                    ],
+                )
                 self.assertFalse(items[0]["in_development"])
                 self.assertEqual(router.messages[-1]["strings"]["title"], "K3D Kalibrators")
                 self.assertEqual(
-                    router.messages[-1]["strings"]["update.available"], "Есть обновление"
+                    router.messages[-1]["strings"]["update.available"],
+                    "Есть обновление",
                 )
                 self.assertEqual(router.messages[-1]["version"], project_version)
                 self.assertEqual(
@@ -228,18 +259,19 @@ class CollectionTests(unittest.TestCase):
                 with patch("webbrowser.open_new_tab", return_value=True) as open_browser:
                     router.on_message({"type": "open_releases"})
                     open_browser.assert_called_once_with(
-                        "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases"
+                        "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases",
                     )
                 router.on_message({"type": "open", "key": "pressure-advance"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "pressure-advance", "route_id": 1}
+                    router.messages[-1],
+                    {"type": "route", "key": "pressure-advance", "route_id": 1},
                 )
                 router.on_message(
                     {
                         "type": "route_message",
                         "route_id": 1,
                         "payload": {"type": "resume", "webview_locale": "ru-RU"},
-                    }
+                    },
                 )
                 pa_state = router.messages[-1]["payload"]
                 self.assertEqual(pa_state["type"], "state")
@@ -251,15 +283,31 @@ class CollectionTests(unittest.TestCase):
                         "type": "route_message",
                         "route_id": 1,
                         "payload": {"type": "edit_draft", "key": "goal", "value": "flow"},
-                    }
+                    },
                 )
                 pa_page.on_message({"type": "resume", "webview_locale": "ru-RU"})
                 self.assertEqual(pa_page.messages[-2]["draft"], {"goal": "flow"})
                 self.assertEqual(
-                    pa_state["values"]["acceleration_mm_s2"], [3000, "outer_wall_acceleration"]
+                    pa_state["values"]["acceleration_mm_s2"],
+                    [
+                        3000,
+                        "outer_wall_acceleration",
+                    ],
                 )
-                self.assertEqual(pa_state["values"]["flow_percent"], [98, "filament_flow_ratio"])
-                self.assertEqual(pa_state["values"]["fan_percent"], [75, "fan_max_speed"])
+                self.assertEqual(
+                    pa_state["values"]["flow_percent"],
+                    [
+                        98,
+                        "filament_flow_ratio",
+                    ],
+                )
+                self.assertEqual(
+                    pa_state["values"]["fan_percent"],
+                    [
+                        75,
+                        "fan_max_speed",
+                    ],
+                )
 
                 generation = {
                     "type": "generate",
@@ -267,7 +315,7 @@ class CollectionTests(unittest.TestCase):
                     "overrides": {"bed_temperature_c": 60},
                 }
                 pa_controller_module = importlib.import_module(
-                    "k3d_kalibrators.pressure_advance.ui.controller"
+                    "k3d_kalibrators.pressure_advance.ui.controller",
                 )
                 # A model on the plate is refused right before publishing, without
                 # writing a body or opening the placeholder.
@@ -286,7 +334,7 @@ class CollectionTests(unittest.TestCase):
                     model_objects = []
                     pa_page.on_message(generation)
                     pa_page.on_message(
-                        generation | {"accepted_plan_id": pa_page.messages[-1].get("plan_id")}
+                        generation | {"accepted_plan_id": pa_page.messages[-1].get("plan_id")},
                     )
                 self.assertEqual(pa_page.messages[-1]["type"], "wizard_done")
                 body_path = Path(directory) / "pressure_advance_body.gcode"
@@ -358,7 +406,7 @@ class CollectionTests(unittest.TestCase):
                     pa_page.on_message({"type": "reset_preparation"})
                     pa_page.on_message(generation)
                     send.assert_called_once_with(
-                        preview.orca_argument_list("OrcaSlicer", str(placeholder))
+                        preview.orca_argument_list("OrcaSlicer", str(placeholder)),
                     )
                     self.assertTrue(pa_page.messages[-1]["waiting"])
                     self.assertEqual(pa_page.messages[-1]["hint"], str(placeholder))
@@ -375,13 +423,21 @@ class CollectionTests(unittest.TestCase):
                     self.assertFalse(body_path.exists())
 
                     mismatches: tuple[
-                        tuple[str, list[SimpleNamespace], dict[str, list[Any]]], ...
+                        tuple[str, list[SimpleNamespace], dict[str, list[Any]]],
+                        ...,
                     ] = (
                         ("file", [model(Path("/other") / placeholder.name)], {}),
                         ("slot", [model(slot=2)], {}),
                         ("pipeline", [model()], {"slicing_pipeline_plugin": []}),
                         ("profile", [model()], {"nozzle_diameter": [0.6]}),
-                        ("extra", [model(), model()], {}),
+                        (
+                            "extra",
+                            [
+                                model(),
+                                model(),
+                            ],
+                            {},
+                        ),
                     )
                     for mismatch, objects, changed in mismatches:
                         with self.subTest(mismatch=mismatch), patch.dict(orca_values):
@@ -423,7 +479,7 @@ class CollectionTests(unittest.TestCase):
                     model_objects = []
                     fake_orca.host.app_info.return_value["version"] = "2.5.3"
                     router.on_message(
-                        {"type": "route_message", "route_id": 1, "payload": generation}
+                        {"type": "route_message", "route_id": 1, "payload": generation},
                     )
                     send.assert_called_once()
                     router.open_route("max-flowrate")
@@ -440,7 +496,7 @@ class CollectionTests(unittest.TestCase):
                             "type": "route_message",
                             "route_id": 1,
                             "payload": {"type": "reset_preparation"},
-                        }
+                        },
                     )
                     launch.assert_not_called()
 
@@ -456,9 +512,23 @@ class CollectionTests(unittest.TestCase):
                 model_objects = []
 
                 results = [m for m in pa_page.messages if m.get("type") == "samples"][-1]
-                self.assertEqual(results["columns"], ["segment", "pa", "smooth_time", "height"])
+                self.assertEqual(
+                    results["columns"],
+                    [
+                        "segment",
+                        "pa",
+                        "smooth_time",
+                        "height",
+                    ],
+                )
                 self.assertEqual(len(results["rows"]), 11)
-                self.assertEqual(results["rows"][0][2:], ["0.04", "0.4–3"])
+                self.assertEqual(
+                    results["rows"][0][2:],
+                    [
+                        "0.04",
+                        "0.4–3",
+                    ],
+                )
                 self.assertEqual(results["rows"][-1][3], "30.2–33")
                 self.assertEqual(len(results["secondary"]["rows"]), 4)
 
@@ -469,7 +539,10 @@ class CollectionTests(unittest.TestCase):
 
                 # Without a process layer height, use 11 segments of 11 layers, excluding the Z offset.
                 with patch.dict(
-                    orca_values, initial_layer_print_height=0.2, layer_height=[], z_offset=0.15
+                    orca_values,
+                    initial_layer_print_height=0.2,
+                    layer_height=[],
+                    z_offset=0.15,
                 ):
                     overrides = {"bed_temperature_c": 60, "segment_height_mm": 2.37}
                     pa_page.on_message({"type": "inspect", "overrides": overrides})
@@ -481,12 +554,13 @@ class CollectionTests(unittest.TestCase):
                         "type": "inspect",
                         "webview_locale": "ru-RU",
                         "overrides": {"bed_temperature_c": 60},
-                    }
+                    },
                 )
                 limited = [m for m in pa_page.messages if m.get("type") == "samples"][-1]
                 self.assertEqual(limited["secondary"]["columns"][-1], "reachable_speed")
                 self.assertEqual(
-                    [face[-1] for face in limited["secondary"]["rows"]], [90, 100, 90, 100]
+                    [face[-1] for face in limited["secondary"]["rows"]],
+                    [90, 100, 90, 100],
                 )
                 self.assertTrue(any("расчётного пика" in note for note in limited["notes"]))
                 del orca_values["machine_max_speed_x"]
@@ -496,24 +570,44 @@ class CollectionTests(unittest.TestCase):
                         "type": "inspect",
                         "webview_locale": "ru-RU",
                         "overrides": {"goal": "smooth_time", "bed_temperature_c": 60},
-                    }
+                    },
                 )
                 smoothed = pa_page.messages[-1]
-                self.assertEqual(smoothed["columns"], ["segment", "pa", "smooth_time", "height"])
+                self.assertEqual(
+                    smoothed["columns"],
+                    [
+                        "segment",
+                        "pa",
+                        "smooth_time",
+                        "height",
+                    ],
+                )
                 self.assertEqual(smoothed["rows"][0][2], "0.02, 0.03, 0.04, 0.05")
                 pa_page.on_message(
                     {
                         "type": "inspect",
                         "webview_locale": "ru-RU",
                         "overrides": {"goal": "acceleration", "bed_temperature_c": 60},
-                    }
+                    },
                 )
                 accelerated = pa_page.messages[-1]
                 self.assertEqual(
                     accelerated["columns"],
-                    ["segment", "pa", "smooth_time", "acceleration", "height"],
+                    [
+                        "segment",
+                        "pa",
+                        "smooth_time",
+                        "acceleration",
+                        "height",
+                    ],
                 )
-                self.assertEqual(accelerated["rows"][0][2:4], ["0.04", "1000, 4000, 7000, 10000"])
+                self.assertEqual(
+                    accelerated["rows"][0][2:4],
+                    [
+                        "0.04",
+                        "1000, 4000, 7000, 10000",
+                    ],
+                )
                 pa_page.on_message(
                     {
                         "type": "inspect",
@@ -524,26 +618,40 @@ class CollectionTests(unittest.TestCase):
                             "flow_start_mm3_s": 10,
                             "flow_end_mm3_s": 20,
                         },
-                    }
+                    },
                 )
                 flowing = pa_page.messages[-1]
                 self.assertEqual(
-                    flowing["columns"], ["segment", "pa", "smooth_time", "goal_flow", "height"]
+                    flowing["columns"],
+                    [
+                        "segment",
+                        "pa",
+                        "smooth_time",
+                        "goal_flow",
+                        "height",
+                    ],
                 )
-                self.assertEqual(flowing["rows"][0][2:4], ["0.04", "10, 13.333, 16.667, 20"])
+                self.assertEqual(
+                    flowing["rows"][0][2:4],
+                    [
+                        "0.04",
+                        "10, 13.333, 16.667, 20",
+                    ],
+                )
                 self.assertEqual(flowing["columns"][-1], "height")
                 storage.reset_mock()
 
                 router.on_message({"type": "open", "key": "max-flowrate"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "max-flowrate", "route_id": 2}
+                    router.messages[-1],
+                    {"type": "route", "key": "max-flowrate", "route_id": 2},
                 )
                 router.on_message(
                     {
                         "type": "route_message",
                         "route_id": 2,
                         "payload": {"type": "refresh", "webview_locale": "ru-RU"},
-                    }
+                    },
                 )
                 # storage() is also read by the single-extruder diagnostic probe.
                 self.assertTrue(storage.called)
@@ -555,7 +663,12 @@ class CollectionTests(unittest.TestCase):
                 )
                 baseline = router.messages[-1]["payload"]["settings_revision"]
                 self.assertEqual(
-                    router.messages[-1]["payload"]["firmwares"], ["marlin", "klipper", "rrf"]
+                    router.messages[-1]["payload"]["firmwares"],
+                    [
+                        "marlin",
+                        "klipper",
+                        "rrf",
+                    ],
                 )
 
                 router.on_message(
@@ -567,7 +680,7 @@ class CollectionTests(unittest.TestCase):
                             "key": "nozzle_temperature_c",
                             "value": "215",
                         },
-                    }
+                    },
                 )
                 orca_values["nozzle_temperature_initial_layer"] = [240]
                 flow_page.on_message({"type": "resume", "webview_locale": "ru-RU"})
@@ -588,7 +701,7 @@ class CollectionTests(unittest.TestCase):
                         "type": "route_message",
                         "route_id": 2,
                         "payload": {"type": "translation", "text": json.dumps(custom_translation)},
-                    }
+                    },
                 )
                 self.assertEqual(flow_page.messages[-1]["catalog"]["title"], "Проверка перевода")
                 self.assertEqual(
@@ -622,11 +735,13 @@ class CollectionTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(
-                    router.messages[-1]["payload"]["draft_errors"], {"deretract_speed_mm_s": error}
+                    router.messages[-1]["payload"]["draft_errors"],
+                    {"deretract_speed_mm_s": error},
                 )
                 flow_page.on_message({"type": "resume", "webview_locale": "ru-RU"})
                 self.assertEqual(
-                    flow_page.messages[-2]["draft_errors"], {"deretract_speed_mm_s": error}
+                    flow_page.messages[-2]["draft_errors"],
+                    {"deretract_speed_mm_s": error},
                 )
                 flow_page.on_message(live_edit | {"value": "0", "edit_id": 2})
                 self.assertIsNone(flow_page.messages[-1]["error"])
@@ -635,7 +750,7 @@ class CollectionTests(unittest.TestCase):
                 # Valid JSON still uses the same polygon geometry validator as calculation.
                 flow_page.on_message(
                     live_edit
-                    | {"key": "bed_polygon", "value": "[[0,0],[1,1],[0,1],[1,0]]", "edit_id": 3}
+                    | {"key": "bed_polygon", "value": "[[0,0],[1,1],[0,1],[1,0]]", "edit_id": 3},
                 )
                 polygon_error = flow_page.messages[-1]["error"]
                 assert polygon_error is not None
@@ -646,7 +761,7 @@ class CollectionTests(unittest.TestCase):
                         "key": "bed_polygon",
                         "value": "[[0,0],[220,0],[220,220],[0,220]]",
                         "edit_id": 4,
-                    }
+                    },
                 )
                 self.assertIsNone(flow_page.messages[-1]["error"])
                 flow_page.on_message(
@@ -671,27 +786,30 @@ class CollectionTests(unittest.TestCase):
                 )
                 router.on_message({"type": "open", "key": "pressure-advance"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "pressure-advance", "route_id": 1}
+                    router.messages[-1],
+                    {"type": "route", "key": "pressure-advance", "route_id": 1},
                 )
                 flow_page.on_message(
-                    {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "245"}
+                    {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "245"},
                 )
                 self.assertEqual(router.messages[-1]["route_id"], 2)
                 self.assertEqual(
-                    router.messages[-1]["payload"]["draft"], {"nozzle_temperature_c": "245"}
+                    router.messages[-1]["payload"]["draft"],
+                    {"nozzle_temperature_c": "245"},
                 )
                 # Hidden tabs can receive shared state, but cannot trigger actions in Orca.
                 message_count = len(router.messages)
                 storage_count = storage.call_count
                 router.on_message(
-                    {"type": "route_message", "route_id": 2, "payload": {"type": "generate"}}
+                    {"type": "route_message", "route_id": 2, "payload": {"type": "generate"}},
                 )
                 self.assertEqual(len(router.messages), message_count)
                 self.assertEqual(storage.call_count, storage_count)
 
                 router.on_message({"type": "open", "key": "max-flowrate"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "max-flowrate", "route_id": 2}
+                    router.messages[-1],
+                    {"type": "route", "key": "max-flowrate", "route_id": 2},
                 )
                 router.on_message(
                     {
@@ -701,24 +819,26 @@ class CollectionTests(unittest.TestCase):
                             "type": "check_settings",
                             "base_revision": updated_route["settings_revision"],
                         },
-                    }
+                    },
                 )
                 self.assertEqual(router.messages[-1]["payload"]["type"], "settings_check")
 
                 router.on_message({"type": "open", "key": "retraction"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "retraction", "route_id": 3}
+                    router.messages[-1],
+                    {"type": "route", "key": "retraction", "route_id": 3},
                 )
                 router.on_message(
                     {
                         "type": "route_message",
                         "route_id": 3,
                         "payload": {"type": "resume", "webview_locale": "ru-RU"},
-                    }
+                    },
                 )
                 state = router.messages[-1]["payload"]
                 self.assertEqual(
-                    state["methodology_url"], "https://k3d.tech/calibrations/retractions/"
+                    state["methodology_url"],
+                    "https://k3d.tech/calibrations/retractions/",
                 )
                 with patch("webbrowser.open_new_tab", return_value=True) as open_browser:
                     router.on_message(
@@ -726,7 +846,7 @@ class CollectionTests(unittest.TestCase):
                             "type": "route_message",
                             "route_id": 3,
                             "payload": {"type": "open_methodology", "url": "https://example.com"},
-                        }
+                        },
                     )
                     open_browser.assert_called_once_with(state["methodology_url"])
 
@@ -739,7 +859,7 @@ class CollectionTests(unittest.TestCase):
                             "key": "retract_length_top_mm",
                             "value": "0",
                         },
-                    }
+                    },
                 )
                 retract_page.on_message({"type": "resume", "webview_locale": "ru-RU"})
                 self.assertEqual(retract_page.messages[-2]["draft"], {"retract_length_top_mm": "0"})
@@ -748,11 +868,17 @@ class CollectionTests(unittest.TestCase):
                         "type": "inspect",
                         "webview_locale": "ru-RU",
                         "overrides": {"bed_temperature_c": 60, "retract_length_top_mm": "0"},
-                    }
+                    },
                 )
                 results = retract_page.messages[-1]
                 self.assertEqual(
-                    results["columns"], ["segment", "z", "retract_length", "retract_speed"]
+                    results["columns"],
+                    [
+                        "segment",
+                        "z",
+                        "retract_length",
+                        "retract_speed",
+                    ],
                 )
                 self.assertEqual(results["rows"][-1], [10, 27.25, 0, 30])
 
@@ -769,10 +895,10 @@ class CollectionTests(unittest.TestCase):
                             "language": "ru",
                             "webview_locale": "en-US",
                         },
-                    }
+                    },
                 )
                 run_storage = importlib.import_module(
-                    "k3d_kalibrators.accuracy.integration.storage"
+                    "k3d_kalibrators.accuracy.integration.storage",
                 ).AccuracyStorage(directory)
                 run = {
                     "id": "a" * 32,
@@ -795,7 +921,9 @@ class CollectionTests(unittest.TestCase):
                 run_storage.save_run(run)
                 router.on_message({"type": "open", "key": "max-flowrate"})
                 instance = SimpleNamespace(
-                    printable=True, id=lambda: 1, scaling_factor=Mock(return_value=(1, 1, 1))
+                    printable=True,
+                    id=lambda: 1,
+                    scaling_factor=Mock(return_value=(1, 1, 1)),
                 )
                 model_objects = [
                     SimpleNamespace(
@@ -804,7 +932,7 @@ class CollectionTests(unittest.TestCase):
                         config_value=Mock(return_value=None),
                         volumes=list,
                         instances=lambda: [instance],
-                    )
+                    ),
                 ]
                 router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
                 notify.assert_not_called()
@@ -820,7 +948,7 @@ class CollectionTests(unittest.TestCase):
                 accuracy_page.on_lifecycle_event(lifecycle.ObjectTransformed, None)
                 notify.assert_called_once()
                 accuracy_page.on_message(
-                    {"type": "language", "language": "auto", "webview_locale": "en-US"}
+                    {"type": "language", "language": "auto", "webview_locale": "en-US"},
                 )
                 fake_orca.host.app_info = lambda: {"language": "ru_RU"}
                 instance.scaling_factor.return_value = (1, 1, 1)
@@ -837,7 +965,7 @@ class CollectionTests(unittest.TestCase):
                 instance.scaling_factor.return_value = (1.02, 1.03, 2)
                 model_objects[0].config_value = {"extruder": 2}.get
                 model_objects[0].volumes = lambda: [
-                    SimpleNamespace(config_value=Mock(return_value=1))
+                    SimpleNamespace(config_value=Mock(return_value=1)),
                 ]
                 run_storage.write(
                     run_storage.path(marker, ".receipt.json"),
@@ -848,7 +976,7 @@ class CollectionTests(unittest.TestCase):
                                 "transform": [1.02, 0, 0, 0, 1.03, 0, 0, 0, 1, 10, 20, 15],
                                 "contour": 0,
                             },
-                        ]
+                        ],
                     },
                 )
 
@@ -862,7 +990,8 @@ class CollectionTests(unittest.TestCase):
 
                 export = Mock(side_effect=export_marked_project)
                 fake_orca.host.plater = lambda: SimpleNamespace(
-                    project_path=lambda: "renamed.3mf", export_3mf_copy=export
+                    project_path=lambda: "renamed.3mf",
+                    export_3mf_copy=export,
                 )
                 notify.reset_mock()
                 router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
@@ -877,7 +1006,7 @@ class CollectionTests(unittest.TestCase):
                     page: len(page.messages) for page in (pa_page, retract_page, accuracy_page)
                 }
                 flow_page.on_message(
-                    {"type": "language", "language": "en", "webview_locale": "ru-RU"}
+                    {"type": "language", "language": "en", "webview_locale": "ru-RU"},
                 )
                 self.assertEqual(
                     json.loads((directory / "language.json").read_text(encoding="utf-8"))[
@@ -890,21 +1019,22 @@ class CollectionTests(unittest.TestCase):
                         any(
                             message.get("type") == "state" and message.get("language") == "en"
                             for message in page.messages[before:]
-                        )
+                        ),
                     )
 
                 router.on_message({"type": "ready", "locale": "ru-RU"})
                 self.assertEqual(router.messages[-1]["type"], "choices")
                 router.on_message({"type": "open", "key": "max-flowrate"})
                 self.assertEqual(
-                    router.messages[-1], {"type": "route", "key": "max-flowrate", "route_id": 5}
+                    router.messages[-1],
+                    {"type": "route", "key": "max-flowrate", "route_id": 5},
                 )
                 message_count = len(router.messages)
                 router.on_message(
-                    {"type": "route_message", "route_id": 2, "payload": {"type": "generate"}}
+                    {"type": "route_message", "route_id": 2, "payload": {"type": "generate"}},
                 )
                 flow_page.on_message(
-                    {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "260"}
+                    {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "260"},
                 )
                 self.assertEqual(len(router.messages), message_count)
 

@@ -62,7 +62,7 @@ class SpliceTests(unittest.TestCase):
         for marker in (";LAYER_CHANGE", "; CHANGE_LAYER"):
             result = splice(sliced.replace(";LAYER_CHANGE", marker), body)
             self.assertTrue(
-                result.startswith("; total layer number: 3\r\n; max_z_height: 0.600\r\n")
+                result.startswith("; total layer number: 3\r\n; max_z_height: 0.600\r\n"),
             )
             self.assertTrue(result.endswith("; total layers count = 3\r\n"))
             self.assertIn("G1 Z26\nPRINT_END", result)
@@ -80,7 +80,8 @@ class SpliceTests(unittest.TestCase):
         )
         self.assertIn(compatible, splice(EXPORTED, body))
         bambu = EXPORTED.replace(";LAYER_CHANGE", "; CHANGE_LAYER").replace(
-            ";TYPE:Custom", "; FEATURE: Custom"
+            ";TYPE:Custom",
+            "; FEATURE: Custom",
         )
         self.assertIn(body, splice(bambu, body))
 
@@ -143,7 +144,10 @@ class ModelTests(unittest.TestCase):
     def test_writer_creates_a_3mf_with_the_object_name_and_extruder(self):
         with tempfile.TemporaryDirectory() as directory:
             path = write_placeholder(
-                directory, "k3d_max_flowrate_5-25_d2.3mf", (5.0, 5.0, 25.0, 40.0), extruder_slot=2
+                directory,
+                "k3d_max_flowrate_5-25_d2.3mf",
+                (5.0, 5.0, 25.0, 40.0),
+                extruder_slot=2,
             )
             self.assertTrue(path.is_file())
             self.assertEqual(path.name, "k3d_max_flowrate_5-25_d2.3mf")
@@ -185,7 +189,7 @@ class PipelineTests(unittest.TestCase):
         gcode_path.write_text(EXPORTED, encoding="utf-8")
 
         result = self.pipeline.execute(
-            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(gcode_path))
+            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(gcode_path)),
         )
 
         self.assertEqual(result, "success")
@@ -200,7 +204,7 @@ class PipelineTests(unittest.TestCase):
         gcode_path.write_text(EXPORTED, encoding="utf-8")
 
         self.pipeline.execute(
-            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(gcode_path))
+            SimpleNamespace(step="psGCodePostProcess", gcode_path=str(gcode_path)),
         )
 
         self.assertEqual(gcode_path.read_text(encoding="utf-8"), EXPORTED)

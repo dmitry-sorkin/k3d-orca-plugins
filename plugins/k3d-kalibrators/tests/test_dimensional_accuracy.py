@@ -42,7 +42,8 @@ class AccuracyTests(TestCase):
                 for row in self.calc.DIMENSIONS:
                     self.assertAlmostEqual(predicted[row.code], row.nominal_mm)
                 self.assertEqual(
-                    self.calc.calculate(readings, goal, False).correction.contour_mm, 0
+                    self.calc.calculate(readings, goal, False).correction.contour_mm,
+                    0,
                 )
 
     def test_zero_contour_removes_existing_orca_offset(self):
@@ -156,7 +157,13 @@ class AccuracyTests(TestCase):
             transforms.append('<item objectid="2" transform="0.8 0 0 0 0.8 0 0 0 1 50 45 15"/>')
             transforms.append('<item objectid="1" transform="1 0 0 0 1 0 0 0 1 280 100 15"/>')
             objects.append('<object id="2"><metadata key="name" value="cube.stl"/></object>')
-            plates = {1: [(1, 0), (2, 0)], 2: [(1, 1)]}
+            plates = {
+                1: [
+                    (1, 0),
+                    (2, 0),
+                ],
+                2: [(1, 1)],
+            }
         for plate_id, entries in plates.items():
             instances = "".join(
                 f'<model_instance><metadata key="object_id" value="{obj}"/>'
@@ -164,7 +171,7 @@ class AccuracyTests(TestCase):
                 for obj, idx in entries
             )
             objects.append(
-                f'<plate><metadata key="plater_id" value="{plate_id}"/>{instances}</plate>'
+                f'<plate><metadata key="plater_id" value="{plate_id}"/>{instances}</plate>',
             )
         vertices = '<vertex x="-15" y="-15" z="-15"/><vertex x="15" y="15" z="15"/>'
         meshes = "".join(
@@ -177,7 +184,8 @@ class AccuracyTests(TestCase):
                 f"<model><resources>{meshes}</resources><build>{''.join(transforms)}</build></model>",
             )
             archive.writestr(
-                "Metadata/model_settings.config", f"<config>{''.join(objects)}</config>"
+                "Metadata/model_settings.config",
+                f"<config>{''.join(objects)}</config>",
             )
             archive.writestr(
                 "Metadata/project_settings.config",
@@ -224,7 +232,8 @@ class AccuracyTests(TestCase):
             key = "f" * 32
             project.write(target, changes, receipt_id=key)
             storage.write(
-                storage.path(key, ".receipt.json"), {"path": str(target), "entries": changes}
+                storage.path(key, ".receipt.json"),
+                {"path": str(target), "entries": changes},
             )
             with ZipFile(target) as source, ZipFile(renamed, "w") as destination:
                 for name in source.namelist():
@@ -304,10 +313,18 @@ class AccuracyTests(TestCase):
                 plater=lambda: plater,
                 preset_bundle=lambda: bundle,
                 model=lambda: SimpleNamespace(
-                    objects=lambda: [object()], current_plate_index=lambda: 0
+                    objects=lambda: [object()],
+                    current_plate_index=lambda: 0,
                 ),
                 plugin=SimpleNamespace(storage=lambda: root),
-                ui=SimpleNamespace(message=Mock(side_effect=["no", "yes"])),
+                ui=SimpleNamespace(
+                    message=Mock(
+                        side_effect=[
+                            "no",
+                            "yes",
+                        ],
+                    ),
+                ),
             )
             events: list[dict[str, Any]] = []
             controller = self.controller.AccuracyController(events.append)
@@ -330,7 +347,7 @@ class AccuracyTests(TestCase):
                         "values": measured,
                         "goal": "absolute",
                         "use_contour": True,
-                    }
+                    },
                 )
                 self.assertAlmostEqual(events[-1]["run"]["correction"]["contour_mm"], 0.093)
                 self.assertIn("Material", events[-1]["note"])
@@ -360,7 +377,8 @@ class AccuracyTests(TestCase):
                 self.assertTrue(events[-1]["run"]["verified"])
                 self.assertIn("Material", events[-1]["note"])
                 self.assertEqual(
-                    json.loads(persisted.read_text(encoding="utf-8"))["after"], measured
+                    json.loads(persisted.read_text(encoding="utf-8"))["after"],
+                    measured,
                 )
                 controller.on_message({"type": "new"})
                 self.assertEqual(events[-1]["type"], "reset")

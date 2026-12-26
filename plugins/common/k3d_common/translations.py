@@ -32,7 +32,8 @@ def messages(
 def format_message(catalog: dict[str, str], key: str, **values: Any) -> str:
     """Substitute named tokens in a message, keeping unavailable tokens visible."""
     return FORMAT_TOKEN.sub(
-        lambda token: str(values.get(token[1], token[0])), catalog.get(key, key)
+        lambda token: str(values.get(token[1], token[0])),
+        catalog.get(key, key),
     )
 
 
@@ -71,7 +72,7 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> Translati
             ):
                 raise ValueError
             if set(FORMAT_TOKEN.findall(translated)) != set(
-                FORMAT_TOKEN.findall(catalogs["en"][key])
+                FORMAT_TOKEN.findall(catalogs["en"][key]),
             ):
                 raise ValueError
             validated[key] = translated

@@ -43,12 +43,18 @@ class Calibrator:
 
 
 MAX_FLOWRATE = Calibrator(
-    "max-flowrate", "K3D Max Flowrate", MaxFlowrateController, MAX_FLOWRATE_VIEW
+    "max-flowrate",
+    "K3D Max Flowrate",
+    MaxFlowrateController,
+    MAX_FLOWRATE_VIEW,
 )
 """The volumetric-flow calculator and its printable G-code generator."""
 
 PRESSURE_ADVANCE = Calibrator(
-    "pressure-advance", "K3D Pressure Advance", PressureAdvanceController, PRESSURE_ADVANCE_VIEW
+    "pressure-advance",
+    "K3D Pressure Advance",
+    PressureAdvanceController,
+    PRESSURE_ADVANCE_VIEW,
 )
 """The Pressure Advance tower calculator and its additional calibration goals."""
 

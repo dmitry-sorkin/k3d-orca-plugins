@@ -51,7 +51,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument(
-        "--out", type=Path, help="Output directory (default: build/wheels/<project>)"
+        "--out",
+        type=Path,
+        help="Output directory (default: build/wheels/<project>)",
     )
     arguments = parser.parse_args()
     output = arguments.out or ROOT / "build" / "wheels" / arguments.plugin.resolve().name

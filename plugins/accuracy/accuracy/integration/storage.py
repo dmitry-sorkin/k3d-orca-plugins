@@ -54,7 +54,8 @@ class AccuracyStorage:
         temporary = path.with_name(f".{uuid4().hex}.tmp")
         try:
             temporary.write_text(
-                json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8"
+                json.dumps(value, ensure_ascii=False, allow_nan=False),
+                encoding="utf-8",
             )
             temporary.replace(path)
         finally:

@@ -29,7 +29,12 @@ class CollisionVolume:
     maximum_z_mm: float = inf
 
     def touches(
-        self, start_xy: Point, end_xy: Point, start_z: float | None, end_z: float, radius_mm: float
+        self,
+        start_xy: Point,
+        end_xy: Point,
+        start_z: float | None,
+        end_z: float,
+        radius_mm: float,
     ) -> bool:
         """Check the part of the segment inside the volume's height interval.
 
@@ -42,7 +47,7 @@ class CollisionVolume:
         else:
             delta_z = end_z - start_z
             fractions = sorted(
-                ((self.minimum_z_mm - start_z) / delta_z, (self.maximum_z_mm - start_z) / delta_z)
+                ((self.minimum_z_mm - start_z) / delta_z, (self.maximum_z_mm - start_z) / delta_z),
             )
             low, high = max(0.0, fractions[0]), min(1.0, fractions[1])
             if low > high:
@@ -100,5 +105,8 @@ class Workspace:
             for volume in self.collision_volumes
         ):
             raise CalibrationError(
-                "error.motion_collision", x=x, y=y, z=z if z is not None else "?"
+                "error.motion_collision",
+                x=x,
+                y=y,
+                z=z if z is not None else "?",
             )

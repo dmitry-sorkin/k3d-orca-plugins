@@ -97,7 +97,7 @@ class MaxFlowrateController(WizardController):
                 "plate_own_only": own_only,
                 "pipeline": ready,
                 "poll": bool(message.get("poll")),
-            }
+            },
         )
 
     @override
@@ -145,7 +145,7 @@ class MaxFlowrateController(WizardController):
                     "ok": False,
                     "unsupported": True,
                     "error": str(error),
-                }
+                },
             )
             return
         except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
@@ -154,7 +154,7 @@ class MaxFlowrateController(WizardController):
                     "type": "analysis_saved",
                     "ok": False,
                     "error": str(error) or type(error).__name__,
-                }
+                },
             )
             return
         if path is None:
@@ -178,7 +178,7 @@ class MaxFlowrateController(WizardController):
                     "ok": False,
                     "unsupported": True,
                     "error": str(error),
-                }
+                },
             )
             return
         except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
@@ -187,7 +187,7 @@ class MaxFlowrateController(WizardController):
                     "type": "analysis_image_saved",
                     "ok": False,
                     "error": str(error) or type(error).__name__,
-                }
+                },
             )
             return
         if path is None:
@@ -206,7 +206,7 @@ class MaxFlowrateController(WizardController):
                     "ok": False,
                     "unsupported": True,
                     "error": str(error),
-                }
+                },
             )
             return
         except Exception as error:  # noqa: BLE001 - file/dialog failures must reach the page
@@ -215,14 +215,14 @@ class MaxFlowrateController(WizardController):
                     "type": "analysis_load",
                     "ok": False,
                     "error": str(error) or type(error).__name__,
-                }
+                },
             )
             return
         if result is None:
             self.post_message({"type": "analysis_load", "ok": False, "cancelled": True})
             return
         self.post_message(
-            {"type": "analysis_load", "ok": True, "path": result.path, "content": result.content}
+            {"type": "analysis_load", "ok": True, "path": result.path, "content": result.content},
         )
 
     @override
@@ -247,11 +247,17 @@ class MaxFlowrateController(WizardController):
         # The slicer writes the machine start and end G-code, so the plugin only
         # renders the test body that replaces the sliced model motion.
         self.body_gcode = self.render_test_body(
-            settings, plan, object_definition, workspace, snapshot
+            settings,
+            plan,
+            object_definition,
+            workspace,
+            snapshot,
         )
         self.footprint = plan.footprint()
         self.model_name = model_name(
-            settings.start_flow_mm3_s, settings.end_flow_mm3_s, settings.flow_step_mm3_s
+            settings.start_flow_mm3_s,
+            settings.end_flow_mm3_s,
+            settings.flow_step_mm3_s,
         )
         self.extruder_slot = snapshot.filament_index + 1
         rows = tuple(
@@ -284,7 +290,8 @@ class MaxFlowrateController(WizardController):
             self.body_gcode,
             prefix,
             ResultTable(
-                ("number", "flow", "cross_section", "width", "height", "speed"), rows + omitted_rows
+                ("number", "flow", "cross_section", "width", "height", "speed"),
+                rows + omitted_rows,
             ),
             omitted_count=plan.omitted_count,
             extra={
@@ -335,7 +342,10 @@ class MaxFlowrateController(WizardController):
         if footprint is None or not self.model_name:
             raise RuntimeError("The calibration footprint is unknown")
         placeholder = write_placeholder(
-            orca.host.plugin.storage(), self.model_name, footprint, extruder_slot=self.extruder_slot
+            orca.host.plugin.storage(),
+            self.model_name,
+            footprint,
+            extruder_slot=self.extruder_slot,
         )
         open_in_current_orca(placeholder)
         self.post_message({"type": "preparation", "prepared": True})
@@ -345,5 +355,5 @@ class MaxFlowrateController(WizardController):
                 "message": format_message(catalog, "wizard.generate.done"),
                 "hint": format_message(catalog, "wizard.generate.hint"),
                 "path": str(placeholder),
-            }
+            },
         )

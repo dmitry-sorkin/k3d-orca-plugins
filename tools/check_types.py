@@ -17,7 +17,7 @@ def check() -> int:
         command = [
             str(
                 Path(sys.executable).parent
-                / ("pyrefly.exe" if sys.platform == "win32" else "pyrefly")
+                / ("pyrefly.exe" if sys.platform == "win32" else "pyrefly"),
             ),
             "check",
             "--config",
@@ -42,7 +42,12 @@ def check() -> int:
             ],
         ]
         checks.extend(
-            [*command, "--python-platform", platform, *modules]
+            [
+                *command,
+                "--python-platform",
+                platform,
+                *modules,
+            ]
             for platform in ("linux", "darwin", "win32")
         )
         results = [

@@ -124,7 +124,9 @@ def splice(exported: str, body: str) -> str:
                 head,
             )
             head = re.sub(
-                r"(?m)^; max_z_height: [\d.]+(?=\r?$)", f"; max_z_height: {layers[-1]}", head
+                r"(?m)^; max_z_height: [\d.]+(?=\r?$)",
+                f"; max_z_height: {layers[-1]}",
+                head,
             )
             tail = re.sub(
                 r"(?m)^; total layers count = \d+(?=\r?$)",

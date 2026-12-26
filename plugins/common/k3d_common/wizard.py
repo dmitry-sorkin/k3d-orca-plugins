@@ -95,7 +95,8 @@ class WizardController(CalibrationController):
         return CalibrationController.localized_error(error, catalog)
 
     def logged_reply(
-        self, post: Callable[[dict[str, Any]], None]
+        self,
+        post: Callable[[dict[str, Any]], None],
     ) -> Callable[[dict[str, Any]], None]:
         """Return a callback that logs the reply type and then sends it."""
 
@@ -146,7 +147,7 @@ class WizardController(CalibrationController):
                         "message": format_message(catalog, "wizard.plate.error"),
                         "hint": str(error) or type(error).__name__,
                         **extra,
-                    }
+                    },
                 )
                 return
             self.post_message(
@@ -156,11 +157,12 @@ class WizardController(CalibrationController):
                     "ok": empty,
                     "plate_own_only": own_only,
                     "message": format_message(
-                        catalog, "wizard.plate.ok" if empty else "wizard.plate.error"
+                        catalog,
+                        "wizard.plate.ok" if empty else "wizard.plate.error",
                     ),
                     "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
                     **extra,
-                }
+                },
             )
             return
         try:
@@ -174,7 +176,7 @@ class WizardController(CalibrationController):
                     "message": format_message(catalog, "wizard.pipeline.error"),
                     "hint": str(error) or type(error).__name__,
                     **extra,
-                }
+                },
             )
             return
         self.post_message(
@@ -183,11 +185,12 @@ class WizardController(CalibrationController):
                 "step": "pipeline",
                 "ok": ready,
                 "message": format_message(
-                    catalog, "wizard.pipeline.ok" if ready else "wizard.pipeline.error"
+                    catalog,
+                    "wizard.pipeline.ok" if ready else "wizard.pipeline.error",
                 ),
                 "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
                 **extra,
-            }
+            },
         )
 
     def confirm_ready(self, catalog: dict[str, str]) -> bool:
@@ -209,7 +212,7 @@ class WizardController(CalibrationController):
                     "ok": False,
                     "message": format_message(catalog, "wizard.plate.occupied"),
                     "hint": format_message(catalog, "wizard.plate.hint"),
-                }
+                },
             )
             return False
         try:
@@ -224,7 +227,7 @@ class WizardController(CalibrationController):
                     "ok": False,
                     "message": format_message(catalog, "wizard.pipeline.changed"),
                     "hint": format_message(catalog, "wizard.pipeline.hint"),
-                }
+                },
             )
             return False
         return True

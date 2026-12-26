@@ -48,7 +48,7 @@ class CollectionHook(BuildHookInterface[BuilderConfig]):
         self.staging = TemporaryDirectory()
         stamp = Path(self.staging.name) / "build_info.py"
         build_id = self.config.get("build-id") or datetime.now(UTC).astimezone().strftime(
-            "%d%m%Y%H%M"
+            "%d%m%Y%H%M",
         )
         stamp.write_text(
             f'"""Generated build stamp."""\n\nBUILD_ID = {json.dumps(build_id)}\n'

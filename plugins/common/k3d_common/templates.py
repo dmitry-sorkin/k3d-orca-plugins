@@ -34,7 +34,8 @@ BED_KEYS = {
 }
 TEMPLATE_TOKEN = re.compile(r"\{[^{}\n]*\}|\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]|\$[A-Za-z_]\w*")
 TEMPERATURE_REFERENCE = re.compile(
-    r"([a-z_]\w*)(?:\s*\[\s*(?:\d+|initial_extruder)\s*\])?", re.IGNORECASE
+    r"([a-z_]\w*)(?:\s*\[\s*(?:\d+|initial_extruder)\s*\])?",
+    re.IGNORECASE,
 )
 
 
@@ -82,7 +83,8 @@ def render_template(
             str(settings.chamber_temperature_c),
         ),
         **dict.fromkeys(
-            ("initial_extruder", "current_extruder", "initial_no_support_extruder"), str(tool_index)
+            ("initial_extruder", "current_extruder", "initial_no_support_extruder"),
+            str(tool_index),
         ),
         "initial_filament": str(filament_index),
     }

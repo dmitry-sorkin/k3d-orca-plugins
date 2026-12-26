@@ -150,8 +150,9 @@ def steps(lower: float, upper: float, count: int, places: int) -> tuple[float, .
     return tuple(
         float(
             (start + (end - start) * index / (count - 1)).quantize(
-                precision, rounding=ROUND_HALF_UP
-            )
+                precision,
+                rounding=ROUND_HALF_UP,
+            ),
         )
         for index in range(count)
     )
@@ -246,7 +247,8 @@ def _plan_faces(
         # it has only this much distance to accelerate from, or brake to, it.
         slow_boundary_mm_s = min(slow_mm_s, axis_speed_mm_s)
         reachable_speed_mm_s = min(
-            axis_speed_mm_s, sqrt(slow_boundary_mm_s**2 + 2 * acceleration_mm_s2 * fast_length_mm)
+            axis_speed_mm_s,
+            sqrt(slow_boundary_mm_s**2 + 2 * acceleration_mm_s2 * fast_length_mm),
         )
         faces.append(
             Face(
@@ -258,7 +260,7 @@ def _plan_faces(
                 value,
                 fast_mm_s * extrusion_area_mm2,
                 reachable_speed_mm_s,
-            )
+            ),
         )
     return faces
 
@@ -299,7 +301,10 @@ def _coefficients(settings: Settings, layer_count: int) -> tuple[float, ...]:
         raise
 
     coefficients = steps(
-        settings.pa_start, settings.pa_end, settings.segment_count, PRESSURE_ADVANCE_DECIMAL_PLACES
+        settings.pa_start,
+        settings.pa_end,
+        settings.segment_count,
+        PRESSURE_ADVANCE_DECIMAL_PLACES,
     )
     if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
         raise CalibrationError("error.pa_resolution", "pa_step")
@@ -326,12 +331,14 @@ def make_plan(
     width_scale, height_scale = (1.5, 0.75) if settings.goal == Goal.FLOW else (1.05, 0.5)
     wall_width_mm = rounded(settings.nozzle_diameter_mm * width_scale, 2)
     layer_height_mm = min(
-        settings.layer_height_limit_mm, rounded(settings.nozzle_diameter_mm * height_scale, 2)
+        settings.layer_height_limit_mm,
+        rounded(settings.nozzle_diameter_mm * height_scale, 2),
     )
     if layer_height_mm + settings.z_offset_mm <= 0:
         raise CalibrationError("error.bed_or_z", "z_offset_mm")
     layers_per_segment = max(
-        5, int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm)))
+        5,
+        int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm))),
     )
     layer_count = layers_per_segment * settings.segment_count
     total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
@@ -363,7 +370,8 @@ def make_plan(
         # Inner perimeters have shorter sides than the outer perimeter.
         fast_portion_allowance_mm = (2 * settings.perimeter_count - 1) * wall_width_mm
         tower_width_mm = max(
-            tower_width_mm, 4 * ramp_mm + settings.slow_line_length_mm + fast_portion_allowance_mm
+            tower_width_mm,
+            4 * ramp_mm + settings.slow_line_length_mm + fast_portion_allowance_mm,
         )
 
     faces = _plan_faces(

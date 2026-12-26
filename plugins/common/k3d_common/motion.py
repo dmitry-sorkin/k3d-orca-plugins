@@ -20,7 +20,10 @@ def commanded_speed_mm_s(speed_mm_s: float) -> float:
 
 
 def _extrusion_length(
-    x: float | None, y: float | None, end_x: float | None, end_y: float | None
+    x: float | None,
+    y: float | None,
+    end_x: float | None,
+    end_y: float | None,
 ) -> float:
     if x is None or y is None or end_x is None or end_y is None:
         raise CalibrationError("error.motion_coordinate")
@@ -123,7 +126,9 @@ class MotionWriter:
         ]
         if coordinates and self.workspace is not None:
             self.workspace.validate_move(
-                last_command, commanded, bead_radius_mm=bead.width_mm / 2 if bead else 0.0
+                last_command,
+                commanded,
+                bead_radius_mm=bead.width_mm / 2 if bead else 0.0,
             )
         start_x, start_y, start_z = previous
         end_x = start_x if x is None else x
@@ -145,7 +150,7 @@ class MotionWriter:
         """Append an E-only move at the given mm/s, skipping zero displacement."""
         if displacement_mm:
             self.lines.append(
-                f"G1 {self.extrusion_word(displacement_mm)} {feedrate_word(speed_mm_s)}"
+                f"G1 {self.extrusion_word(displacement_mm)} {feedrate_word(speed_mm_s)}",
             )
 
 

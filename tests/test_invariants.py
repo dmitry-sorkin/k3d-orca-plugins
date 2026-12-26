@@ -23,10 +23,17 @@ def test_feedrate_round_trip(plugin: None, speed: float) -> None:
 
 
 @given(
-    x=st.integers(1, 200), y=st.integers(1, 200), flow=st.integers(25, 150), relative=st.booleans()
+    x=st.integers(1, 200),
+    y=st.integers(1, 200),
+    flow=st.integers(25, 150),
+    relative=st.booleans(),
 )
 def test_deposition_conserves_volume(
-    plugin: None, x: int, y: int, flow: int, relative: bool
+    plugin: None,
+    x: int,
+    y: int,
+    flow: int,
+    relative: bool,
 ) -> None:
     from k3d_kalibrators.common.extrusion import Bead
     from k3d_kalibrators.common.motion import MotionWriter
@@ -39,13 +46,17 @@ def test_deposition_conserves_volume(
         filament_mm = float(writer.lines[-1].split(" E")[1].split()[0])
         deposited = hypot(x, y) * (0.25 * 0.2 + pi * 0.1**2) * flow / 100
         assert filament_mm * pi * (1.75 / 2) ** 2 == pytest.approx(
-            deposited * (1 if relative else count), abs=0.000013
+            deposited * (1 if relative else count),
+            abs=0.000013,
         )
 
 
 @given(low=st.integers(0, 1000), high=st.integers(0, 1000), count=st.integers(2, 80))
 def test_pressure_steps_include_sorted_endpoints(
-    plugin: None, low: int, high: int, count: int
+    plugin: None,
+    low: int,
+    high: int,
+    count: int,
 ) -> None:
     from k3d_kalibrators.pressure_advance.domain.calibration import steps
 
@@ -57,7 +68,10 @@ def test_pressure_steps_include_sorted_endpoints(
 
 @given(width=st.integers(10, 500), depth=st.integers(10, 500), padding=st.integers(1, 4))
 def test_bed_contains_inner_but_not_expanded_footprint(
-    plugin: None, width: int, depth: int, padding: int
+    plugin: None,
+    width: int,
+    depth: int,
+    padding: int,
 ) -> None:
     from k3d_kalibrators.common.geometry import Bed, Rectangle, bounds
 
@@ -67,7 +81,14 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     assert not bed.contains(bounds(rectangle.corners(), padding))
 
 
-@pytest.mark.parametrize("invalid", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+    ],
+)
 def test_bad_moves_never_advance_the_writer(plugin: None, invalid: float) -> None:
     from k3d_kalibrators.common.errors import CalibrationError
     from k3d_kalibrators.common.extrusion import Bead
@@ -87,11 +108,32 @@ def test_bad_moves_never_advance_the_writer(plugin: None, invalid: float) -> Non
     "points",
     [
         [],
-        [[0, 0], [1], [2, 2]],
-        [[0, 0], [1, float("nan")], [2, 2]],
-        [[0, 0], [1, 1], [0, 0]],
-        [[0, 0], [1, 1], [2, 2]],
-        [[0, 0], [1, 2], [0, 2], [2, 0]],
+        [
+            [0, 0],
+            [1],
+            [2, 2],
+        ],
+        [
+            [0, 0],
+            [1, float("nan")],
+            [2, 2],
+        ],
+        [
+            [0, 0],
+            [1, 1],
+            [0, 0],
+        ],
+        [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [0, 0],
+            [1, 2],
+            [0, 2],
+            [2, 0],
+        ],
     ],
 )
 def test_bad_bed_boundaries(plugin: None, points: list[list[float]]) -> None:
@@ -115,7 +157,10 @@ def test_bad_bed_boundaries(plugin: None, points: list[list[float]]) -> None:
     ],
 )
 def test_form_rejects_malformed_input(
-    plugin: None, key: str, kind: str, value: str | int | list[list[int]] | None
+    plugin: None,
+    key: str,
+    kind: str,
+    value: str | int | list[list[int]] | None,
 ) -> None:
     from k3d_kalibrators.common.errors import CalibrationError
     from k3d_kalibrators.common.forms import Field, parse_field
@@ -140,7 +185,10 @@ def test_collision_ranges_are_clipped_or_rejected(plugin: None) -> None:
     assert workspace_from_config(bed, 20, config, 1).collision_volumes == ()
     with pytest.raises(CalibrationError, match="orca_geometry"):
         workspace_from_config(
-            bed, 20, {"bed_exclude_volume_mode": "invalid", "bed_exclude_volumes": area}, 0
+            bed,
+            20,
+            {"bed_exclude_volume_mode": "invalid", "bed_exclude_volumes": area},
+            0,
         )
 
 
@@ -156,7 +204,17 @@ def test_receipts_require_unambiguous_position_and_valid_scale(plugin: None) -> 
     transform = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 30.0, 40.0, 1.0)
     entry = {"name": "test", "transform": transform}
     assert receipt_entry([entry], "test", transform[9:]) == entry
-    assert receipt_entry([entry, entry], "test", transform[9:]) is None
+    assert (
+        receipt_entry(
+            [
+                entry,
+                entry,
+            ],
+            "test",
+            transform[9:],
+        )
+        is None
+    )
     assert receipt_entry([entry], "test", transform[9:11]) is None
     assert not same_scale((1, 1), (1, 1, 1))
     with pytest.raises(ProjectError, match="transform"):

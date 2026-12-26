@@ -18,7 +18,7 @@ def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
     sources = {path: src for path, src in package_files().items() if src.suffix in extensions}
     with ZipFile(wheel) as archive:
         assert {path for path in archive.namelist() if path.startswith(f"{PACKAGE}/")} == set(
-            sources
+            sources,
         )
         for path, source in sources.items():
             if path == f"{PACKAGE}/common/build_info.py":

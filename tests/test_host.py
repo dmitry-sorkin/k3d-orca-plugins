@@ -7,7 +7,14 @@ from unittest.mock import patch
 import pytest
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "cp1251"])
+@pytest.mark.parametrize(
+    "encoding",
+    [
+        "utf-8-sig",
+        "utf-16",
+        "cp1251",
+    ],
+)
 def test_open_spreadsheet_uses_export_encoding(plugin: None, tmp_path: Path, encoding: str) -> None:
     from k3d_kalibrators.max_flowrate.ui import save_dialog
 
@@ -35,7 +42,9 @@ def test_dialog_cancellation_and_file_formats(plugin: None, tmp_path: Path) -> N
 
 
 def test_preview_uses_its_own_profile(
-    plugin: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    plugin: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from k3d_kalibrators.common import preview
 
@@ -48,7 +57,12 @@ def test_preview_uses_its_own_profile(
     with patch.object(preview.subprocess, "Popen") as launch:
         preview.open_in_separate_preview(job, data)
         launch.assert_called_once_with(
-            [str(executable.resolve()), "--datadir", str(data), str(job)]
+            [
+                str(executable.resolve()),
+                "--datadir",
+                str(data),
+                str(job),
+            ],
         )
         launch.side_effect = OSError
         with pytest.raises(RuntimeError, match="Could not start"):
@@ -92,13 +106,15 @@ def test_profile_poll_handles_unavailable_host(plugin: None) -> None:
             "plate_own_only": False,
             "pipeline": False,
             "poll": True,
-        }
+        },
     )
     controller.disconnect()
 
 
 def test_platform_preview_commands(
-    plugin: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    plugin: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from k3d_kalibrators.common import preview
 
@@ -112,12 +128,18 @@ def test_platform_preview_commands(
     with patch.object(preview.subprocess, "Popen") as launch:
         preview.open_in_separate_preview(tmp_path / "job.gcode", tmp_path)
         launch.assert_called_once_with(
-            [sys.executable, "--datadir", str(tmp_path), str(tmp_path / "job.gcode")]
+            [
+                sys.executable,
+                "--datadir",
+                str(tmp_path),
+                str(tmp_path / "job.gcode"),
+            ],
         )
 
 
 def test_profile_refresh_does_not_rewrite_language_preferences(
-    plugin: None, tmp_path: Path
+    plugin: None,
+    tmp_path: Path,
 ) -> None:
     from k3d_kalibrators.common.preferences import TranslationPreferences
 
@@ -152,7 +174,10 @@ def test_profile_switch_rejects_a_missing_tool_before_falling_back(plugin: None)
     controller = MaxFlowrateController(Mock(), session)
     session.tool_index = 1
     with patch.object(
-        orca, "host", SimpleNamespace(preset_bundle=Mock(return_value=bundle)), create=True
+        orca,
+        "host",
+        SimpleNamespace(preset_bundle=Mock(return_value=bundle)),
+        create=True,
     ):
         with pytest.raises(CalibrationError, match=r"error\.tool"):
             controller._action_snapshot("generate", {})

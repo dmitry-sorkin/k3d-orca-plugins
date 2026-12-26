@@ -116,7 +116,16 @@ def box_triangles(
         "111": (x1, y1, z1),
         "011": (x0, y1, z1),
     }
-    order = ["000", "100", "110", "010", "001", "101", "111", "011"]
+    order = [
+        "000",
+        "100",
+        "110",
+        "010",
+        "001",
+        "101",
+        "111",
+        "011",
+    ]
     index = {key: position for position, key in enumerate(order)}
     vertices = [corners[key] for key in order]
     triangles = [(index[a], index[b], index[c]) for a, b, c in BOX_FACES]
@@ -146,7 +155,10 @@ def write_placeholder(
         f'          <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles
     )
     model = MODEL_TEMPLATE.format(
-        title=name, name=name, vertices=vertex_text, triangles=triangle_text
+        title=name,
+        name=name,
+        vertices=vertex_text,
+        triangles=triangle_text,
     )
     settings = SETTINGS_TEMPLATE.format(name=name, extruder=max(1, extruder_slot))
     # The object name may already end with .3mf: that tail is a marker the

@@ -18,7 +18,10 @@ def render() -> None:
         bundle = Mock()
         bundle.current_printer_preset.return_value.name = "K3D"
         bundle.current_process_preset.return_value.name = "0.2 mm"
-        bundle.current_filament_preset_names.return_value = ["PLA", "PETG"]
+        bundle.current_filament_preset_names.return_value = [
+            "PLA",
+            "PETG",
+        ]
         bundle.full_config_value.side_effect = {
             "nozzle_diameter": [0.4, 0.6],
             "filament_map": [1, 2],

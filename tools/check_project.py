@@ -60,7 +60,7 @@ def check_annotations(path: Path, tree: ast.Module) -> None:
             annotation = node.returns
         if annotation and re.search(r"\bobject\b", ast.unparse(annotation)):
             raise ValueError(
-                f"{path}:{annotation.lineno}: use a specific type or Any at a dynamic boundary"
+                f"{path}:{annotation.lineno}: use a specific type or Any at a dynamic boundary",
             )
     with path.open("rb") as stream:
         for token in tokenize.tokenize(stream.readline):
@@ -123,7 +123,11 @@ def check_assets() -> None:
         mismatch = sorted(key for key in en.keys() | ru.keys() if en.get(key) != ru.get(key))
         if mismatch:
             raise ValueError(f"{directory}: locale keys or placeholders differ for {mismatch}")
-    for path in [*ROOT.glob("*.md"), *ROOT.glob("docs/**/*.md"), *ROOT.glob("plugins/**/*.md")]:
+    for path in [
+        *ROOT.glob("*.md"),
+        *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob("plugins/**/*.md"),
+    ]:
         for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
             url = urlsplit(link)
             if url.scheme or url.netloc or not url.path or url.path == "../../releases":

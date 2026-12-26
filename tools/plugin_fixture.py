@@ -43,7 +43,14 @@ def installed_plugin() -> Generator[SimpleNamespace, None, None]:
 
         with (
             patch.dict(sys.modules, {"orca": orca}),
-            patch.object(sys, "path", [str(installed), *sys.path]),
+            patch.object(
+                sys,
+                "path",
+                [
+                    str(installed),
+                    *sys.path,
+                ],
+            ),
         ):
             for module in list(sys.modules):
                 if module == "k3d_kalibrators" or module.startswith("k3d_kalibrators."):

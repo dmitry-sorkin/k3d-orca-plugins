@@ -65,7 +65,7 @@ class Correction:
                 float(Decimal(str(self.scale_x)).quantize(scale_places, rounding=ROUND_HALF_UP)),
                 float(Decimal(str(self.scale_y)).quantize(scale_places, rounding=ROUND_HALF_UP)),
                 float(
-                    Decimal(str(self.contour_mm)).quantize(contour_places, rounding=ROUND_HALF_UP)
+                    Decimal(str(self.contour_mm)).quantize(contour_places, rounding=ROUND_HALF_UP),
                 )
                 or 0.0,
             )
@@ -92,7 +92,9 @@ def measurements(values: Mapping[str, Any]) -> dict[str, float]:
 
 
 def predict_dimensions(
-    values: Mapping[str, float], correction: Correction, baseline_contour_mm: float
+    values: Mapping[str, float],
+    correction: Correction,
+    baseline_contour_mm: float,
 ) -> dict[str, float]:
     """Apply a correction in printer axes and require positive finite dimensions."""
     result = {}
@@ -109,7 +111,9 @@ def predict_dimensions(
 
 
 def correction_for_orca(
-    correction: Correction, values: Mapping[str, float], baseline_contour_mm: float
+    correction: Correction,
+    values: Mapping[str, float],
+    baseline_contour_mm: float,
 ) -> Correction:
     """Validate the actual rounded settings against the first-print measurements."""
     rounded = correction.rounded_for_orca()
@@ -118,7 +122,11 @@ def correction_for_orca(
 
 
 def _axis_scale(
-    values: Mapping[str, float], axis: str, goal: str, use_contour: bool, baseline_contour_mm: float
+    values: Mapping[str, float],
+    axis: str,
+    goal: str,
+    use_contour: bool,
+    baseline_contour_mm: float,
 ) -> float:
     dimensions = [
         item
@@ -135,7 +143,7 @@ def _axis_scale(
                 "absolute": absolute_weight,
                 "relative": relative_weight,
                 "balanced": (absolute_weight + relative_weight) / 2,
-            }[goal]
+            }[goal],
         )
     references = [
         item.nominal_mm
@@ -166,7 +174,10 @@ class Calculation:
 
 
 def calculate(
-    values: Mapping[str, float], goal: str, use_contour: bool, baseline_contour_mm: float = 0.0
+    values: Mapping[str, float],
+    goal: str,
+    use_contour: bool,
+    baseline_contour_mm: float = 0.0,
 ) -> Calculation:
     """Return the workbook correction and the ten theoretical dimensions.
 

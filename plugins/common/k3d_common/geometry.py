@@ -46,7 +46,10 @@ def bounds(points: tuple[Point, ...], padding_mm: float) -> Rectangle:
     """Return an XY bounding box expanded by the bead radius."""
     x, y = zip(*points, strict=True)
     return Rectangle(
-        min(x) - padding_mm, min(y) - padding_mm, max(x) + padding_mm, max(y) + padding_mm
+        min(x) - padding_mm,
+        min(y) - padding_mm,
+        max(x) + padding_mm,
+        max(y) + padding_mm,
     )
 
 
@@ -76,7 +79,10 @@ def contains_point(points: Polygon, x: float, y: float) -> bool:
 
 
 def segment_crossings(
-    start: Point, end: Point, edge_start: Point, edge_end: Point
+    start: Point,
+    end: Point,
+    edge_start: Point,
+    edge_end: Point,
 ) -> tuple[float, ...]:
     """Return the fractions along a segment where it intersects a closed edge.
 
@@ -117,12 +123,14 @@ def contains_segment(polygon: Polygon, start: Point, end: Point) -> bool:
                 for edge in polygon_edges(polygon)
                 for fraction in segment_crossings(start, end, *edge)
             ),
-        }
+        },
     )
     dx, dy = end[0] - start[0], end[1] - start[1]
     return all(
         contains_point(
-            polygon, start[0] + dx * (left + right) / 2, start[1] + dy * (left + right) / 2
+            polygon,
+            start[0] + dx * (left + right) / 2,
+            start[1] + dy * (left + right) / 2,
         )
         for left, right in pairwise(fractions)
     )

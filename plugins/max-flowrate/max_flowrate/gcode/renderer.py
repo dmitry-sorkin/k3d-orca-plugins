@@ -43,7 +43,11 @@ def generate_gcode(
     """
     firmware = FIRMWARES[settings.firmware]
     start = render_template(
-        settings.start_gcode, settings, tool_index, filament_index, "start_gcode"
+        settings.start_gcode,
+        settings,
+        tool_index,
+        filament_index,
+        "start_gcode",
     )
     end = render_template(settings.end_gcode, settings, tool_index, filament_index, "end_gcode")
     # Orca 2.5.2 scans comments for its producer name as a substring. Mentioning
@@ -61,7 +65,7 @@ def generate_gcode(
             workspace=workspace,
             tool_index=tool_index,
             tool_count=tool_count,
-        ).splitlines()
+        ).splitlines(),
     )
     lines.extend(("; FEATURE: Custom", *end))
     lines.extend(sample_mapping(plan))
@@ -82,7 +86,10 @@ def header_lines(settings: Settings, plan: Plan) -> list[str]:
 
 def sample_mapping(plan: Plan) -> list[str]:
     """Map each nominal flow step to the flow actually commanded in its moves."""
-    lines = ["", "; Sample mapping [mm^3/s], nominal -> commanded"]
+    lines = [
+        "",
+        "; Sample mapping [mm^3/s], nominal -> commanded",
+    ]
     for number, sample in enumerate(plan.samples, 1):
         lines.append(f"; {number}: {sample.nominal_flow_mm3_s:g} -> {sample.actual_flow_mm3_s:.3f}")
     return lines
@@ -119,7 +126,7 @@ def render_body(
             if settings.relative_extrusion
             else "M82 ; Absolute E coordinates",
             "G92 E0 ; Reset the extruder coordinate",
-        )
+        ),
     )
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
 
@@ -139,7 +146,9 @@ def render_body(
     writer.retract(False)
     writer.move(x=purge_x_mm + plan.purge_leg_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead)
     writer.move(
-        y=purge_y_mm + purge_bead.width_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead
+        y=purge_y_mm + purge_bead.width_mm,
+        speed_mm_s=purge_bead.speed_mm_s,
+        bead=purge_bead,
     )
     writer.move(x=purge_x_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead)
 
@@ -150,7 +159,10 @@ def render_body(
         lines.extend(preview_tags(bead, sample_z_mm))
         writer.retract(True)
         writer.move(
-            x=sample.start_x_mm, y=sample.start_y_mm, z=sample_z_mm, speed_mm_s=travel_speed_mm_s
+            x=sample.start_x_mm,
+            y=sample.start_y_mm,
+            z=sample_z_mm,
+            speed_mm_s=travel_speed_mm_s,
         )
         writer.retract(False)
         for lane in range(sample.line_count):

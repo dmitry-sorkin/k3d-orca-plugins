@@ -56,7 +56,8 @@ def field_schema() -> list[dict[str, Any]]:
 
 
 def resolve_fields(
-    orca_values: dict[str, tuple[Any, str]], overrides: dict[str, Any]
+    orca_values: dict[str, tuple[Any, str]],
+    overrides: dict[str, Any],
 ) -> ResolvedFields:
     """Apply manual values, Orca profile settings and Max Flowrate defaults."""
     return resolve_calibration_fields(FIELDS, orca_values, overrides)

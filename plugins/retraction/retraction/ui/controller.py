@@ -46,7 +46,8 @@ class RetractionController(CalibrationController):
     def current_snapshot(self) -> OrcaSnapshot:
         """Read the tool chosen on the page instead of the mapped one."""
         return read_retraction_snapshot(
-            orca.host.preset_bundle(), tool_index=self.session.tool_index
+            orca.host.preset_bundle(),
+            tool_index=self.session.tool_index,
         )
 
     @override

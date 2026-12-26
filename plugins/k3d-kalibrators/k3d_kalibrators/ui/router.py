@@ -93,7 +93,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                 current = self.routes.get(key)
                 if current is not None and current.id == route_id:
                     self.post_message(
-                        {"type": "route_message", "route_id": route_id, "payload": payload}
+                        {"type": "route_message", "route_id": route_id, "payload": payload},
                     )
 
             route = _Route(route_id, calibrator.controller(send_to_route))
@@ -136,7 +136,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                         }
                         for calibrator in CALIBRATORS.values()
                     ],
-                }
+                },
             )
         elif action == "open_releases":
             with suppress(OSError, webbrowser.Error):

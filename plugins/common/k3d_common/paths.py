@@ -33,7 +33,12 @@ def diagonal_zigzag(center: Point, side_mm: float, nominal_width_mm: float) -> I
         + [(max_x - spacing_mm * index, min_y) for index in range(1, count)]
         + [(min_x, min_y + spacing_mm * index) for index in range(1, count - 1)]
     )
-    path = [ring[0], ring[-1], ring[1], ring[2]]
+    path = [
+        ring[0],
+        ring[-1],
+        ring[1],
+        ring[2],
+    ]
     for offset in range(4, len(ring), 4):
         half = offset // 2
         path.extend((ring[-half], ring[-half - 1], ring[half + 1], ring[half + 2]))

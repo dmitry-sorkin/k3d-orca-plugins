@@ -23,7 +23,9 @@ class Firmware:
         return ()
 
     def prepare_motion(
-        self, acceleration_mm_s2: float, flow_percent: float = 100
+        self,
+        acceleration_mm_s2: float,
+        flow_percent: float = 100,
     ) -> tuple[str, ...]:
         """Initialize cooling and overrides. A zero acceleration keeps the start setting."""
         acceleration = (
