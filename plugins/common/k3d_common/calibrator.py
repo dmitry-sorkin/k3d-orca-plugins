@@ -12,7 +12,6 @@ import orca
 
 from .assets import CALIBRATION_VIEW
 from .errors import CalibrationError
-from .firmware import FIRMWARES
 from .forms import Field, Values, field_schema, resolve_fields
 from .jobs import save_job
 from .locale import HostLocale, host_locale, normalize_locale
@@ -421,7 +420,7 @@ class CalibrationController:
             locale = "en"
         form_state = {
             "fields": field_schema(self.fields),
-            "firmwares": list(FIRMWARES),
+            "firmwares": list(self.session.fields_by_key["firmware"].choices),
             "catalog": catalog,
             "guidance_field": self.guidance_field,
             "methodology_url": self.methodology_url,

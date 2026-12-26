@@ -23,11 +23,12 @@ from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca, queue_macos_3mf
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
+from ...common.slicer import SliceTarget
 from ...common.translations import format_message
 from ...common.wizard import WizardController
 from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
 from ..gcode.renderer import render_body
-from ..integration.orca_settings import read_pa_snapshot
+from ..integration.orca_settings import FLOW_LIMIT_KEY, read_pa_snapshot
 from ..parameters import FIELDS, settings_and_bed
 
 VIEW = CalculatorView(Path(__file__).with_name("assets"), wizard=True)
@@ -118,6 +119,15 @@ def _segment_table(settings: Settings, plan: Plan) -> ResultTable:
     return ResultTable(tuple(columns), tuple(rows))
 
 
+def _flow_warnings(plan: Plan, limit: float | None) -> tuple[CalibrationNote, ...]:
+    """Compare at the precision of the four commanded face flows in the G-code."""
+    peak = rounded(max(face.commanded_flow_mm3_s for face in plan.faces), 3)
+    if limit is None or peak <= limit:
+        return ()
+    values = {"peak": f"{peak:g}", "limit": f"{limit:g}"}
+    return (CalibrationNote("result.bambu_flow_limit", values),)
+
+
 class PressureAdvanceController(WizardController):
     """Resolve Orca settings and publish a Pressure Advance plan and body."""
 
@@ -200,12 +210,29 @@ class PressureAdvanceController(WizardController):
         """Let confirm_ready report occupied plates through the wizard."""
         return True
 
+    @staticmethod
+    @override
+    def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
+        """Identify missing profile settings even when the wizard hides the field."""
+        if error.key == "error.required" and error.field == "firmware":
+            error = CalibrationError("error.firmware", error.field)
+        elif error.key == "error.required" and error.field:
+            field = catalog.get(f"field.{error.field}", error.field)
+            return {
+                "field": error.field,
+                "message": format_message(catalog, "error.field_required", field=field),
+            }
+        return WizardController.localized_error(error, catalog)
+
     @override
     def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Report segment coefficients and the actual settings of the four faces."""
         inputs = settings_and_bed(values)
         settings = inputs.settings
         bed = inputs.bed
+        # Firmware is a profile setting, never an editable PA wizard input.
+        if settings.firmware != snapshot.values.get("firmware", (None, ""))[0]:
+            raise CalibrationError("error.firmware", "firmware")
         if settings.firmware == "rrf" and snapshot.tool_index != 0:
             raise CalibrationError("error.rrf_tool")
         workspace = resolve_workspace(snapshot, bed, settings.printable_height_mm)
@@ -238,6 +265,7 @@ class PressureAdvanceController(WizardController):
             settings,
             plan,
             tool_index=snapshot.tool_index,
+            filament_index=snapshot.filament_index,
             workspace=workspace,
             tool_count=snapshot.tool_count,
         )
@@ -248,7 +276,10 @@ class PressureAdvanceController(WizardController):
             plan.envelope.max_y,
         )
         # Orca's max_layer_z excludes the printer Z offset. Round up to a full process layer.
-        height = Decimal(str(plan.layer_height_mm)) * plan.layers_per_segment * len(plan.segments)
+        tower_height = (
+            Decimal(str(plan.layer_height_mm)) * plan.layers_per_segment * len(plan.segments)
+        )
+        height = tower_height
         if "initial_layer_print_height" in snapshot.values and "layer_height" in snapshot.values:
             first = Decimal(str(snapshot.values["initial_layer_print_height"][0]))
             layer = Decimal(str(snapshot.values["layer_height"][0]))
@@ -290,6 +321,30 @@ class PressureAdvanceController(WizardController):
             ),
         )
         notes = []
+        warnings: tuple[CalibrationNote, ...] = ()
+        if settings.firmware == "bambu":
+            limit = profile_limits.get(FLOW_LIMIT_KEY, (None, ""))[0]
+            warnings = _flow_warnings(plan, limit)
+            target = SliceTarget(
+                self.model_name,
+                snapshot.values["firmware"][1],
+                snapshot.bambu_model or snapshot.printer_name.strip(),
+                self.extruder_slot,
+                snapshot.tool_index + 1,
+                settings.nozzle_diameter_mm,
+                snapshot.filament_names[snapshot.filament_index],
+                minimum_height_mm=float(tower_height),
+                flow_limit_mm3_s=limit,
+            )
+            body = target.bind(body)
+            notes.append(CalibrationNote("result.bambu_flow_calibration", {}))
+            if snapshot.tool_count > 1:
+                notes.append(
+                    CalibrationNote(
+                        "result.bambu_mapping",
+                        {"slot": self.extruder_slot, "tool": snapshot.tool_index},
+                    ),
+                )
         if plan.tower_width_mm > settings.tower_width_mm:
             notes.append(
                 CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)}),
@@ -303,7 +358,22 @@ class PressureAdvanceController(WizardController):
             sections,
             secondary=faces,
             notes=tuple(notes),
+            warnings=warnings,
         )
+
+    @override
+    def _report_ready(
+        self,
+        placeholder: Path,
+        catalog: dict[str, str],
+        *,
+        manual: bool = False,
+    ) -> None:
+        """Bambu applies the pipeline on Slice plate, before the editor shows Preview."""
+        snapshot = self.session.snapshot
+        if snapshot and snapshot.bambu_model is not None:
+            catalog = catalog | {"wizard.generate.hint": catalog["wizard.bambu.hint"]}
+        super()._report_ready(placeholder, catalog, manual=manual)
 
     @override
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:

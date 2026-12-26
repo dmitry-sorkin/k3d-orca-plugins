@@ -31,6 +31,8 @@ Planned:
 6. Activate the plugin;
 7. Add `K3D Kalibrators` to the end of the slicing pipeline.
 
+For Bambu Lab, [verify the Pressure Advance tower](plugins/pressure-advance/DEVELOPMENT.md#verify-a-sliced-plate) in Preview and check the exported plate before printing.
+
 ## Building from source
 
 Install [uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
