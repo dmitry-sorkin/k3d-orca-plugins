@@ -115,7 +115,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish the verified plugin
+    name: ${{ github.ref_type == 'tag' && 'Prepare release draft' || 'Publish Nightly' }}
     if: >-
       github.repository == 'dmitry-sorkin/k3d-orca-plugins' &&
       github.event_name == 'push' && !github.event.deleted &&
@@ -144,7 +144,7 @@ jobs:
         with:
           name: k3d-kalibrators-wheel
           path: release-assets
-      - name: Verify the downloaded wheel and publish to GitHub Releases
+      - name: Verify the downloaded wheel and attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: .venv/bin/python tools/publish_release.py release-assets

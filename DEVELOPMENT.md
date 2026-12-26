@@ -164,24 +164,26 @@ Pull requests, pushes to main, version tags and manual runs use two parallel Ubu
 - **Python, WebView and documentation** runs both hook stages, Chromium, pdoc and `npm audit`. The hooks include pytest with coverage, simulated Orca behavior and type checks for Linux, macOS and Windows.
 - **Wheel, installer and workflow checks** verifies the portable `py3-none-any` wheel, loads it on Python 3.10 with a simulated host and checks the isolated build. It also tests the PowerShell installer in a temporary profile and runs PSScriptAnalyzer, actionlint and zizmor.
 
-The [workflow](.github/workflows/release-plugin.yml) checks the filename, the pure Python flag and the compatibility tag inside the wheel. Once both jobs pass, the upstream repository can publish that same wheel for all platforms. The [publisher](tools/publish_release.py) verifies the downloaded artifact again before attaching it to a release.
+The [workflow](.github/workflows/release-plugin.yml) checks the filename, the pure Python flag and the compatibility tag inside the wheel. After both jobs pass, the [release script](tools/publish_release.py) verifies the downloaded artifact again. All platforms use that same wheel.
 
 | Event | Result |
 | --- | --- |
 | Pull request, fork or manual run | Checks and downloadable CI artifact only |
 | Documentation-only push to `main` | Checks and CI artifact only |
 | Other push to `main` | A Nightly prerelease for the pushed commit |
-| Push of a matching `v*` tag | A public recommended release marked **Latest** |
+| Push of a matching `v*` tag | A draft with the tested wheel and generated notes for manual publication |
 
 ### Recommended releases
 
-Pushing a version tag authorizes publication. Check the [plugin version](plugins/k3d-kalibrators/pyproject.toml) and the target commit first. A beta can be the recommended download. For example, prefer `v1.7-beta` for `1.7b0` so older installations recognize the update. The tag and wheel must match after Python version normalization.
+1. Check the target commit and [plugin version](plugins/k3d-kalibrators/pyproject.toml), then push the matching version tag. For example, use `v1.7-beta` for `1.7b0` so older installations recognize the update. The tag and wheel must match after Python version normalization.
+2. Open the draft in [GitHub Releases](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases). Edit the description to highlight user-visible changes. Keep the download link and installation instructions, review the generated changes since the previous recommended version and check the attached `.whl`.
+3. To make this the recommended download, leave **This is a pre-release** unchecked, select **Set as latest release** and click **Publish release**. Until then, the recommended download stays unchanged.
 
-Both channels include installation instructions, a direct wheel link and GitHub release notes since the previous recommended version. A retry leaves published versions alone. If a draft already exists, review it before retrying. The workflow never publishes an existing draft.
+Rerunning the workflow preserves draft edits and published releases. If the expected wheel is missing or its upload is incomplete, the job stops for manual review. Check the draft against the tested workflow artifact before publishing.
 
 ### Nightly builds
 
-The [Nightly download page](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases/tag/nightly) is a prerelease with a fixed tag. Its notes link to the newest successful build and up to 19 earlier wheels. The first successful Nightly creates this page. Its source archives belong to the index. Use the linked wheels for testing.
+Nightly builds publish automatically after checks pass. The [Nightly download page](https://github.com/dmitry-sorkin/k3d-orca-plugins/releases/tag/nightly) is a prerelease with a fixed tag. Its notes link to the newest successful build and up to 19 earlier wheels. The first successful Nightly creates this page. Its source archives belong to the index. Use the linked wheels for testing.
 
 Each build has a separate tag such as `nightly-20261226-abcdef01abcd` using the UTC commit date and 12 characters of the Git SHA. A wheel version such as `1.7b0+nightly.142.gabcdef01abcd` adds the workflow run number and commit without changing tracked files. The run number orders builds even when jobs finish out of order. Existing catalog checks ignore the `nightly-` tags.
 

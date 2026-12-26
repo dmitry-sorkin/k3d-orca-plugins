@@ -137,7 +137,7 @@ def test_main_rejects_an_ordinary_wheel(push: Path, github: Mock) -> None:
     github.assert_not_called()
 
 
-def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendation(
+def test_tag_drafts_the_verified_wheel_with_notes_since_last_recommendation(
     tag_push: Path,
     github: Mock,
 ) -> None:
@@ -157,11 +157,13 @@ def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendatio
     release.publish(tag_push.parent)
     args = github.call_args.args
     assert args[:4] == ("release", "create", TAG, str(tag_push))
-    assert "--verify-tag" in args and "--latest" in args
-    assert "--prerelease" not in args and "--draft" not in args
+    assert "--verify-tag" in args and "--draft" in args
+    assert "--prerelease" not in args and "--latest" not in args
     assert "--generate-notes" in args
     assert args[args.index("--notes-start-tag") + 1] == previous["tag_name"]
-    assert tag_push.name in args[args.index("--notes") + 1]
+    notes = args[args.index("--notes") + 1]
+    assert f"/releases/download/{TAG}/{tag_push.name}" in notes
+    assert "Install local plugin" in notes
 
 
 def test_moved_version_tag_cannot_publish(tag_push: Path, github: Mock) -> None:
@@ -171,18 +173,25 @@ def test_moved_version_tag_cannot_publish(tag_push: Path, github: Mock) -> None:
     assert github.call_count == 1
 
 
-@pytest.mark.parametrize("existing", [TAG, "v999.0"])
-def test_retry_or_old_tag_does_not_replace_a_release(
+@pytest.mark.parametrize("draft", [True, False], ids=["edited-draft", "published"])
+def test_tag_retry_preserves_release_and_author_edits(
     tag_push: Path,
     github: Mock,
-    existing: str,
+    draft: bool,
 ) -> None:
-    github.side_effect = [SOURCE.sha, json.dumps([[entry(existing)]])]
-    if existing == TAG:
+    existing = entry(TAG)
+    existing["draft"] = draft
+    existing["body"] = "Release highlights written by the maintainer."
+    existing["assets"] = [{"name": tag_push.name, "state": "uploaded"}]
+    github.side_effect = [SOURCE.sha, json.dumps([[existing]])]
+    release.publish(tag_push.parent)
+    assert all(c.args[0] == "api" for c in github.call_args_list)
+
+
+def test_old_tag_cannot_create_a_draft(tag_push: Path, github: Mock) -> None:
+    github.side_effect = [SOURCE.sha, json.dumps([[entry("v999.0")]])]
+    with pytest.raises(ValueError, match="does not advance"):
         release.publish(tag_push.parent)
-    else:
-        with pytest.raises(ValueError, match="does not advance"):
-            release.publish(tag_push.parent)
     assert github.call_count == 2
 
 
@@ -202,6 +211,7 @@ def test_main_publishes_prerelease_before_linking_the_download(push: Path, githu
     encoded_name = wheel.name.replace("+", "%2B")
     for args in (created.args, indexed.args):
         assert "--prerelease" in args and "--latest=false" in args
+        assert "--draft" not in args
         assert args[args.index("--target") + 1] == SOURCE.sha
         notes = args[args.index("--notes") + 1]
         assert f"/releases/download/{NIGHTLY_TAG}/{encoded_name}" in notes
@@ -331,9 +341,18 @@ def test_unexpected_release_file_is_not_linked(github: Mock) -> None:
     github.assert_called_once()
 
 
-def test_unpublished_draft_requires_review(tag_push: Path, github: Mock) -> None:
+@pytest.mark.parametrize("problem", ["missing", "partial", "wrong-wheel"])
+def test_incomplete_draft_requires_review(
+    tag_push: Path,
+    github: Mock,
+    problem: str,
+) -> None:
     draft = entry(TAG)
     draft["draft"] = True
+    if problem == "partial":
+        draft["assets"] = [{"name": tag_push.name, "state": "starter"}]
+    elif problem == "wrong-wheel":
+        draft["assets"] = [{"name": "other.whl", "state": "uploaded"}]
     github.side_effect = [SOURCE.sha, json.dumps([[draft]])]
     with pytest.raises(ValueError, match="existing draft"):
         release.publish(tag_push.parent)

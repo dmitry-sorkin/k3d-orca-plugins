@@ -1,4 +1,4 @@
-"""Publish the tested wheel on upstream pushes. No build or installation runs here."""
+"""Prepare version drafts and publish Nightly builds from verified upstream wheels."""
 
 import argparse
 import json
@@ -81,13 +81,13 @@ def download(tag: str, filename: str) -> str:
     return f"{URL}/releases/download/{quote(tag, safe='')}/{quote(filename)}"
 
 
-def publish_wheel(
+def create_release(
     tag: str,
     wheel: Path,
     previous: str | None,
     nightly: Nightly | None = None,
 ) -> None:
-    """gh uploads assets before making the release public. Only a version tag sets Latest."""
+    """Attach the tested wheel and generated notes. Only Nightlies go public automatically."""
     flags = ["--generate-notes"]
     if previous:
         flags.extend(["--notes-start-tag", previous])
@@ -102,7 +102,7 @@ def publish_wheel(
         )
         flags.extend(["--target", nightly.sha, "--prerelease", "--latest=false"])
     else:
-        flags.extend(["--verify-tag", "--latest"])
+        flags.extend(["--verify-tag", "--draft"])
     notes = f"{intro}**[Download the plugin (.whl)]({download(tag, wheel.name)})**\n\n{INSTALL}\n"
     url = gh(
         "release",
@@ -231,7 +231,7 @@ def publish_nightly(wheel: Path, build: Nightly, timestamp: str) -> None:
         ):
             print("This workflow run has already aged out of nightly history.")
             return
-        publish_wheel(tag, wheel, previous_tag(entries), build)
+        create_release(tag, wheel, previous_tag(entries), build)
         entries = releases()
         builds = history(entries)
     if not any(
@@ -244,21 +244,24 @@ def publish_nightly(wheel: Path, build: Nightly, timestamp: str) -> None:
         expire(old)
 
 
-def publish_tag(wheel: Path, tag: str, sha: str) -> None:
-    """Only publish the checked tag. Never replace an existing release or roll back Latest."""
+def prepare_tag_draft(wheel: Path, tag: str, sha: str) -> None:
+    """Prepare a draft for maintainer review without overwriting an existing release."""
     verify(wheel, tag)
     if gh("api", f"{API}/commits/{quote(tag, safe='')}", "--jq", ".sha") != sha:
         raise ValueError("Release tag no longer points at the tested commit")
     entries = releases()
-    if tag in entries:
-        if entries[tag]["draft"]:
-            raise ValueError(f"Resolve the existing draft for {tag} before retrying")
-        print(f"Release {tag} already exists.")
+    if existing := entries.get(tag):
+        if existing["draft"] and not any(
+            asset["name"] == wheel.name and asset["state"] == "uploaded"
+            for asset in existing["assets"]
+        ):
+            raise ValueError(f"Check the existing draft for {tag}. Missing upload for {wheel.name}")
+        print(f"Leaving the existing release for {tag} unchanged.")
         return
     previous = previous_tag(entries)
     if previous and Version(tag) <= Version(previous):
         raise ValueError(f"Release {tag} does not advance {previous}")
-    publish_wheel(tag, wheel, previous)
+    create_release(tag, wheel, previous)
 
 
 def publish(directory: Path) -> None:
@@ -280,7 +283,7 @@ def publish(directory: Path) -> None:
         verify(wheel, nightly=nightly)
         publish_nightly(wheel, nightly, event["head_commit"]["timestamp"])
     elif ref.startswith("refs/tags/v"):
-        publish_tag(wheel, ref.removeprefix("refs/tags/"), os.environ["GITHUB_SHA"])
+        prepare_tag_draft(wheel, ref.removeprefix("refs/tags/"), os.environ["GITHUB_SHA"])
     else:
         raise ValueError("Expected main or a version tag")
 
