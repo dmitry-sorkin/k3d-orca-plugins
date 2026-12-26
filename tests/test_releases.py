@@ -1,0 +1,340 @@
+"""Exercise publication with real wheels and an offline GitHub CLI double."""
+
+import json
+import tomllib
+from pathlib import Path
+from typing import cast
+from unittest.mock import Mock, call
+
+import publish_release as release
+import pytest
+from build_wheel import PLUGIN, Nightly, build
+
+BASE = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
+TAG = f"v{BASE}"
+MAIN = "refs/heads/main"
+SOURCE = Nightly(142, "abcdef01" * 5)
+DAY = "20261226"
+STAMP = "2026-12-27T00:15:00+03:00"
+NIGHTLY_TAG = f"nightly-{DAY}-{SOURCE.short_sha}"
+
+
+def entry(tag: str, *, prerelease: bool = False) -> release.Release:
+    return {
+        "tag_name": tag,
+        "prerelease": prerelease,
+        "draft": False,
+        "target_commitish": "main",
+        "author": {"login": "github-actions[bot]"},
+        "body": "",
+        "assets": [],
+    }
+
+
+def published(build: Nightly) -> release.Release:
+    item = entry(f"nightly-{DAY}-{build.short_sha}", prerelease=True)
+    item["body"] = release.BUILD_MARKER
+    item["target_commitish"] = build.sha
+    item["assets"] = [
+        {
+            "name": f"k3d_kalibrators-{build.version(BASE)}-py3-none-any.whl",
+            "state": "uploaded",
+        },
+    ]
+    return item
+
+
+def source_wheel() -> Path:
+    return Path(published(SOURCE)["assets"][0]["name"])
+
+
+def archived(number: int) -> release.Release:
+    return published(Nightly(number, f"{number:012x}" + "a" * 28))
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    cli = Mock(spec=release.gh)
+    monkeypatch.setattr(release, "gh", cli)
+    return cli
+
+
+@pytest.fixture
+def push(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    event = tmp_path / "push.json"
+    event.write_text(
+        json.dumps(
+            {
+                "ref": MAIN,
+                "deleted": False,
+                "after": SOURCE.sha,
+                "head_commit": {"timestamp": STAMP},
+            },
+        ),
+    )
+    for key, value in {
+        "REPOSITORY": release.REPOSITORY,
+        "EVENT_NAME": "push",
+        "EVENT_PATH": str(event),
+        "REF": MAIN,
+        "SHA": SOURCE.sha,
+        "RUN_NUMBER": str(SOURCE.run_number),
+    }.items():
+        monkeypatch.setenv(f"GITHUB_{key}", value)
+    return tmp_path
+
+
+@pytest.fixture
+def tag_push(push: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    ref = f"refs/tags/{TAG}"
+    monkeypatch.setenv("GITHUB_REF", ref)
+    (push / "push.json").write_text(json.dumps({"ref": ref, "deleted": False}))
+    return build(PLUGIN, push)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("REPOSITORY", "fork/k3d-orca-plugins"),
+        ("EVENT_NAME", "pull_request"),
+        ("EVENT_NAME", "workflow_dispatch"),
+        ("REF", "refs/heads/another"),
+        ("SHA", "1" * 40),
+    ],
+)
+def test_untrusted_event_cannot_publish(
+    push: Path,
+    github: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    value: str,
+) -> None:
+    build(PLUGIN, push, nightly=SOURCE)
+    monkeypatch.setenv(f"GITHUB_{key}", value)
+    with pytest.raises(ValueError):
+        release.publish(push)
+    github.assert_not_called()
+
+
+@pytest.mark.parametrize("ref", [MAIN, "refs/tags/v1.0"])
+def test_deleted_ref_cannot_publish(
+    push: Path,
+    github: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    ref: str,
+) -> None:
+    monkeypatch.setenv("GITHUB_REF", ref)
+    (push / "push.json").write_text(json.dumps({"ref": ref, "deleted": True}))
+    with pytest.raises(ValueError, match="live push"):
+        release.publish(push)
+    github.assert_not_called()
+
+
+def test_main_rejects_an_ordinary_wheel(push: Path, github: Mock) -> None:
+    build(PLUGIN, push)
+    with pytest.raises(ValueError, match="filename"):
+        release.publish(push)
+    github.assert_not_called()
+
+
+def test_tag_publishes_the_verified_artifact_with_notes_since_last_recommendation(
+    tag_push: Path,
+    github: Mock,
+) -> None:
+    draft = entry("v99.0")
+    draft["draft"] = True
+    github.side_effect = [
+        SOURCE.sha,
+        json.dumps(
+            [
+                [draft, entry("v12.0", prerelease=True), archived(3), entry("vNext")],
+                [entry("v0.9-beta"), entry("v0.10-beta")],
+            ],
+        ),
+        "created",
+    ]
+    release.publish(tag_push.parent)
+    args = github.call_args.args
+    assert args[:4] == ("release", "create", TAG, str(tag_push))
+    assert "--verify-tag" in args and "--latest" in args
+    assert "--prerelease" not in args and "--draft" not in args
+    assert "--generate-notes" in args
+    assert args[args.index("--notes-start-tag") + 1] == "v0.10-beta"
+    assert tag_push.name in args[args.index("--notes") + 1]
+
+
+def test_moved_version_tag_cannot_publish(tag_push: Path, github: Mock) -> None:
+    github.return_value = "0" * 40
+    with pytest.raises(ValueError, match="tested commit"):
+        release.publish(tag_push.parent)
+    assert github.call_count == 1
+
+
+@pytest.mark.parametrize("existing", [TAG, "v999.0"])
+def test_retry_or_old_tag_does_not_replace_a_release(
+    tag_push: Path,
+    github: Mock,
+    existing: str,
+) -> None:
+    github.side_effect = [SOURCE.sha, json.dumps([[entry(existing)]])]
+    if existing == TAG:
+        release.publish(tag_push.parent)
+    else:
+        with pytest.raises(ValueError, match="does not advance"):
+            release.publish(tag_push.parent)
+    assert github.call_count == 2
+
+
+def test_main_publishes_prerelease_before_linking_the_download(push: Path, github: Mock) -> None:
+    wheel = build(PLUGIN, push, nightly=SOURCE)
+    previous = entry("v1.2-beta")
+    github.side_effect = [
+        json.dumps([[previous]]),
+        "created",
+        json.dumps([[published(SOURCE), previous]]),
+        "indexed",
+    ]
+    release.publish(push)
+    _, created, _, indexed = github.call_args_list
+    assert created.args[:4] == ("release", "create", NIGHTLY_TAG, str(wheel))
+    assert indexed.args[:3] == ("release", "create", "nightly")
+    for args in (created.args, indexed.args):
+        assert "--prerelease" in args and "--latest=false" in args
+        assert args[args.index("--target") + 1] == SOURCE.sha
+        notes = args[args.index("--notes") + 1]
+        assert (
+            f"/releases/download/{NIGHTLY_TAG}/k3d_kalibrators-{BASE}%2Bnightly.142.g{SOURCE.short_sha}"
+            in notes
+        )
+        assert "/releases/latest" in notes
+    assert created.args[created.args.index("--notes-start-tag") + 1] == "v1.2-beta"
+
+
+@pytest.fixture
+def full_history() -> list[release.Release]:
+    index = entry("nightly", prerelease=True)
+    index["body"] = release.INDEX_MARKER
+    return [index, entry("v1.2-beta"), *(archived(n) for n in range(1, 21))]
+
+
+def test_retry_repairs_index_before_expiring_only_the_oldest_managed_build(
+    full_history: list[release.Release],
+    github: Mock,
+) -> None:
+    oldest = archived(1)
+    github.side_effect = [
+        json.dumps([[*full_history, published(SOURCE)]]),
+        "updated",
+        oldest["target_commitish"],
+        "deleted",
+    ]
+    release.publish_nightly(source_wheel(), SOURCE, STAMP)
+    _, update, check, delete = github.call_args_list
+    assert update.args[:3] == ("release", "edit", "nightly")
+    assert NIGHTLY_TAG in update.args[-1]
+    assert archived(2)["tag_name"] in update.args[-1]
+    assert oldest["tag_name"] not in update.args[-1]
+    assert update.args[-1].count("/releases/download/") == release.HISTORY_SIZE
+    assert check.args[1].endswith("/git/ref/tags/" + oldest["tag_name"])
+    assert delete == call(
+        "release",
+        "delete",
+        oldest["tag_name"],
+        "--repo",
+        release.REPOSITORY,
+        "--yes",
+        "--cleanup-tag",
+    )
+
+
+def test_late_run_cannot_regress_the_download_link(github: Mock) -> None:
+    newest = archived(1000)
+    github.side_effect = [json.dumps([[published(SOURCE), newest]]), "indexed"]
+    release.publish_nightly(source_wheel(), SOURCE, STAMP)
+    notes = github.call_args.args[-1]
+    assert notes.index(newest["tag_name"]) < notes.index(NIGHTLY_TAG)
+
+
+@pytest.mark.parametrize("failure", ["upload", "index", "moved_tag"])
+def test_failure_never_deletes_the_previous_build(
+    full_history: list[release.Release],
+    github: Mock,
+    failure: str,
+) -> None:
+    responses: list[str | Exception] = [json.dumps([full_history])]
+    if failure == "upload":
+        responses.append(RuntimeError("upload"))
+    else:
+        responses.extend(["created", json.dumps([[*full_history, published(SOURCE)]])])
+        responses.extend(
+            [RuntimeError("index")] if failure == "index" else ["updated", "wrong-commit"],
+        )
+    github.side_effect = responses
+    with pytest.raises((ValueError, RuntimeError), match=r"upload|index|moved tag"):
+        release.publish_nightly(source_wheel(), SOURCE, STAMP)
+    assert all(c.args[:2] != ("release", "delete") for c in github.call_args_list)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("tag_name", "nightly"),
+        ("tag_name", "nightly-20261226-000000000000"),
+        ("target_commitish", "main"),
+        ("draft", True),
+        ("prerelease", False),
+        ("body", ""),
+        ("author", {"login": "maintainer"}),
+        ("assets", []),
+        ("assets", [{"name": "unrelated.whl", "state": "uploaded"}]),
+    ],
+)
+def test_unrelated_releases_are_never_retention_candidates(
+    key: str,
+    value: str | bool | dict[str, str] | list[release.Asset],
+) -> None:
+    candidate = published(SOURCE)
+    changed = cast("release.Release", {**candidate, key: value})
+    assert release.PublishedNightly.parse(changed) is None
+
+
+def test_retry_of_completed_nightly_performs_no_writes(github: Mock) -> None:
+    current = published(SOURCE)
+    index = entry("nightly", prerelease=True)
+    index["body"] = release.index_notes(release.history({NIGHTLY_TAG: current}))
+    github.return_value = json.dumps([[index, current]])
+    release.publish_nightly(source_wheel(), SOURCE, STAMP)
+    github.assert_called_once()
+    assert github.call_args.args[0] == "api"
+
+
+def test_old_retry_cannot_recreate_expired_tags(
+    full_history: list[release.Release],
+    github: Mock,
+) -> None:
+    github.return_value = json.dumps([[archived(21), *full_history]])
+    release.publish_nightly(Path("unused"), Nightly(1, "e" * 40), STAMP)
+    github.assert_called_once()
+
+
+def test_manual_nightly_page_is_preserved(github: Mock) -> None:
+    github.return_value = json.dumps([[entry("nightly", prerelease=True), published(SOURCE)]])
+    with pytest.raises(ValueError, match="unrelated"):
+        release.publish_nightly(source_wheel(), SOURCE, STAMP)
+    github.assert_called_once()
+
+
+def test_unexpected_release_file_is_not_linked(github: Mock) -> None:
+    github.return_value = json.dumps([[published(SOURCE)]])
+    with pytest.raises(ValueError, match="verify published"):
+        release.publish_nightly(Path("other.whl"), SOURCE, STAMP)
+    github.assert_called_once()
+
+
+def test_unpublished_draft_requires_review(tag_push: Path, github: Mock) -> None:
+    draft = entry(TAG)
+    draft["draft"] = True
+    github.side_effect = [SOURCE.sha, json.dumps([[draft]])]
+    with pytest.raises(ValueError, match="existing draft"):
+        release.publish(tag_push.parent)
+    assert github.call_count == 2

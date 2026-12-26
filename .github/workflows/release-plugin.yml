@@ -1,4 +1,4 @@
-name: Validate and build plugin
+name: Validate, build and release plugin
 
 on:
   pull_request:
@@ -50,10 +50,24 @@ jobs:
     name: Wheel, installer and workflow checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      nightly: ${{ steps.changes.outputs.nightly }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '1' }}
+      - name: Select Nightly for non-documentation pushes to main
+        id: changes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA" -- . ':!*.md' ':!docs/' ':!pics/' > "$RUNNER_TEMP/changes"
+            test -s "$RUNNER_TEMP/changes" || exit 0
+          fi
+          echo "nightly=true" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           version: "0.13.8"
@@ -74,9 +88,14 @@ jobs:
           uv run --frozen python tools/verify_wheel.py $installed
       - name: Build, verify and load the wheel in Python 3.10
         shell: bash
+        env:
+          NIGHTLY: ${{ steps.changes.outputs.nightly }}
         run: |
-          uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release
           args=()
+          if [[ "$NIGHTLY" == true ]]; then
+            args+=(--nightly)
+          fi
+          uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release "${args[@]}"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             args+=(--tag "$GITHUB_REF_NAME")
           fi
@@ -94,29 +113,36 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Create draft GitHub release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    name: Publish the verified plugin
+    if: >-
+      github.repository == 'dmitry-sorkin/k3d-orca-plugins' &&
+      github.event_name == 'push' && !github.event.deleted &&
+      ((github.ref == 'refs/heads/main' && needs.build.outputs.nightly == 'true') ||
+       startsWith(github.ref, 'refs/tags/v'))
     needs:
       - quality
       - build
+    concurrency:
+      group: publish-k3d-kalibrators-${{ github.ref_type }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.13.8"
+          enable-cache: false
+      - run: uv sync --locked --python 3.11
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: k3d-kalibrators-wheel
           path: release-assets
-
-      - name: Attach the wheel to a draft release
+      - name: Verify the downloaded wheel and publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          wheels=(release-assets/*.whl)
-          test "${#wheels[@]}" -eq 1
-          wheel="${wheels[0]}"
-          test -f "$wheel"
-          gh release create "$GITHUB_REF_NAME" "$wheel" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --generate-notes
+        run: .venv/bin/python tools/publish_release.py release-assets
