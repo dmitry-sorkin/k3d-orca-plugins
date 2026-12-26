@@ -3,7 +3,7 @@
 import webbrowser
 from base64 import b64encode
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from shutil import copyfile
@@ -22,7 +22,7 @@ from ...common.preferences import (
 )
 from ...common.preview import open_in_current_orca
 from ...common.profiles import read_snapshot
-from ...common.translations import format_message, language_choices, messages, read_translation
+from ...common.translations import format_message, language_choices, messages
 from ..calculation import DIMENSIONS, Correction, calculate, measurements
 from ..integration.project import Project, metadata, receipt_entry_id, same_scale
 from ..integration.storage import AccuracyStorage, saved_correction
@@ -100,6 +100,15 @@ def printable_test(project: Project, plate: int) -> tuple[str, int]:
     return item.object_id, slot
 
 
+@dataclass(frozen=True)
+class ProjectRevision:
+    run_id: str
+    correction: Correction
+    plate: int
+    path: str
+    digest: str
+
+
 class AccuracyController:
     """Coordinate a view with saved runs and private, reversible 3MF files.
 
@@ -110,7 +119,7 @@ class AccuracyController:
 
     def __init__(self, send: Callable[[dict[str, Any]], None]) -> None:
         self.send = send
-        self.pending: tuple[str, Correction, int, str, str] | None = None
+        self.pending: ProjectRevision | None = None
         self.catalog = CATALOGS["en"]
         self.webview_locale: str | None = None
         register_language_listener(self)
@@ -195,21 +204,8 @@ class AccuracyController:
         """Load locale and project context without resetting an active draft."""
         preferences = TranslationPreferences(orca.host.plugin.storage())
         saved = preferences.read()
-        if action == "language" and payload.get("language") in [
-            "auto",
-            *language_choices(saved["custom"]),
-        ]:
-            saved["language"] = payload["language"]
-            preferences.save(saved)
-        if action == "translation":
-            locale, strings = read_translation(CATALOGS, payload.get("text", ""))
-            saved["custom"][locale] = strings
-            saved["language"] = locale
-            preferences.save(saved)
-        if action == "clear_translations":
-            saved = preferences.defaults()
-            preferences.save(saved)
-        auto, _ = host_locale(orca.host, payload.get("webview_locale"))
+        preferences.apply_action(saved, action, payload, CATALOGS)
+        auto = host_locale(orca.host, payload.get("webview_locale")).language
         self.catalog = messages(CATALOGS, auto, saved["language"], saved["custom"])
         if action in {"language", "translation", "clear_translations"}:
             notify_language_changed(self)
@@ -468,7 +464,9 @@ class AccuracyController:
             )
             rows = plan.changes
             skipped = plan.skipped
-            revision = (run["id"], correction, plate, project_file, project.revision())
+            revision = ProjectRevision(
+                run["id"], correction, plate, project_file, project.revision()
+            )
             changed = [
                 row
                 for row in rows

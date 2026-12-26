@@ -116,7 +116,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             self.close_routes()
             webview_locale = message.get("locale")
             ACCURACY_NOTIFICATIONS.remember_locale(webview_locale)
-            language, _ = host_locale(orca.host, webview_locale)
+            language = host_locale(orca.host, webview_locale).language
             language = built_in_language(language)
             strings = CATALOGS[language]
             self.post_message(

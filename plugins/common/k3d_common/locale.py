@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,13 @@ def normalize_locale(tag: str) -> str:
     return tag.replace("_", "-").lower()
 
 
-def host_locale(host: Any, webview_locale: str | None) -> tuple[str, str]:
+@dataclass(frozen=True)
+class HostLocale:
+    language: str
+    label: str
+
+
+def host_locale(host: Any, webview_locale: str | None) -> HostLocale:
     """Return the locale and the message key that labels its source.
 
     Prefer the running Orca UI language from app_info, then the older
@@ -30,15 +37,15 @@ def host_locale(host: Any, webview_locale: str | None) -> tuple[str, str]:
             info = None
         locale = info.get("language") if isinstance(info, dict) else None
         if isinstance(locale, str) and LOCALE_TAG.fullmatch(locale):
-            return locale, "auto"
+            return HostLocale(locale, "auto")
     get_app_language = getattr(host, "app_language", None)
     if callable(get_app_language):
         locale = get_app_language()
         if isinstance(locale, str) and LOCALE_TAG.fullmatch(locale):
-            return locale, "auto"
+            return HostLocale(locale, "auto")
     if isinstance(webview_locale, str) and LOCALE_TAG.fullmatch(webview_locale):
-        return webview_locale, "auto.webview"
-    return "en", "auto.webview"
+        return HostLocale(webview_locale, "auto.webview")
+    return HostLocale("en", "auto.webview")
 
 
 def load_catalogs(directory: Path) -> dict[str, dict[str, str]]:

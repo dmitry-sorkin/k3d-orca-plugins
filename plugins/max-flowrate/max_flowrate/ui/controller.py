@@ -1,7 +1,6 @@
 """Connect Max Flowrate planning and rendering to the Orca calculator wizard."""
 
 import base64
-import webbrowser
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -30,13 +29,6 @@ from .session import SESSION, MaxFlowrateSession
 
 VIEW = CalculatorView(Path(__file__).with_name("assets"), wizard=True)
 """Wizard page shipped by this calibrator instead of the shared form."""
-
-SUPPORT_URLS = {
-    "boosty": "https://boosty.to/dmitrysorkin/donate",
-    "donatex": "https://donatex.gg/donate/dmitry_sorkin",
-    "donate.stream": "https://donate.stream/dmitrysorkin",
-}
-"""Allow-listed project support pages the wizard may open."""
 
 
 class MaxFlowrateController(WizardController):
@@ -137,23 +129,6 @@ class MaxFlowrateController(WizardController):
                 handlers[kind](message)
                 return
         super().on_message(message)
-
-    @override
-    def open_support(self, site: Any) -> None:
-        """Open one of the fixed project-support pages in the system browser."""
-        url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
-        if url is None:
-            return
-        with suppress(OSError, webbrowser.Error):
-            if webbrowser.open_new_tab(url):
-                return
-        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
-        self.post_message(
-            {
-                "type": "status",
-                "message": format_message(catalog, "support.unavailable", url=url),
-            }
-        )
 
     def save_analysis_csv(self, message: dict[str, Any]) -> None:
         """Ask for a save location and write the analysis CSV exported by the page."""

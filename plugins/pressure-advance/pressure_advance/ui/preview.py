@@ -156,7 +156,7 @@ class PressureAdvancePreview:
     @staticmethod
     def _warn(key: str) -> None:
         """Explain why there is no new preview without interrupting the export."""
-        language, _ = host_locale(orca.host, None)
+        language = host_locale(orca.host, None).language
         catalog = SESSION.form_state.get("catalog", CATALOGS[built_in_language(language)])
         orca.host.ui.push_notification(
             orca.host.ui.NotificationLevel.WarningNotificationLevel, catalog[key]

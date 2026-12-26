@@ -114,3 +114,18 @@ def test_platform_preview_commands(
         launch.assert_called_once_with(
             [sys.executable, "--datadir", str(tmp_path), str(tmp_path / "job.gcode")]
         )
+
+
+def test_profile_refresh_does_not_rewrite_language_preferences(
+    plugin: None, tmp_path: Path
+) -> None:
+    from k3d_kalibrators.common.preferences import TranslationPreferences
+
+    storage = TranslationPreferences(tmp_path)
+    saved = storage.defaults()
+    with patch.object(storage, "save") as save:
+        assert not storage.apply_action(saved, "refresh", {}, {})
+        assert not storage.apply_action(saved, "language", {"language": "missing"}, {})
+        save.assert_not_called()
+        storage.apply_action(saved, "language", {"language": "ru"}, {})
+        save.assert_called_once_with({"language": "ru", "custom": {}})

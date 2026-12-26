@@ -7,6 +7,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+import webbrowser
 from dataclasses import replace
 from math import cos, pi, sin
 from pathlib import Path
@@ -46,7 +47,7 @@ try:
     with patch.dict(sys.modules, {"orca": _fake_orca}):
         from k3d_kalibrators.common import preview as preview_module
         from k3d_kalibrators.common.geometry import Rectangle
-        from k3d_kalibrators.common.locale import host_locale
+        from k3d_kalibrators.common.locale import HostLocale, host_locale
         from k3d_kalibrators.common.motion import MotionWriter
         from k3d_kalibrators.common.orca_workspace import resolve_workspace
         from k3d_kalibrators.common.preview import deliver_copydata, orca_argument_list
@@ -484,8 +485,10 @@ class IntegrationContractTests(unittest.TestCase):
         for field in FIELDS:
             self.assertIn("field." + field.key, CATALOGS["en"])
             self.assertIn("help." + field.key, CATALOGS["en"])
-        locale, translated = read_translation('{"locale":"ru_RU","strings":{"title":"Тест"}}')
-        self.assertEqual(messages("ru_RU", "auto", {locale: translated})["title"], "Тест")
+        translation = read_translation('{"locale":"ru_RU","strings":{"title":"Тест"}}')
+        self.assertEqual(
+            messages("ru_RU", "auto", {translation.locale: translation.strings})["title"], "Тест"
+        )
         self.assertEqual(messages("de_DE", "auto", {})["title"], CATALOGS["en"]["title"])
         with self.assertRaisesRegex(CalibrationError, "error.translation"):
             read_translation('{"locale":"ru","strings":{"result.saved":"missing path"}}')
@@ -546,13 +549,15 @@ class IntegrationContractTests(unittest.TestCase):
         mock_host = SimpleNamespace(
             app_info=lambda: {"language": "ru_RU"}, app_language=lambda: "en_US"
         )
-        self.assertEqual(host_locale(mock_host, "en-US"), ("ru_RU", "auto"))
+        self.assertEqual(host_locale(mock_host, "en-US"), HostLocale("ru_RU", "auto"))
         mock_host.app_info = Mock(side_effect=RuntimeError("UI thread required"))
-        self.assertEqual(host_locale(mock_host, "ru-RU"), ("en_US", "auto"))
+        self.assertEqual(host_locale(mock_host, "ru-RU"), HostLocale("en_US", "auto"))
         mock_host = SimpleNamespace(app_language=lambda: "ru_RU")
-        self.assertEqual(host_locale(mock_host, "en-US"), ("ru_RU", "auto"))
-        self.assertEqual(host_locale(SimpleNamespace(), "ru-RU"), ("ru-RU", "auto.webview"))
-        self.assertEqual(host_locale(SimpleNamespace(), None), ("en", "auto.webview"))
+        self.assertEqual(host_locale(mock_host, "en-US"), HostLocale("ru_RU", "auto"))
+        self.assertEqual(
+            host_locale(SimpleNamespace(), "ru-RU"), HostLocale("ru-RU", "auto.webview")
+        )
+        self.assertEqual(host_locale(SimpleNamespace(), None), HostLocale("en", "auto.webview"))
 
     def test_tool_selection_reads_the_chosen_tool_and_keeps_it_across_views(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -739,9 +744,7 @@ class IntegrationContractTests(unittest.TestCase):
                 self.assertIn('id="profile-process"', html)
                 self.assertNotIn('id="start_gcode"', html)
                 self.assertNotIn('id="end_gcode"', html)
-                with patch.object(
-                    controller.webbrowser, "open_new_tab", return_value=True
-                ) as open_support:
+                with patch.object(webbrowser, "open_new_tab", return_value=True) as open_support:
                     page.on_message({"type": "open_support", "site": "boosty"})
                     open_support.assert_called_once_with("https://boosty.to/dmitrysorkin/donate")
                 request = {

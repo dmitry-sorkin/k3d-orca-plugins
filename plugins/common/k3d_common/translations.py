@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from .errors import CalibrationError
@@ -35,7 +36,13 @@ def format_message(catalog: dict[str, str], key: str, **values: Any) -> str:
     )
 
 
-def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str, dict[str, str]]:
+@dataclass(frozen=True)
+class Translation:
+    locale: str
+    strings: dict[str, str]
+
+
+def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> Translation:
     """Parse a user-uploaded JSON catalog with a locale tag and partial message map.
 
     Accept a UTF-8 BOM. Limit the encoded size, reject unknown keys and
@@ -68,6 +75,6 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str
             ):
                 raise ValueError
             validated[key] = translated
-        return normalize_locale(locale), validated
+        return Translation(normalize_locale(locale), validated)
     except (ValueError, TypeError) as error:
         raise CalibrationError("error.translation") from error

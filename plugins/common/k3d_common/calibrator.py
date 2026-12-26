@@ -15,7 +15,7 @@ from .errors import CalibrationError
 from .firmware import FIRMWARES
 from .forms import Field, Values, field_schema, resolve_fields
 from .jobs import save_job
-from .locale import host_locale, normalize_locale
+from .locale import HostLocale, host_locale, normalize_locale
 from .preferences import (
     TranslationPreferences,
     TranslationState,
@@ -25,7 +25,7 @@ from .preferences import (
 from .preview import open_in_current_preview
 from .profiles import OrcaSnapshot, read_snapshot
 from .session import CalibrationSession
-from .translations import format_message, language_choices, messages, read_translation
+from .translations import format_message, language_choices, messages
 
 
 @dataclass(frozen=True)
@@ -227,8 +227,7 @@ class CalibrationController:
         message: dict[str, Any],
         catalog: dict[str, str],
         preferences: TranslationState,
-        app_language: str,
-        auto_language_label: str,
+        host: HostLocale,
         translation_loaded: bool,
     ) -> None:
         use_confirmed = self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
@@ -257,8 +256,7 @@ class CalibrationController:
             revision,
             catalog,
             preferences,
-            app_language,
-            auto_language_label,
+            host,
             translation_loaded,
         )
         if use_confirmed:
@@ -294,18 +292,14 @@ class CalibrationController:
         try:
             storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
             preferences = storage.read()
-            app_language, auto_language_label = host_locale(
-                orca.host, message.get("webview_locale")
-            )
+            host = host_locale(orca.host, message.get("webview_locale"))
             selected_language = preferences.get("language", "auto")
             catalog = messages(
-                self.catalogs, app_language, selected_language, preferences["custom"]
+                self.catalogs, host.language, selected_language, preferences["custom"]
             )
-            translation_loaded = self._apply_translation_action(
-                storage, preferences, action, message
-            )
+            translation_loaded = storage.apply_action(preferences, action, message, self.catalogs)
             catalog = messages(
-                self.catalogs, app_language, preferences["language"], preferences["custom"]
+                self.catalogs, host.language, preferences["language"], preferences["custom"]
             )
 
             self._process_action(
@@ -313,8 +307,7 @@ class CalibrationController:
                 message,
                 catalog,
                 preferences,
-                app_language,
-                auto_language_label,
+                host,
                 translation_loaded,
             )
         except CalibrationError as error:
@@ -365,35 +358,6 @@ class CalibrationController:
             }
         )
 
-    def _apply_translation_action(
-        self,
-        storage: TranslationPreferences,
-        preferences: TranslationState,
-        action: str,
-        message: dict[str, Any],
-    ) -> bool:
-        """Apply a language selection or upload and report whether to show the import status."""
-        translation_loaded = False
-        custom = preferences["custom"]
-        if action == "language":
-            requested_language = message.get("language")
-            if isinstance(requested_language, str) and requested_language in [
-                "auto",
-                *language_choices(custom),
-            ]:
-                preferences["language"] = requested_language
-                storage.save(preferences)
-        elif action == "translation":
-            locale, strings = read_translation(self.catalogs, message.get("text", ""))
-            custom[locale] = strings
-            preferences["language"] = locale
-            storage.save(preferences)
-            translation_loaded = True
-        elif action == "clear_translations":
-            preferences.update(storage.defaults())
-        storage.save(preferences)
-        return translation_loaded
-
     def refresh_language(self) -> None:
         """Re-render this open page after another calibrator changed the language."""
         snapshot = self.session.snapshot
@@ -402,14 +366,12 @@ class CalibrationController:
             return
         storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
         preferences = storage.read()
-        app_language, auto_language_label = host_locale(orca.host, self.webview_locale)
+        host = host_locale(orca.host, self.webview_locale)
         catalog = messages(
-            self.catalogs, app_language, preferences["language"], preferences["custom"]
+            self.catalogs, host.language, preferences["language"], preferences["custom"]
         )
         revision = form_state.get("settings_revision") or snapshot.revision()
-        self._publish_state(
-            snapshot, revision, catalog, preferences, app_language, auto_language_label, False
-        )
+        self._publish_state(snapshot, revision, catalog, preferences, host, False)
 
     def _publish_state(
         self,
@@ -417,8 +379,7 @@ class CalibrationController:
         revision: str,
         catalog: dict[str, str],
         preferences: TranslationState,
-        app_language: str,
-        auto_language_label: str,
+        host: HostLocale,
         translation_loaded: bool,
     ) -> None:
         """Store the rendered settings and broadcast changes to both open views."""
@@ -426,7 +387,7 @@ class CalibrationController:
             self.write_tool_probe()
         custom = preferences["custom"]
         locale = normalize_locale(
-            app_language if preferences["language"] == "auto" else preferences["language"]
+            host.language if preferences["language"] == "auto" else preferences["language"]
         )
         base_locale = locale.split("-")[0]
         if locale not in custom and base_locale not in custom and base_locale not in self.catalogs:
@@ -440,7 +401,7 @@ class CalibrationController:
             "language": preferences["language"],
             "locale": locale,
             "languages": language_choices(custom),
-            "auto_language_label": auto_language_label,
+            "auto_language_label": host.label,
             "has_translations": bool(custom),
             "profile": [snapshot.printer_name, snapshot.process_name, snapshot.plate_name],
             "tool_index": snapshot.tool_index,
