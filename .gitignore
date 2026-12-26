@@ -2,3 +2,10 @@
 /.venv-docs/
 __pycache__/
 *.py[cod]
+/.venv/
+/node_modules/
+.coverage*
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.complexipy_cache/
