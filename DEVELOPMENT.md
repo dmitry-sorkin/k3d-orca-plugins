@@ -2,7 +2,7 @@
 
 ## Set up the checkout
 
-Use uv and Node.js 24 with npm. CI uses Python 3.11 for development. Run the following in the repository root.
+Use uv (CI pins 0.13.8) and Node.js 24 with npm. CI uses Python 3.11 for development. Run the following in the repository root.
 
 ~~~sh
 uv sync --locked --python 3.11
@@ -68,4 +68,4 @@ Use a separate output directory per version. Verification requires exactly one w
 
 GitHub Actions runs on pull requests, pushes to main, version tags and manual dispatch. The Windows job tests installation under a temporary profile. Each system imports its wheel with Python 3.10 and a simulated Orca interface. Only a tag push can create a draft release. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease. The draft uses the exact verified Windows artifact.
 
-For a tooling update, refresh the corresponding lockfile with uv or npm, review the dependency changes and run both hook stages and the browser tests. CI also runs actionlint, zizmor, PSScriptAnalyzer, npm audit and pip-audit.
+For a tooling update, refresh the corresponding lockfile with uv or npm, review the dependency changes and run both hook stages and the browser tests. CI also runs actionlint, zizmor, PSScriptAnalyzer and `npm audit`. Each platform audits the locked Python dependencies with `uv audit --locked --preview-features audit-command`. This command is a preview feature in the pinned uv release.

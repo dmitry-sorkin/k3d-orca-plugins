@@ -38,11 +38,8 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Audit workflows
         run: uv run --frozen --group audit zizmor --offline .github/workflows
-      - name: Audit locked dependencies
-        run: |
-          npm audit
-          uv export --frozen --all-groups --no-emit-project --no-annotate --no-header --output-file build/audit.txt > /dev/null
-          uv run --frozen --group audit pip-audit --disable-pip --require-hashes -r build/audit.txt
+      - name: Audit WebView dependencies
+        run: npm audit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wheel-coverage
@@ -69,6 +66,8 @@ jobs:
           version: "0.13.8"
           enable-cache: false
       - run: uv sync --locked --python 3.11
+      - name: Audit locked Python dependencies for this platform
+        run: uv audit --locked --preview-features audit-command
       - name: Exercise platform-specific behavior
         if: runner.os != 'Linux'
         run: uv run --frozen pytest -q

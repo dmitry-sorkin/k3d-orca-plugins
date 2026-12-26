@@ -27,7 +27,6 @@ dev = [
     "typos",
 ]
 audit = [
-    "pip-audit",
     "zizmor",
 ]
 
