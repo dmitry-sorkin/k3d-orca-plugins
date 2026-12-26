@@ -26,17 +26,29 @@ dev = [
     "typing-extensions>=4.12",
     "typos",
 ]
-audit = ["pip-audit", "zizmor"]
+audit = [
+    "pip-audit",
+    "zizmor",
+]
 
 [tool.pytest.ini_options]
-testpaths = ["plugins", "tests"]
+testpaths = [
+    "plugins",
+    "tests",
+]
 addopts = "--strict-markers --strict-config"
-pythonpath = [".", "tools"]
+pythonpath = [
+    ".",
+    "tools",
+]
 
 [tool.ruff]
 target-version = "py310"
 line-length = 100
-extend-exclude = ["build", "node_modules"]
+extend-exclude = [
+    "build",
+    "node_modules",
+]
 
 [tool.ruff.per-file-target-version]
 "tools/**/*.py" = "py311"
@@ -45,32 +57,98 @@ extend-exclude = ["build", "node_modules"]
 "**/hatch_build.py" = "py311"
 
 [tool.ruff.format]
+skip-magic-trailing-comma = false
 line-ending = "lf"
 docstring-code-format = true
 
 [tool.ruff.lint]
 allowed-confusables = ["–"]  # Localized numeric ranges use an en dash.
 select = [
-    "E4", "E7", "E9", "F", "I", "UP", "B", "C4", "SIM", "PIE", "RUF", "PGH",
-    "PLE", "PLW", "BLE", "S", "YTT", "T10", "A", "ARG", "ASYNC", "DTZ", "EXE",
-    "FA", "FLY", "FURB", "G", "ICN", "LOG", "N", "PERF", "PTH", "RET", "RSE",
-    "SLOT", "T20", "TC", "TRY004", "ANN", "C901", "PLR0911", "PLR0912", "PLR0915",
+    "E4",      # pycodestyle - put imports at the top and on separate lines.
+    "E7",      # pycodestyle - reject ambiguous names, comparisons and compound statements.
+    "E9",      # pycodestyle - report files Ruff cannot read or parse.
+    "F",       # Pyflakes - catch undefined names and unused imports or assignments.
+    "I",       # isort - keep imports grouped and sorted.
+    "UP",      # pyupgrade - use syntax supported by the target Python version.
+    "B",       # flake8-bugbear - catch mutable defaults and other bug-prone patterns.
+    "C4",      # flake8-comprehensions - simplify unnecessary collection conversions.
+    "SIM",     # flake8-simplify - reduce redundant branches and nesting.
+    "PIE",     # flake8-pie - remove redundant expressions and statements.
+    "RUF",     # Ruff-specific rules - catch subtle mistakes and stale suppressions.
+    "PGH",     # pygrep-hooks - flag blanket suppressions and unsafe patterns.
+    "PLE",     # Pylint errors - catch invalid calls, assignments and control flow.
+    "PLW",     # Pylint warnings - catch suspicious state changes and shadowed names.
+    "BLE",     # flake8-blind-except - avoid swallowing unrelated exceptions.
+    "S",       # flake8-bandit - flag risky subprocess, parsing and file operations.
+    "YTT",     # flake8-2020 - avoid fragile Python version comparisons.
+    "T10",     # flake8-debugger - keep breakpoints out of shipped code.
+    "A",       # flake8-builtins - avoid shadowing Python built-ins.
+    "ARG",     # flake8-unused-arguments - catch unused parameters.
+    "ASYNC",   # flake8-async - catch blocking operations in async code.
+    "DTZ",     # flake8-datetimez - require timezone-aware datetimes.
+    "EXE",     # flake8-executable - keep shebangs and executable bits consistent.
+    "FA",      # flake8-future-annotations - keep annotations compatible with older targets.
+    "FLY",     # flynt - prefer readable f-strings for string interpolation.
+    "FURB",    # refurb - replace manual work with simpler built-ins.
+    "G",       # flake8-logging-format - defer log message formatting.
+    "ICN",     # flake8-import-conventions - standardize common import aliases.
+    "LOG",     # flake8-logging - catch incorrect logging calls.
+    "N",       # pep8-naming - use consistent names for classes, functions and variables.
+    "PERF",    # Perflint - flag unnecessary work in loops and collections.
+    "PTH",     # flake8-use-pathlib - use Path for filesystem operations.
+    "RET",     # flake8-return - make return paths explicit and remove redundant branches.
+    "RSE",     # flake8-raise - omit empty parentheses when raising exceptions.
+    "SLOT",    # flake8-slots - avoid instance dictionaries on immutable subclasses.
+    "T20",     # flake8-print - keep debug output out of the plugin.
+    "TC",      # flake8-type-checking - separate type-only and runtime imports.
+    "TRY004",  # type-check-without-type-error - raise TypeError for invalid types.
+    "ANN",     # flake8-annotations - require typed parameters and return values.
+    "C901",    # complex-structure - limit cyclomatic complexity to 10.
+    "PLR0911", # too-many-return-statements - limit exit paths per function.
+    "PLR0912", # too-many-branches - split functions with too many decisions.
+    "PLR0915", # too-many-statements - keep functions short.
 ]
-# Dynamic host and WebView boundaries accept Any. Pyrefly checks implicit Any.
-ignore = ["ANN401"]
-unfixable = ["F401"]
+ignore = [
+    "ANN401",  # Allow explicit Any at native host and JSON boundaries.
+]
+unfixable = [
+    "F401",  # Review unused imports before removing a possible re-export.
+]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = true
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "ANN", "ARG", "C901", "PLR0911", "PLR0912", "PLR0915"]
-"tools/*.py" = ["T201"]
-"**/*.pyi" = ["ARG"]
+"**/tests/**" = [
+    "S101",     # Pytest uses assert for failure introspection.
+    "ANN",      # Allow inferred types in test cases and fixtures.
+    "ARG",      # Some fixtures initialize state through side effects.
+    "C901",     # Integration scenarios exercise multiple paths.
+    "PLR0911",  # Test doubles model multiple return paths.
+    "PLR0912",  # Scenarios check multiple branches of the same workflow.
+    "PLR0915",  # Keep the steps of a single end-to-end scenario together.
+]
+"tools/*.py" = ["T201"]  # Command-line tools print status and result paths.
+"**/*.pyi" = ["ARG"]  # Stubs declare parameters without implementations.
 
 [tool.pyrefly]
 preset = "strict"
 python-version = "3.10"
-search-path = ["typings", "tools"]
-project-includes = ["plugins", "tools", "tests", "typings"]
-project-excludes = ["build", "node_modules", ".venv"]
+search-path = [
+    "typings",
+    "tools",
+]
+project-includes = [
+    "plugins",
+    "tools",
+    "tests",
+    "typings",
+]
+project-excludes = [
+    "build",
+    "node_modules",
+    ".venv",
+]
 
 [tool.importlinter]
 root_package = "k3d_kalibrators"

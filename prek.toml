@@ -1,5 +1,8 @@
 #:schema https://www.schemastore.org/prek.json
-default_install_hook_types = ["pre-commit", "pre-push"]
+default_install_hook_types = [
+    "pre-commit",
+    "pre-push",
+]
 default_stages = ["pre-commit"]
 
 # Built-ins ship with the exact prek version in uv.lock.
@@ -34,14 +37,20 @@ id = "ruff"
 name = "Lint Python"
 language = "system"
 entry = "uv run --frozen ruff check"
-types_or = ["python", "pyi"]
+types_or = [
+    "python",
+    "pyi",
+]
 
 [[repos.hooks]]
 id = "ruff-format"
 name = "Check Python formatting"
 language = "system"
 entry = "uv run --frozen ruff format --check"
-types_or = ["python", "pyi"]
+types_or = [
+    "python",
+    "pyi",
+]
 
 [[repos.hooks]]
 id = "typos"

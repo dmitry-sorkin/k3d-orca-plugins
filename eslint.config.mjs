@@ -15,7 +15,11 @@ export default [
         "error",
         { varsIgnorePattern: "^(mountPage|createWizardSteps)$", caughtErrors: "none" },
       ],
-      eqeqeq: ["error", "always", { null: "ignore" }],
+      eqeqeq: [
+        "error",
+        "always",
+        { null: "ignore" },
+      ],
       "no-var": "error",
       "prefer-const": "error",
       "no-eval": "error",
