@@ -13,7 +13,8 @@ from verify_wheel import verify
 
 
 def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
-    wheel = build(PLUGIN, tmp_path, "010120260000")
+    build_id = "010120260000"
+    wheel = build(PLUGIN, tmp_path, build_id)
     version = wheel.name.split("-")[1]
     verify(wheel, f"v{version}")
     with pytest.raises(ValueError, match="does not match"):
@@ -27,7 +28,7 @@ def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
         for path, source in sources.items():
             if path == f"{PACKAGE}/common/build_info.py":
                 info = run_path(archive.extract(path, tmp_path))
-                assert info["BUILD_ID"] == "010120260000"
+                assert info["BUILD_ID"] == build_id
                 assert info["VERSION"] == version
             else:
                 assert archive.read(path) == source.read_bytes()

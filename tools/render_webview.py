@@ -15,13 +15,20 @@ def render() -> None:
     output = ROOT / "build"
     output.mkdir(exist_ok=True)
     with TemporaryDirectory() as directory, installed_plugin() as orca:
+        printer = "K3D"
+        process = "0.2 mm"
+        filaments = ["PLA", "PETG"]
+        selected_tool = 1
+        inputs = {
+            "printer": printer,
+            "process": process,
+            "filaments": filaments.copy(),
+            "selectedTool": selected_tool,
+        }
         bundle = Mock()
-        bundle.current_printer_preset.return_value.name = "K3D"
-        bundle.current_process_preset.return_value.name = "0.2 mm"
-        bundle.current_filament_preset_names.return_value = [
-            "PLA",
-            "PETG",
-        ]
+        bundle.current_printer_preset.return_value.name = printer
+        bundle.current_process_preset.return_value.name = process
+        bundle.current_filament_preset_names.return_value = filaments
         bundle.full_config_value.side_effect = {
             "nozzle_diameter": [0.4, 0.6],
             "filament_map": [1, 2],
@@ -55,14 +62,15 @@ def render() -> None:
                 if key == "accuracy"
                 else [
                     {"type": "refresh"},
-                    {"type": "select_tool", "tool": 1},
+                    {"type": "select_tool", "tool": selected_tool},
                 ]
             )
             for payload in actions:
                 page.on_message({"type": "route_message", "route_id": route, "payload": payload})
         (output / "standalone.json").write_text(json.dumps(standalone), encoding="utf-8")
         page.on_unload()
-        (output / "messages.json").write_text(json.dumps(messages), encoding="utf-8")
+        fixture = {"inputs": inputs, "messages": messages}
+        (output / "messages.json").write_text(json.dumps(fixture), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { setImmediate as settle } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { html, choices, routes, routeFor, states } from "./catalog.mjs";
+import { html, choices, inputs, routes, routeFor, states } from "./catalog.mjs";
 
 function webview(t, documentHtml, releases = []) {
   const console = new VirtualConsole();
@@ -78,19 +78,20 @@ for (const route of routes) {
     const { open, receive, window, sent } = catalog(t);
     const root = open(route);
     const [initial, selected] = states(route);
+    const { printer, process, filaments, selectedTool } = inputs;
     receive(initial);
-    assert.equal(root.getElementById("profile-printer").textContent, "K3D");
-    assert.equal(root.getElementById("profile-process").textContent, "0.2 mm");
+    assert.equal(root.getElementById("profile-printer").textContent, printer);
+    assert.equal(root.getElementById("profile-process").textContent, process);
     const select = root.getElementById("tool-select");
-    assert.equal(select.options.length, 2);
-    assert.equal(root.getElementById("profile-filament").textContent, "PLA");
-    select.value = "1";
+    assert.equal(select.options.length, filaments.length);
+    assert.equal(root.getElementById("profile-filament").textContent, filaments[0]);
+    select.value = String(selectedTool);
     select.dispatchEvent(new window.Event("change"));
     assert.equal(sent.at(-1).payload.type, "select_tool");
-    assert.equal(sent.at(-1).payload.tool, 1);
+    assert.equal(sent.at(-1).payload.tool, selectedTool);
     receive(selected);
-    assert.equal(root.getElementById("profile-filament").textContent, "PETG");
-    assert.equal(select.value, "1");
+    assert.equal(root.getElementById("profile-filament").textContent, filaments[selectedTool]);
+    assert.equal(select.value, String(selectedTool));
     assert.equal(root.getElementById("generate").disabled, true);
   });
 }
@@ -101,14 +102,16 @@ test("Max Flowrate retains manual values and ignores hidden panel actions", (t) 
   const flow = routeFor("max-flowrate");
   const root = open(flow);
   receive(states(flow)[0]);
-  const input = root.getElementById("start_flow_mm3_s");
-  input.value = "12";
+  const field = "start_flow_mm3_s";
+  const manualValue = "12";
+  const input = root.getElementById(field);
+  input.value = manualValue;
   input.dispatchEvent(new window.Event("input"));
   open(pa);
   const count = sent.length;
   root.getElementById("language").dispatchEvent(new window.Event("change"));
   assert.equal(sent.length, count);
-  assert.equal(open(flow).getElementById("start_flow_mm3_s").value, "12");
+  assert.equal(open(flow).getElementById(field).value, manualValue);
 });
 
 for (const key of ["pressure-advance", "max-flowrate", "retraction"]) {
@@ -129,7 +132,7 @@ for (const item of choices.items) {
     receive(states(routeFor(item.key))[0].payload);
     const root = document.getElementById("calculator").shadowRoot;
     const profile = root.getElementById("profile").textContent;
-    assert.ok(profile.includes("K3D") && profile.includes("0.2 mm"));
+    assert.ok(profile.includes(inputs.printer) && profile.includes(inputs.process));
   });
 }
 
@@ -156,9 +159,10 @@ test("Pressure Advance shows only the selected goal's bounds and keeps both spee
     acceleration: ["acceleration_start_mm_s2", "acceleration_end_mm_s2"],
     flow: ["flow_start_mm3_s", "flow_end_mm3_s"],
   };
-  assert.equal(goal.value, "none");
+  const defaultGoal = "none";
+  assert.equal(goal.value, defaultGoal);
   assert.equal(root.getElementById("pa_step").value, "0.01");
-  for (const choice of ["smooth_time", "acceleration", "flow", "none"]) {
+  for (const choice of [...Object.keys(bounds), defaultGoal]) {
     goal.value = choice;
     goal.dispatchEvent(new window.Event("input"));
     assert.ok(visible("slow_speed_mm_s") && visible("fast_speed_mm_s") && visible("smooth_time_s"));
@@ -171,14 +175,16 @@ test("Pressure Advance shows only the selected goal's bounds and keeps both spee
 test("unlocked Accuracy allows capture but cannot delete an absent run", (t) => {
   const { root, sent } = openCalibrator(t, "accuracy");
   assert.equal(root.getElementById("delete-run").disabled, true);
-  root.getElementById("capture").click();
-  assert.equal(sent.at(-1).payload.type, "capture");
+  const action = "capture";
+  root.getElementById(action).click();
+  assert.equal(sent.at(-1).payload.type, action);
 });
 
 test("unlocked Retraction can request a calculation", (t) => {
   const { root, sent } = openCalibrator(t, "retraction");
-  root.getElementById("inspect").click();
-  assert.equal(sent.at(-1).payload.type, "inspect");
+  const action = "inspect";
+  root.getElementById(action).click();
+  assert.equal(sent.at(-1).payload.type, action);
 });
 
 test("Max Flowrate sends support links through Orca", (t) => {
@@ -195,6 +201,10 @@ test("Max Flowrate CSV reports the last flow before 10% under-extrusion", (t) =>
   const flow = routeFor("max-flowrate");
   const root = open(flow);
   receive(states(flow)[0]);
+  const lastGoodFlow = 10;
+  const belowCutoff = "2," + lastGoodFlow + ",9.01,no";
+  const atCutoff = "3,15,9,no";
+  const relativeAtCutoff = "90.00";
   root.getElementById("analysis-load").click();
   assert.equal(sent.at(-1).payload.type, "load_analysis_csv");
   receive({
@@ -208,27 +218,30 @@ test("Max Flowrate CSV reports the last flow before 10% under-extrusion", (t) =>
         "# Reference mass 200 mm,10",
         "number,flow,mass,skip",
         "1,5,10,no",
-        "2,10,9.01,no",
-        "3,15,9,no",
+        belowCutoff,
+        atCutoff,
       ].join("\n"),
     },
   });
-  assert.match(root.getElementById("analysis-table").textContent, /90\.00%/);
+  assert.ok(root.getElementById("analysis-table").textContent.includes(relativeAtCutoff + "%"));
   root.getElementById("analysis-save-csv").click();
   const saved = sent.at(-1).payload;
   assert.equal(saved.type, "save_analysis_csv");
   const lines = saved.content.split(/\r?\n/);
-  assert.ok(lines.includes("2,10,9.01,no,90.10,9.90"));
-  assert.ok(lines.includes("3,15,9,no,90.00,10.00"));
-  assert.ok(lines.includes('"# MVF, mm³/s",10'));
+  assert.ok(lines.includes(belowCutoff + ",90.10,9.90"));
+  assert.ok(lines.includes(atCutoff + "," + relativeAtCutoff + ",10.00"));
+  assert.ok(lines.includes('"# MVF, mm³/s",' + lastGoodFlow));
 });
 
+const legacyBeta = "v1.5-beta";
+const candidate = "v1.5rc1";
+const stable = "v1.5";
 for (const [version, tags, update] of [
-  ["1.4", ["v1.5-beta"], "v1.5-beta"],
-  ["1.5b0", ["v1.5-beta"], null],
-  ["1.5b1", ["v1.5rc1"], "v1.5rc1"],
+  ["1.4", [legacyBeta], legacyBeta],
+  ["1.5b0", [legacyBeta], null],
+  ["1.5b1", [candidate], candidate],
   ["1.5rc1", ["v1.5b1"], null],
-  ["1.5b0", ["v1.5", "v1.5rc1"], "v1.5"],
+  ["1.5b0", [stable, candidate], stable],
 ]) {
   test("release notice for " + version + " with " + tags.join(", "), async (t) => {
     const releases = [

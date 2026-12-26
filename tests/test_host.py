@@ -45,9 +45,10 @@ def test_invalid_png_is_rejected_before_save() -> None:
 
 def test_csv_preserves_line_endings(tmp_path: Path) -> None:
     csv = tmp_path / "values.csv"
+    contents = "a,b\r\n"
     with patch.object(save_dialog, "_file_path", return_value=csv):
-        assert save_dialog.save_text_file("values.csv", "a,b\r\n") == str(csv)
-    assert csv.read_bytes() == b"a,b\r\n"
+        assert save_dialog.save_text_file(csv.name, contents) == str(csv)
+    assert csv.read_bytes() == contents.encode()
 
 
 @pytest.fixture
@@ -113,10 +114,12 @@ def test_tower_budget_allows_exactly_100000_wall_lines() -> None:
 
 
 def test_identical_jobs_keep_separate_files(tmp_path: Path) -> None:
-    jobs = {save_job(tmp_path, "G1 X1\n", "tower") for _ in range(2)}
-    assert len(jobs) == 2
+    count = 2
+    body = "G1 X1\n"
+    jobs = {save_job(tmp_path, body, "tower") for _ in range(count)}
+    assert len(jobs) == count
     assert set((tmp_path / "jobs").iterdir()) == jobs
-    assert all(path.read_bytes() == b"G1 X1\n" for path in jobs)
+    assert all(path.read_bytes() == body.encode() for path in jobs)
 
 
 def test_macos_rejects_direct_import_and_unknown_preview_executable(
@@ -139,5 +142,6 @@ def test_profile_refresh_does_not_rewrite_language_preferences(
     storage.apply_action(saved, "refresh", {}, {})
     storage.apply_action(saved, "language", {"language": "missing"}, {})
     assert not (tmp_path / "language.json").exists()
-    storage.apply_action(saved, "language", {"language": "ru"}, {})
-    assert TranslationPreferences(tmp_path).read() == {"language": "ru", "custom": {}}
+    language = "ru"
+    storage.apply_action(saved, "language", {"language": language}, {})
+    assert TranslationPreferences(tmp_path).read() == {"language": language, "custom": {}}

@@ -46,14 +46,18 @@ def test_deposition_conserves_volume(
     flow: int,
     relative: bool,
 ) -> None:
-    writer = MotionWriter([], Printer(relative), deposition_factor=flow / 100)
-    writer.move(x=0, y=0, z=0.2, speed_mm_s=50)
-    bead = Bead(0.45, 0.2, 30)
+    printer = Printer(relative)
+    factor = flow / 100
+    width, height, speed = 0.45, 0.2, 30
+    writer = MotionWriter([], printer, deposition_factor=factor)
+    writer.move(x=0, y=0, z=height, speed_mm_s=50)
+    bead = Bead(width, height, speed)
+    cross_section = (width - height) * height + pi * (height / 2) ** 2
     for count, (end_x, end_y) in enumerate(((x, y), (0, 0)), start=1):
-        writer.move(x=end_x, y=end_y, speed_mm_s=30, bead=bead)
+        writer.move(x=end_x, y=end_y, speed_mm_s=speed, bead=bead)
         filament_mm = float(writer.lines[-1].split(" E")[1].split()[0])
-        deposited = hypot(x, y) * (0.25 * 0.2 + pi * 0.1**2) * flow / 100
-        assert filament_mm * pi * (1.75 / 2) ** 2 == pytest.approx(
+        deposited = hypot(x, y) * cross_section * factor
+        assert filament_mm * pi * (printer.filament_diameter_mm / 2) ** 2 == pytest.approx(
             deposited * (1 if relative else count),
             abs=0.000013,
         )
@@ -65,10 +69,11 @@ def test_pressure_steps_include_sorted_endpoints(
     high: int,
     count: int,
 ) -> None:
-    series = steps(low / 1000, high / 1000, count, 6)
+    start, end = low / 1000, high / 1000
+    series = steps(start, end, count, 6)
     assert len(series) == count
     assert tuple(sorted(series)) == series
-    assert (series[0], series[-1]) == (min(low, high) / 1000, max(low, high) / 1000)
+    assert (series[0], series[-1]) == (min(start, end), max(start, end))
 
 
 @given(width=st.integers(10, 500), depth=st.integers(10, 500), padding=st.integers(1, 4))
@@ -164,17 +169,18 @@ def test_form_rejects_malformed_input(
 
 def test_collision_ranges_are_clipped_or_rejected() -> None:
     area = "0x0,20x0,20x20,0x20"
-    assert collision_volumes(area + ";30..", 20, (0, 0)) == ()
+    height, offset = 20, (0, 0)
+    assert collision_volumes(area + ";30..", height, offset) == ()
     with pytest.raises(ValueError, match="Invalid collision height"):
-        collision_volumes(area + ";5..3", 20, (0, 0))
+        collision_volumes(area + ";5..3", height, offset)
     bed = Bed(Rectangle(0, 0, 200, 200).corners())
     config = {"bed_exclude_volume_mode": "per_extruder", "extruder_bed_exclude_volumes": area}
-    assert len(workspace_from_config(bed, 20, config, 0).collision_volumes) == 1
-    assert workspace_from_config(bed, 20, config, 1).collision_volumes == ()
+    assert len(workspace_from_config(bed, height, config, 0).collision_volumes) == 1
+    assert workspace_from_config(bed, height, config, 1).collision_volumes == ()
     with pytest.raises(CalibrationError, match="orca_geometry"):
         workspace_from_config(
             bed,
-            20,
+            height,
             {"bed_exclude_volume_mode": "invalid", "bed_exclude_volumes": area},
             0,
         )
@@ -182,20 +188,12 @@ def test_collision_ranges_are_clipped_or_rejected() -> None:
 
 def test_receipts_require_unambiguous_position_and_valid_scale() -> None:
     transform = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 30.0, 40.0, 1.0)
-    entry = {"name": "test", "transform": transform}
-    assert receipt_entry([entry], "test", transform[9:]) == entry
-    assert (
-        receipt_entry(
-            [
-                entry,
-                entry,
-            ],
-            "test",
-            transform[9:],
-        )
-        is None
-    )
-    assert receipt_entry([entry], "test", transform[9:11]) is None
+    name = "test"
+    entry = {"name": name, "transform": transform}
+    position = transform[9:]
+    assert receipt_entry([entry], name, position) == entry
+    assert receipt_entry([entry, entry], name, position) is None
+    assert receipt_entry([entry], name, position[:2]) is None
     assert not same_scale((1, 1), (1, 1, 1))
     with pytest.raises(ProjectError, match="transform"):
         scale_transform(transform, Correction(0, 1, 0))
