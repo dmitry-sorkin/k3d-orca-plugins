@@ -9,7 +9,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from check_types import ROOT, module_names
+from build_wheel import ROOT, component_paths, module_names
 
 
 def dependencies(tree: ast.Module, package: str) -> Iterator[str]:
@@ -76,10 +76,7 @@ def check_annotations(path: Path, tree: ast.Module) -> None:
 
 def check_python() -> None:
     modules = module_names()
-    components = {name.split(".")[1] for name in modules.values() if name.count(".") == 1} - {
-        "ui",
-        "catalog",
-    }
+    components = set(component_paths())
     for path in [
         *ROOT.glob("plugins/**/*.py"),
         *ROOT.glob("tools/*.py"),

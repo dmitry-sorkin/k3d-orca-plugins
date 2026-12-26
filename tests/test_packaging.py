@@ -4,9 +4,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from build_wheel import build
-from check_coverage import source_paths
-from check_types import PLUGIN
+from build_wheel import PACKAGE, PLUGIN, build, package_files
 from verify_wheel import verify
 
 
@@ -16,23 +14,14 @@ def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
     verify(wheel, f"v{version}")
     with pytest.raises(ValueError, match="does not match"):
         verify(wheel, "v999.0")
+    extensions = {".py", ".json", ".svg", ".html", ".css", ".js", ".stl", ".png"}
+    sources = {path: src for path, src in package_files().items() if src.suffix in extensions}
     with ZipFile(wheel) as archive:
-        assert {path for path in archive.namelist() if path.endswith(".py")} == set(source_paths())
-        for path, source in source_paths().items():
-            if path.endswith("/build_info.py"):
+        assert {path for path in archive.namelist() if path.startswith(f"{PACKAGE}/")} == set(
+            sources
+        )
+        for path, source in sources.items():
+            if path == f"{PACKAGE}/common/build_info.py":
                 assert b"010120260000" in archive.read(path)
-                continue
-            assert archive.read(path) == Path(source).read_bytes()
-            if path.endswith("/__init__.py"):
-                for asset in Path(source).parent.rglob("*"):
-                    if asset.is_file() and asset.suffix in {
-                        ".json",
-                        ".svg",
-                        ".html",
-                        ".css",
-                        ".js",
-                        ".stl",
-                        ".png",
-                    }:
-                        packaged = Path(path).parent / asset.relative_to(Path(source).parent)
-                        assert archive.read(packaged.as_posix()) == asset.read_bytes()
+            else:
+                assert archive.read(path) == source.read_bytes()

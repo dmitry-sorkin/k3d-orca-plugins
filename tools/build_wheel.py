@@ -6,7 +6,35 @@ from pathlib import Path
 
 from hatchling.builders.wheel import WheelBuilder
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins/k3d-kalibrators"
+PACKAGE = "k3d_kalibrators"
+
+
+def component_paths() -> dict[str, Path]:
+    with (PLUGIN / "pyproject.toml").open("rb") as source:
+        components = tomllib.load(source)["tool"]["k3d-wheel"]["components"]
+    return {name: (PLUGIN / path).resolve() for name, path in components.items()}
+
+
+def package_files(pattern: str = "*") -> dict[str, Path]:
+    """Map installed paths back to the checkout, independently of Hatchling's file selection."""
+    roots = {PACKAGE: PLUGIN / PACKAGE}
+    roots.update({f"{PACKAGE}/{name}": root for name, root in component_paths().items()})
+    return {
+        f"{prefix}/{path.relative_to(root).as_posix()}": path
+        for prefix, root in roots.items()
+        for path in sorted(root.rglob(pattern))
+        if path.is_file()
+    }
+
+
+def module_names() -> dict[str, str]:
+    modules = {}
+    for path, source in package_files("*.py").items():
+        module = path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        modules[source.relative_to(ROOT).as_posix()] = module
+    return modules
 
 
 def build(plugin_directory: Path, output_directory: Path, build_id: str | None = None) -> Path:
@@ -26,5 +54,5 @@ if __name__ == "__main__":
         "--out", type=Path, help="Output directory (default: build/wheels/<project>)"
     )
     arguments = parser.parse_args()
-    output = arguments.out or PROJECT_ROOT / "build" / "wheels" / arguments.plugin.resolve().name
+    output = arguments.out or ROOT / "build" / "wheels" / arguments.plugin.resolve().name
     print(build(arguments.plugin, output))

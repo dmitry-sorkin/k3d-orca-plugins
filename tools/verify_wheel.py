@@ -10,10 +10,9 @@ from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
 
+from build_wheel import PLUGIN
 from packaging.utils import parse_wheel_filename
 from packaging.version import Version
-
-PLUGIN = Path(__file__).resolve().parents[1] / "plugins/k3d-kalibrators"
 
 
 def verify_record(archive: ZipFile, record: str) -> None:

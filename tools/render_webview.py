@@ -7,11 +7,12 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-from plugin_fixture import PROJECT_ROOT, installed_plugin
+from build_wheel import ROOT
+from plugin_fixture import installed_plugin
 
 
 def render() -> None:
-    output = PROJECT_ROOT / "build"
+    output = ROOT / "build"
     output.mkdir(exist_ok=True)
     with TemporaryDirectory() as directory, installed_plugin() as orca:
         bundle = Mock()

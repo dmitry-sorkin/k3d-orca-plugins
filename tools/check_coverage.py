@@ -5,19 +5,10 @@ from pathlib import Path
 
 import coverage
 import pytest
-from check_types import ROOT, module_names
+from build_wheel import ROOT, package_files
 
 
-def source_paths() -> dict[str, str]:
-    paths = {}
-    for path, module in module_names().items():
-        suffix = "/__init__.py" if path.endswith("/__init__.py") else ".py"
-        paths[module.replace(".", "/") + suffix] = str(ROOT / path)
-    return paths
-
-
-def combined_coverage(data: coverage.CoverageData) -> coverage.Coverage:
-    sources = source_paths()
+def combined_coverage(data: coverage.CoverageData, sources: dict[str, str]) -> coverage.Coverage:
     arcs: dict[str, set[tuple[int, int]]] = {name: set() for name in sources.values()}
     for filename in data.measured_files():
         path = Path(filename).as_posix()
@@ -36,10 +27,11 @@ def check() -> int:
         status = pytest.main(["-q", "--tb=short"])
     if status:
         return status
-    result = combined_coverage(trace.get_data())
+    sources = {key: str(path) for key, path in package_files("*.py").items()}
+    result = combined_coverage(trace.get_data(), sources)
     output = ROOT / "build/coverage.json"
     output.parent.mkdir(exist_ok=True)
-    result.json_report(morfs=list(source_paths().values()), outfile=str(output))
+    result.json_report(morfs=list(sources.values()), outfile=str(output))
     totals = json.loads(output.read_text(encoding="utf-8"))["totals"]
     lines = 100 * totals["covered_lines"] / totals["num_statements"]
     branches = 100 * totals["covered_branches"] / totals["num_branches"]

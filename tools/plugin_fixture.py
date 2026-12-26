@@ -10,12 +10,9 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 if __package__:
-    from .build_wheel import build
+    from .build_wheel import PLUGIN, build
 else:
-    from build_wheel import build
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-"""Location of the project sources and default documentation output."""
+    from build_wheel import PLUGIN, build
 
 
 def identity(cls: type) -> type:
@@ -40,7 +37,7 @@ def installed_plugin() -> Generator[SimpleNamespace, None, None]:
     with TemporaryDirectory() as temporary_directory:
         temporary = Path(temporary_directory)
         installed = temporary / "site-packages"
-        wheel = build(PROJECT_ROOT / "plugins" / "k3d-kalibrators", temporary)
+        wheel = build(PLUGIN, temporary)
         with ZipFile(wheel) as archive:
             archive.extractall(installed)
 

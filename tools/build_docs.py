@@ -3,10 +3,8 @@
 import argparse
 from pathlib import Path
 
+from build_wheel import ROOT
 from plugin_fixture import installed_plugin
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-"""Location of the project sources and default documentation output."""
 
 
 def build_docs(output: Path) -> None:
@@ -27,5 +25,5 @@ def build_docs(output: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "build" / "api")
+    parser.add_argument("--out", type=Path, default=ROOT / "build" / "api")
     build_docs(parser.parse_args().out)
