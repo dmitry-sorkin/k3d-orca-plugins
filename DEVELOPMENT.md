@@ -1,8 +1,10 @@
 # Developing K3D Kalibrators
 
+See [Architecture](docs/ARCHITECTURE.md) for the package layout, controller lifecycle, export paths and how to add a calibrator.
+
 ## Set up the checkout
 
-Use uv (CI pins 0.13.8) and Node.js 24 with npm. CI uses Python 3.11 for development. Run the following in the repository root.
+Use uv (CI pins 0.13.8) and Node.js 24 with npm. Development and tests require Python 3.11 or newer. The installed plugin must also run on Python 3.10. Run the following in the repository root.
 
 ~~~sh
 uv sync --locked --python 3.11
@@ -38,9 +40,9 @@ The commit stage checks staged files, whitespace, structured data, spelling, imp
 
 Keep multi-item configuration arrays one item per line. In Python, a trailing comma tells Ruff to keep a call, import or collection expanded even when it fits on one line. Short coordinates can stay compact. Run the comma fix before formatting. The commit hook adds COM812 to the lint command so the formatter can run with its own compatible settings.
 
-Pytest builds and unpacks the collection once before test collection. Import plugin modules by their installed names. Use the function-scoped `host` fixture for fresh Orca sessions and storage. Parametrize shared inputs in fixtures and independent cases with `pytest.mark.parametrize`. The coverage runner maps installed modules back to the checkout, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches. Complexipy caps cognitive complexity at 20 in the plugin and tools. Ruff limits cyclomatic complexity to 10.
+Run `uv run --frozen pytest -q` from the root to include both plugin suites and [the repository tests](tests). The [root conftest](conftest.py) builds and unpacks one wheel before collection. Import plugin modules by their installed names. Use the function-scoped `host` fixture for fresh Orca sessions and storage. Parametrize shared inputs in fixtures and independent cases with `pytest.mark.parametrize`. The coverage runner maps installed modules back to the checkout, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches. Complexipy caps cognitive complexity at 20 in the plugin and tools. Ruff limits cyclomatic complexity to 10.
 
-The Pyrefly runner reads the wheel component map and checks all production modules against Python 3.10 for Linux, macOS and Windows. Run it from the root so relative component imports resolve under `k3d_kalibrators`. The Orca declarations in `typings/` are development-only. Native callbacks and JSON may require `Any`. Use concrete types once the inputs are validated and dataclasses for results with distinct fields. A Ruff exception must name a rule and give a reason on the same line, for example `# noqa: ARG002 - preserve the host callback signature`. Tools and all tests, including host doubles, use the same strict Pyrefly preset on Python 3.11.
+The Pyrefly runner reads the wheel component map and checks all production modules against Python 3.10 for Linux, macOS and Windows. Run it from the root so relative component imports resolve under `k3d_kalibrators`. The Orca declarations in `typings/` are development-only. Native callbacks and JSON may require `Any`. Use concrete types once the inputs are validated and dataclasses for results with distinct fields. A Ruff exception must name a rule and give a reason on the same line, for example `# noqa: ARG002 - preserve the host callback signature`. Tests and development tools use the same strict Pyrefly preset on Python 3.11. Keep the [wheel smoke test](tools/smoke_plugin.py) compatible with Python 3.10.
 
 Import Linter checks the assembled wheel, including indirect and type-only imports. The router and catalog compose independent calibrators. Each calibrator may depend on `common`. Register new top-level modules in the exhaustive layers in [pyproject.toml](pyproject.toml). Cycles between siblings and access to another package’s private modules fail the push checks. Domain calculations and G-code must run without the host or UI. English and Russian catalogs must have the same keys and placeholders. Write short functions and document units, external contracts and non-obvious decisions.
 
@@ -61,10 +63,12 @@ The fixtures are the assembled wheel's page and real controller responses to a s
 ~~~sh
 uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release
 uv run --frozen python tools/verify_wheel.py build/wheels/release
+uv run --no-project --python 3.10 --with build/wheels/release/*.whl python -I tools/smoke_plugin.py
 uv build --wheel --python 3.11 --out-dir build/wheels/isolated plugins/k3d-kalibrators
+uv run --frozen python tools/verify_wheel.py build/wheels/isolated
 ~~~
 
-Use a separate output directory per version. Verification requires exactly one wheel. Both commands use Hatchling. Build from the checkout because the hook maps sibling component directories into a single package. Add a component to `tool.k3d-wheel.components` in [the collection metadata](plugins/k3d-kalibrators/pyproject.toml) and a controller to the [catalog](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py). Keep one Pages registration and the existing slicing capability. The build timestamp is independent of `project.version`. The root project is a development environment only.
+Use a separate output directory per version. Verification requires exactly one wheel. Both builds use Hatchling. Build from the checkout so the hook can include sibling components. In shells that do not expand `*.whl`, pass the exact wheel path to `--with`. The build timestamp is independent of `project.version`. The root project is a development environment only.
 
 GitHub Actions runs on pull requests, pushes to main, version tags and manual dispatch. The Windows job tests installation under a temporary profile. Each system imports its wheel with Python 3.10 and a simulated Orca interface. Only a tag push can create a draft release. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease. The draft uses the exact verified Windows artifact.
 
