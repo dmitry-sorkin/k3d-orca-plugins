@@ -401,12 +401,6 @@ function mountPage(root, orcaBridge) {
       option.value = key;
     }
     select.value = next.language;
-    const summary = element("language-summary");
-    if (summary) {
-      const label = text("view.preferences");
-      summary.setAttribute("aria-label", label);
-      summary.title = label;
-    }
     renderLanguageFlag(next.locale);
   }
 
@@ -599,6 +593,12 @@ function mountPage(root, orcaBridge) {
   });
 
   function handleMessage(message) {
+    if (message.type === "preview_preference") {
+      autoPreview.checked = message.enabled === true;
+      autoPreview.disabled = false;
+      element("auto-preview-error").hidden = !message.failed;
+      return;
+    }
     if (message.type === "state" || message.type === "shared_state") {
       renderState(message);
       release();
@@ -772,6 +772,21 @@ function mountPage(root, orcaBridge) {
     request("generate");
   };
   element("language").onchange = event => request("language", {language: event.target.value});
+  const preferences = root.querySelector(".preferences");
+  root.addEventListener("pointerdown", event => {
+    if (!preferences.contains(event.target)) preferences.open = false;
+  }, {signal});
+  preferences.addEventListener("keydown", event => {
+    if (event.key === "Escape" && preferences.open) {
+      preferences.open = false;
+      preferences.querySelector("summary").focus();
+    }
+  }, {signal});
+  const autoPreview = element("auto-preview");
+  autoPreview.onchange = () => {
+    autoPreview.disabled = true;
+    orcaBridge.postMessage({type: "preview_preference", enabled: autoPreview.checked});
+  };
   for (const details of root.querySelectorAll("details.step")) {
     const summary = details.querySelector(":scope > summary");
     if (!summary) continue;
@@ -812,6 +827,7 @@ function mountPage(root, orcaBridge) {
   root.host.addEventListener("pointerenter", activatePage, {signal});
 
   request("refresh");
+  orcaBridge.postMessage({type: "preview_preference"});
   return () => {
     lifetime.abort();
   };

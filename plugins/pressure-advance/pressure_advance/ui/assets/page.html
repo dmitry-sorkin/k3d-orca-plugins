@@ -15,12 +15,19 @@
       </details>
       <a id="methodology" class="button button-secondary" data-message="methodology.link" hidden></a>
       <details class="preferences">
-        <summary id="language-summary" class="button button-secondary" aria-label="Language and translations">
+        <summary class="button button-secondary">
           <span id="language-flag" class="language-flag" aria-hidden="true"></span>
+          <span data-message="view.preferences"></span>
         </summary>
         <div class="preferences-content panel">
           <label for="language" data-message="language"></label>
           <select id="language"></select>
+          <label class="preview-option">
+            <input id="auto-preview" type="checkbox" aria-describedby="auto-preview-hint" disabled>
+            <span data-message="preview.auto"></span>
+          </label>
+          <small id="auto-preview-hint" data-message="preview.hint"></small>
+          <small id="auto-preview-error" class="field-error" role="alert" data-message="preview.save_failed" hidden></small>
         </div>
       </details>
     </div>
