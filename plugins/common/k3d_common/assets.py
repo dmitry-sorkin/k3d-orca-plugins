@@ -43,6 +43,8 @@ class CalculatorView:
     directory: Path
     """Location of page.html, page.css and page.js inside the wheel."""
 
+    wizard: bool = False
+
     def template(self, key: str) -> str:
         """Return an inert template for the selected calculator's markup and CSS."""
         markup = (self.directory / "page.html").read_text(encoding="utf-8")
@@ -58,7 +60,11 @@ class CalculatorView:
 
     def script(self) -> str:
         """Read the calculator's authored mount function from the wheel."""
-        return (self.directory / "page.js").read_text(encoding="utf-8")
+        script = (self.directory / "page.js").read_text(encoding="utf-8")
+        if self.wizard:
+            steps = (SHARED_VIEW_DIRECTORY / "steps.js").read_text(encoding="utf-8")
+            return f"{steps}\n{script}"
+        return script
 
     def document(self) -> str:
         """Render a full Orca tab which mounts the same component as the catalog."""

@@ -1,19 +1,18 @@
 function mountPage(root, orcaBridge) {
   "use strict";
   const lifetime = new AbortController();
-  const {signal} = lifetime;
-  const element = id => root.getElementById(id);
+  const { signal } = lifetime;
+  const element = (id) => root.getElementById(id);
   const fieldErrors = new Map();
   const editors = new Map();
-  const stepAnimations = new WeakMap();
-  let stepOpenRequest = 0;
+  const { animateStep, openStepExclusive, cancelPendingStep } = createWizardSteps(root);
   let buildStampClicks = 0;
   const overrides = Object.create(null);
   let state;
   let pending;
   let lastRequest;
   let autoAccepted = false;
-  let checks = {plate: null, pipeline: null};
+  let checks = { plate: null, pipeline: null };
   let prepared = false;
   let waitingForModel = false;
   let settingsPreviewTimer;
@@ -25,7 +24,10 @@ function mountPage(root, orcaBridge) {
      requested action is kept separately until its own reply lands. */
 
   function text(key, values = {}) {
-    return (state?.catalog[key] || key).replace(/\{(\w+)\}/g, (token, name) => values[name] ?? token);
+    return (state?.catalog[key] || key).replace(
+      /\{(\w+)\}/g,
+      (token, name) => values[name] ?? token,
+    );
   }
 
   function add(parent, tag, value, cssClass) {
@@ -37,11 +39,11 @@ function mountPage(root, orcaBridge) {
   }
 
   const UNIT_KEYS = {
-    "mm": "unit.mm",
+    mm: "unit.mm",
     "mm/s": "unit.mm_s",
     "mm/s²": "unit.mm_s2",
     "mm³/s": "unit.mm3_s",
-    "s": "unit.s",
+    s: "unit.s",
     "°C": "unit.celsius",
     "%": "unit.percent",
   };
@@ -65,88 +67,6 @@ function mountPage(root, orcaBridge) {
     return details ? details.querySelector(".step-state") : null;
   }
 
-  async function openStepExclusive(details) {
-    if (!details) return;
-    const request = ++stepOpenRequest;
-    for (const other of root.querySelectorAll("details.step")) {
-      if (other === details || !other.open) continue;
-      await animateStep(other, false);
-      if (request !== stepOpenRequest) return;
-    }
-    if (request !== stepOpenRequest) return;
-    await animateStep(details, true);
-  }
-
-  function animateStep(details, open) {
-    return new Promise(resolve => {
-      const running = stepAnimations.get(details);
-      if (open && details.open && details.dataset.closing !== "1") {
-        resolve();
-        return;
-      }
-      if (!open && (!details.open || details.dataset.closing === "1")) {
-        if (details.dataset.closing === "1" && running) {
-          running.finished.catch(() => {}).then(() => resolve());
-        } else {
-          resolve();
-        }
-        return;
-      }
-      if (running) running.cancel();
-      delete details.dataset.closing;
-      const body = details.querySelector(":scope > .step-body");
-      if (!body || typeof body.animate !== "function") {
-        details.open = open;
-        resolve();
-        return;
-      }
-      const startHeight = body.getBoundingClientRect().height;
-      if (open) {
-        details.open = true;
-        body.style.overflow = "hidden";
-        body.style.height = "";
-        body.style.opacity = "";
-        const fullHeight = body.scrollHeight;
-        const from = startHeight > 0 && startHeight < fullHeight ? startHeight : 0;
-        body.style.height = `${from}px`;
-        body.style.opacity = from ? "1" : "0";
-        const animation = body.animate(
-          [{height: `${from}px`, opacity: from ? 1 : 0}, {height: `${fullHeight}px`, opacity: 1}],
-          {duration: 170, easing: "cubic-bezier(.2, .7, .3, 1)"}
-        );
-        stepAnimations.set(details, animation);
-        animation.onfinish = () => {
-          body.style.height = "";
-          body.style.opacity = "";
-          body.style.overflow = "";
-          stepAnimations.delete(details);
-          resolve();
-        };
-        animation.oncancel = () => resolve();
-      } else {
-        const from = startHeight || body.scrollHeight;
-        body.style.overflow = "hidden";
-        body.style.height = `${from}px`;
-        details.dataset.closing = "1";
-        const animation = body.animate(
-          [{height: `${from}px`, opacity: 1}, {height: "0px", opacity: 0}],
-          {duration: 140, easing: "cubic-bezier(.4, 0, .7, 1)"}
-        );
-        stepAnimations.set(details, animation);
-        animation.onfinish = () => {
-          details.open = false;
-          delete details.dataset.closing;
-          body.style.height = "";
-          body.style.opacity = "";
-          body.style.overflow = "";
-          stepAnimations.delete(details);
-          resolve();
-        };
-        animation.oncancel = () => resolve();
-      }
-    });
-  }
-
   function setStepBadge(step, mode) {
     const badge = stepState(step);
     if (!badge) return;
@@ -164,15 +84,6 @@ function mountPage(root, orcaBridge) {
     return openStepExclusive(element(`step-${step}`));
   }
 
-  function stepError(step, message) {
-    const slot = element(`${step}-error`);
-    if (!slot) return;
-    slot.textContent = message || "";
-    slot.hidden = !message;
-    setStep(step, message ? "error" : "ok");
-    if (message) openStep(step);
-  }
-
   // --- form fields ---------------------------------------------------------
 
   function syncField(field) {
@@ -180,7 +91,7 @@ function mountPage(root, orcaBridge) {
     if (!editor) return;
     const own = overrides[field.key];
     const inherited = state?.values?.[field.key];
-    let value = own !== undefined ? own : (inherited ? inherited[0] : field.default);
+    let value = own !== undefined ? own : inherited ? inherited[0] : field.default;
     if (field.key === "goal" && !field.choices.includes(value)) value = field.default;
     if (field.kind === "boolean") editor.input.checked = value === true;
     else editor.input.value = value ?? "";
@@ -216,20 +127,24 @@ function mountPage(root, orcaBridge) {
       label.prepend(input);
     }
     if (field.kind === "choice") {
-      const choices = field.key === "goal"
-        ? field.choices.map(key => [key, text(`choice.${field.key}.${key}`)])
-        : [["", text("source.missing")], ...field.choices.map(key => [key, text(`choice.${field.key}.${key}`)])];
+      const choices =
+        field.key === "goal"
+          ? field.choices.map((key) => [key, text(`choice.${field.key}.${key}`)])
+          : [
+              ["", text("source.missing")],
+              ...field.choices.map((key) => [key, text(`choice.${field.key}.${key}`)]),
+            ];
       for (const [key, labelText] of choices) {
         const option = add(input, "option", labelText);
         option.value = key;
       }
     }
-    input.setAttribute("aria-describedby", help.id || (help.id = `${field.key}-help`, help.id));
+    input.setAttribute("aria-describedby", help.id || ((help.id = `${field.key}-help`), help.id));
     bindFieldInput(field, input, error, row);
   }
 
   function bindFieldInput(field, input, error, row) {
-    editors.set(field.key, {input, error, row, field});
+    editors.set(field.key, { input, error, row, field });
     syncField(field);
     input.addEventListener("input", () => {
       overrides[field.key] = field.kind === "boolean" ? input.checked : input.value;
@@ -263,7 +178,10 @@ function mountPage(root, orcaBridge) {
     unitCell.className = "param-unit";
     unitCell.textContent = unitText(options.unit);
     row.append(unitCell);
-    for (const [field, labelKey] of [[firstField, options.firstLabel], [secondField, options.secondLabel]]) {
+    for (const [field, labelKey] of [
+      [firstField, options.firstLabel],
+      [secondField, options.secondLabel],
+    ]) {
       const control = add(controls, "div", undefined, "pa-range-control");
       const sublabel = add(control, "label", text(labelKey));
       sublabel.htmlFor = field.key;
@@ -277,19 +195,54 @@ function mountPage(root, orcaBridge) {
   }
 
   const RANGE_PAIRS = new Map([
-    ["pa_start", {second: "pa_end", title: "field.pa_range", help: "help.pa_range", helpId: "pa-range-help"}],
-    ["slow_speed_mm_s", {second: "fast_speed_mm_s", title: "field.speed_range", help: "help.speed_range", helpId: "speed-range-help"}],
-    ["smooth_start_s", {second: "smooth_end_s", title: "field.smooth_range", help: "help.goal_range", helpId: "smooth-range-help"}],
-    ["acceleration_start_mm_s2", {second: "acceleration_end_mm_s2", title: "field.acceleration_range", help: "help.goal_range", helpId: "acceleration-range-help"}],
-    ["flow_start_mm3_s", {second: "flow_end_mm3_s", title: "field.flow_range", help: "help.goal_range", helpId: "flow-range-help"}],
+    [
+      "pa_start",
+      { second: "pa_end", title: "field.pa_range", help: "help.pa_range", helpId: "pa-range-help" },
+    ],
+    [
+      "slow_speed_mm_s",
+      {
+        second: "fast_speed_mm_s",
+        title: "field.speed_range",
+        help: "help.speed_range",
+        helpId: "speed-range-help",
+      },
+    ],
+    [
+      "smooth_start_s",
+      {
+        second: "smooth_end_s",
+        title: "field.smooth_range",
+        help: "help.goal_range",
+        helpId: "smooth-range-help",
+      },
+    ],
+    [
+      "acceleration_start_mm_s2",
+      {
+        second: "acceleration_end_mm_s2",
+        title: "field.acceleration_range",
+        help: "help.goal_range",
+        helpId: "acceleration-range-help",
+      },
+    ],
+    [
+      "flow_start_mm3_s",
+      {
+        second: "flow_end_mm3_s",
+        title: "field.flow_range",
+        help: "help.goal_range",
+        helpId: "flow-range-help",
+      },
+    ],
   ]);
-  const RANGE_SECOND_FIELDS = new Set([...RANGE_PAIRS.values()].map(item => item.second));
+  const RANGE_SECOND_FIELDS = new Set([...RANGE_PAIRS.values()].map((item) => item.second));
 
   function fieldValue(key) {
     if (overrides[key] !== undefined) return overrides[key];
     const inherited = state?.values?.[key];
     if (inherited) return inherited[0];
-    return state?.fields?.find(field => field.key === key)?.default;
+    return state?.fields?.find((field) => field.key === key)?.default;
   }
 
   function fieldVisible(field) {
@@ -304,7 +257,7 @@ function mountPage(root, orcaBridge) {
     const goal = element("goal");
     if (!goal) return;
     const klipper = fieldValue("firmware") === "klipper";
-    const smoothOption = [...goal.options].find(option => option.value === "smooth_time");
+    const smoothOption = [...goal.options].find((option) => option.value === "smooth_time");
     if (smoothOption) smoothOption.disabled = !klipper;
     if (!klipper && goal.value === "smooth_time") {
       goal.value = "none";
@@ -316,8 +269,8 @@ function mountPage(root, orcaBridge) {
     updateGoalAvailability();
     const klipper = fieldValue("firmware") === "klipper";
     for (const editor of editors.values()) {
-      const inactive = editor.field.key === "smooth_time_s" &&
-        (!klipper || fieldValue("goal") === "smooth_time");
+      const inactive =
+        editor.field.key === "smooth_time_s" && (!klipper || fieldValue("goal") === "smooth_time");
       if (editor.input) editor.input.disabled = inactive;
       if (editor.row) {
         editor.row.hidden = !fieldVisible(editor.field);
@@ -334,7 +287,8 @@ function mountPage(root, orcaBridge) {
     for (const field of state.fields) {
       if (field.group !== "test") continue;
       const config = RANGE_PAIRS.get(field.key);
-      const secondField = config && state.fields.find(candidate => candidate.key === config.second);
+      const secondField =
+        config && state.fields.find((candidate) => candidate.key === config.second);
       if (config && secondField) {
         createRangeRow(testBody, field, secondField, {
           ...config,
@@ -357,7 +311,8 @@ function mountPage(root, orcaBridge) {
     root.host.lang = next.locale;
     const buildStamp = element("build-stamp");
     if (buildStamp) buildStamp.textContent = next.build ? `build-${next.build}` : "";
-    for (const node of root.querySelectorAll("[data-message]")) node.textContent = text(node.dataset.message);
+    for (const node of root.querySelectorAll("[data-message]"))
+      node.textContent = text(node.dataset.message);
     const methodology = element("methodology");
     if (next.methodology_url) methodology.href = next.methodology_url;
     methodology.hidden = !next.methodology_url;
@@ -387,7 +342,11 @@ function mountPage(root, orcaBridge) {
     select.replaceChildren();
     for (let index = 0; index < count; index += 1) {
       const diameter = diameters[index];
-      const option = add(select, "option", diameter == null ? `T${index}` : `T${index} · ${diameter} mm`);
+      const option = add(
+        select,
+        "option",
+        diameter == null ? `T${index}` : `T${index} · ${diameter} mm`,
+      );
       option.value = String(index);
     }
     select.value = String(next.tool_index);
@@ -396,7 +355,10 @@ function mountPage(root, orcaBridge) {
   function renderLanguage(next) {
     const select = element("language");
     select.replaceChildren();
-    for (const [key, label] of [["auto", text(next.auto_language_label)], ...next.languages.map(key => [key, key])]) {
+    for (const [key, label] of [
+      ["auto", text(next.auto_language_label)],
+      ...next.languages.map((key) => [key, key]),
+    ]) {
       const option = add(select, "option", label);
       option.value = key;
     }
@@ -408,29 +370,69 @@ function mountPage(root, orcaBridge) {
     const host = element("language-flag");
     if (!host) return;
     host.replaceChildren();
-    const language = String(locale || "en").toLowerCase().split(/[-_]/)[0];
+    const language = String(locale || "en")
+      .toLowerCase()
+      .split(/[-_]/)[0];
     if (language === "ru") {
-      const svg = svgEl("svg", {viewBox: "0 0 3 2", "aria-hidden": "true", focusable: "false"}, host);
-      svgEl("rect", {width: 3, height: 2, fill: "#fff"}, svg);
-      svgEl("rect", {y: 2 / 3, width: 3, height: 2 / 3, fill: "#0039a6"}, svg);
-      svgEl("rect", {y: 4 / 3, width: 3, height: 2 / 3, fill: "#d52b1e"}, svg);
+      const svg = svgEl(
+        "svg",
+        { viewBox: "0 0 3 2", "aria-hidden": "true", focusable: "false" },
+        host,
+      );
+      svgEl("rect", { width: 3, height: 2, fill: "#fff" }, svg);
+      svgEl("rect", { y: 2 / 3, width: 3, height: 2 / 3, fill: "#0039a6" }, svg);
+      svgEl("rect", { y: 4 / 3, width: 3, height: 2 / 3, fill: "#d52b1e" }, svg);
       return;
     }
     if (language === "en") {
-      const svg = svgEl("svg", {viewBox: "0 0 60 30", "aria-hidden": "true", focusable: "false"}, host);
-      svgEl("rect", {width: 60, height: 30, fill: "#012169"}, svg);
-      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#fff", "stroke-width": 6}, svg);
-      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#C8102E", "stroke-width": 2}, svg);
-      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#fff", "stroke-width": 10}, svg);
-      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#C8102E", "stroke-width": 6}, svg);
+      const svg = svgEl(
+        "svg",
+        { viewBox: "0 0 60 30", "aria-hidden": "true", focusable: "false" },
+        host,
+      );
+      svgEl("rect", { width: 60, height: 30, fill: "#012169" }, svg);
+      svgEl(
+        "path",
+        { d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#fff", "stroke-width": 6 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#C8102E", "stroke-width": 2 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M30 0v30M0 15h60", fill: "none", stroke: "#fff", "stroke-width": 10 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M30 0v30M0 15h60", fill: "none", stroke: "#C8102E", "stroke-width": 6 },
+        svg,
+      );
       return;
     }
-    const globe = svgEl("svg", {viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false"}, host);
-    svgEl("circle", {cx: 12, cy: 12, r: 10, fill: "none", stroke: "currentColor", "stroke-width": 1.7}, globe);
-    svgEl("path", {
-      d: "M2 12h20M12 2c4 4 4 16 0 20M12 2c-4 4-4 16 0 20",
-      fill: "none", stroke: "currentColor", "stroke-width": 1.7,
-    }, globe);
+    const globe = svgEl(
+      "svg",
+      { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" },
+      host,
+    );
+    svgEl(
+      "circle",
+      { cx: 12, cy: 12, r: 10, fill: "none", stroke: "currentColor", "stroke-width": 1.7 },
+      globe,
+    );
+    svgEl(
+      "path",
+      {
+        d: "M2 12h20M12 2c4 4 4 16 0 20M12 2c-4 4-4 16 0 20",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": 1.7,
+      },
+      globe,
+    );
   }
 
   // --- requests ------------------------------------------------------------
@@ -438,7 +440,13 @@ function mountPage(root, orcaBridge) {
   function payload(type, extra = {}) {
     const values = {};
     for (const [key, value] of Object.entries(overrides)) values[key] = value;
-    return {type, webview_locale: navigator.language, base_revision: state?.settings_revision, overrides: values, ...extra};
+    return {
+      type,
+      webview_locale: navigator.language,
+      base_revision: state?.settings_revision,
+      overrides: values,
+      ...extra,
+    };
   }
 
   function request(type, extra = {}) {
@@ -478,17 +486,20 @@ function mountPage(root, orcaBridge) {
     const preparedFlag = element("flag-prepared");
     if (preparedFlag) {
       preparedFlag.dataset.state = prepared ? "ok" : "idle";
-      preparedFlag.title = text(prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle");
+      preparedFlag.title = text(
+        prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle",
+      );
     }
     const generate = element("generate");
-    if (generate) generate.disabled = waitingForModel || !(checks.plate === true && checks.pipeline === true);
+    if (generate)
+      generate.disabled = waitingForModel || !(checks.plate === true && checks.pipeline === true);
     const reset = element("reset-preparation");
     if (reset) reset.disabled = !prepared && !waitingForModel;
   }
 
   function runChecks() {
     if (!state || pending) return;
-    checks = {plate: null, pipeline: null};
+    checks = { plate: null, pipeline: null };
     updateCheckFlags();
     setStepBadge("generate", "idle");
     request("check_plate");
@@ -564,7 +575,8 @@ function mountPage(root, orcaBridge) {
     const body = add(table, "tbody");
     for (const values of rows) {
       const row = add(body, "tr");
-      for (const value of values) add(row, "td", typeof value === "number" ? Number(value.toFixed(3)) : text(value));
+      for (const value of values)
+        add(row, "td", typeof value === "number" ? Number(value.toFixed(3)) : text(value));
     }
   }
 
@@ -575,7 +587,7 @@ function mountPage(root, orcaBridge) {
     notes.hidden = !message.notes.length;
     const omitted = element("omitted");
     const warnings = [...message.warnings];
-    if (message.omitted) warnings.unshift(text("result.omitted", {count: message.omitted}));
+    if (message.omitted) warnings.unshift(text("result.omitted", { count: message.omitted }));
     omitted.textContent = warnings.join("\n");
     omitted.hidden = !warnings.length;
     element("results").hidden = false;
@@ -584,11 +596,11 @@ function mountPage(root, orcaBridge) {
 
   // --- messages ------------------------------------------------------------
 
-  orcaBridge.onMessage(message => {
+  orcaBridge.onMessage((message) => {
     try {
       handleMessage(message);
     } catch (error) {
-      orcaBridge.postMessage({type: "js_error", detail: String((error && error.stack) || error)});
+      orcaBridge.postMessage({ type: "js_error", detail: String((error && error.stack) || error) });
     }
   });
 
@@ -604,7 +616,7 @@ function mountPage(root, orcaBridge) {
       release();
       element("status").textContent = "";
       if (!message.values || !state) return;
-      orcaBridge.postMessage({type: "preparation_status"});
+      orcaBridge.postMessage({ type: "preparation_status" });
       return;
     }
     if (message.type === "preparation") {
@@ -637,7 +649,7 @@ function mountPage(root, orcaBridge) {
     if (message.type === "errors") {
       const action = lastRequest;
       release();
-      const lines = message.items.map(item => item.message);
+      const lines = message.items.map((item) => item.message);
       if (action === "generate") {
         element("status").textContent = lines.join("\n");
         for (const item of message.items) {
@@ -673,7 +685,7 @@ function mountPage(root, orcaBridge) {
         // generation the user asked for, so confirm it in one more request.
         if (needsConfirmation && message.plan_id && !autoAccepted) {
           autoAccepted = true;
-          request("generate", {accepted_plan_id: message.plan_id});
+          request("generate", { accepted_plan_id: message.plan_id });
         }
         return;
       }
@@ -717,17 +729,21 @@ function mountPage(root, orcaBridge) {
 
   // --- actions -------------------------------------------------------------
 
-  element("methodology").onclick = event => {
+  element("methodology").onclick = (event) => {
     event.preventDefault();
-    orcaBridge.postMessage({type: "open_methodology"});
+    orcaBridge.postMessage({ type: "open_methodology" });
   };
   for (const link of root.querySelectorAll("[data-support]")) {
-    link.addEventListener("click", event => {
-      event.preventDefault();
-      const menu = link.closest("details");
-      if (menu) menu.open = false;
-      orcaBridge.postMessage({type: "open_support", site: link.dataset.support});
-    }, {signal});
+    link.addEventListener(
+      "click",
+      (event) => {
+        event.preventDefault();
+        const menu = link.closest("details");
+        if (menu) menu.open = false;
+        orcaBridge.postMessage({ type: "open_support", site: link.dataset.support });
+      },
+      { signal },
+    );
   }
   element("settings-defaults").onclick = () => {
     for (const key of Object.keys(overrides)) delete overrides[key];
@@ -751,8 +767,8 @@ function mountPage(root, orcaBridge) {
     setStep("tool", "ok");
     openStep("settings");
   };
-  element("tool-select").onchange = event => {
-    request("select_tool", {tool: Number(event.target.value)});
+  element("tool-select").onchange = (event) => {
+    request("select_tool", { tool: Number(event.target.value) });
   };
   element("check-again").onclick = runChecks;
   element("reset-preparation").onclick = () => {
@@ -771,28 +787,36 @@ function mountPage(root, orcaBridge) {
     setStep("generate", "idle");
     request("generate");
   };
-  element("language").onchange = event => request("language", {language: event.target.value});
+  element("language").onchange = (event) => request("language", { language: event.target.value });
   const preferences = root.querySelector(".preferences");
-  root.addEventListener("pointerdown", event => {
-    if (!preferences.contains(event.target)) preferences.open = false;
-  }, {signal});
-  preferences.addEventListener("keydown", event => {
-    if (event.key === "Escape" && preferences.open) {
-      preferences.open = false;
-      preferences.querySelector("summary").focus();
-    }
-  }, {signal});
+  root.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!preferences.contains(event.target)) preferences.open = false;
+    },
+    { signal },
+  );
+  preferences.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && preferences.open) {
+        preferences.open = false;
+        preferences.querySelector("summary").focus();
+      }
+    },
+    { signal },
+  );
   const autoPreview = element("auto-preview");
   autoPreview.onchange = () => {
     autoPreview.disabled = true;
-    orcaBridge.postMessage({type: "preview_preference", enabled: autoPreview.checked});
+    orcaBridge.postMessage({ type: "preview_preference", enabled: autoPreview.checked });
   };
   for (const details of root.querySelectorAll("details.step")) {
     const summary = details.querySelector(":scope > summary");
     if (!summary) continue;
-    summary.addEventListener("click", event => {
+    summary.addEventListener("click", (event) => {
       event.preventDefault();
-      stepOpenRequest += 1;
+      cancelPendingStep();
       const isOpen = details.open && details.dataset.closing !== "1";
       if (isOpen) {
         void animateStep(details, false);
@@ -805,29 +829,41 @@ function mountPage(root, orcaBridge) {
   }
   const settingsDetails = element("step-settings");
   if (settingsDetails) {
-    settingsDetails.addEventListener("toggle", () => {
-      if (!settingsDetails.open) return;
-      settingsPreviewDirty = true;
-      runSettingsPreview();
-    }, {signal});
+    settingsDetails.addEventListener(
+      "toggle",
+      () => {
+        if (!settingsDetails.open) return;
+        settingsPreviewDirty = true;
+        runSettingsPreview();
+      },
+      { signal },
+    );
   }
-  element("build-stamp").addEventListener("click", () => {
-    if (typeof orcaBridge.revealCalibrators !== "function") return;
-    buildStampClicks += 1;
-    if (buildStampClicks >= 5) {
-      buildStampClicks = 0;
-      orcaBridge.revealCalibrators();
-    }
-  }, {signal});
-  window.addEventListener("focus", activatePage, {signal});
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) activatePage();
-  }, {signal});
-  root.host.addEventListener("calculator-activated", activatePage, {signal});
-  root.host.addEventListener("pointerenter", activatePage, {signal});
+  element("build-stamp").addEventListener(
+    "click",
+    () => {
+      if (typeof orcaBridge.revealCalibrators !== "function") return;
+      buildStampClicks += 1;
+      if (buildStampClicks >= 5) {
+        buildStampClicks = 0;
+        orcaBridge.revealCalibrators();
+      }
+    },
+    { signal },
+  );
+  window.addEventListener("focus", activatePage, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) activatePage();
+    },
+    { signal },
+  );
+  root.host.addEventListener("calculator-activated", activatePage, { signal });
+  root.host.addEventListener("pointerenter", activatePage, { signal });
 
   request("refresh");
-  orcaBridge.postMessage({type: "preview_preference"});
+  orcaBridge.postMessage({ type: "preview_preference" });
   return () => {
     lifetime.abort();
   };

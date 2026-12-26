@@ -32,7 +32,7 @@ from ..gcode.renderer import render_body
 from ..integration.orca_settings import read_pa_snapshot
 from ..parameters import FIELDS, settings_and_bed
 
-VIEW = CalculatorView(Path(__file__).with_name("assets"))
+VIEW = CalculatorView(Path(__file__).with_name("assets"), wizard=True)
 """Wizard page shipped by this calibrator instead of the shared form."""
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))

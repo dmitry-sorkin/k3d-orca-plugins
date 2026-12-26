@@ -28,7 +28,7 @@ from .localization import CATALOGS
 from .save_dialog import open_text_file, save_png_file, save_text_file
 from .session import SESSION, MaxFlowrateSession
 
-VIEW = CalculatorView(Path(__file__).with_name("assets"))
+VIEW = CalculatorView(Path(__file__).with_name("assets"), wizard=True)
 """Wizard page shipped by this calibrator instead of the shared form."""
 
 SUPPORT_URLS = {

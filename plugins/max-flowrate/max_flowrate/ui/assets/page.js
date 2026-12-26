@@ -1,12 +1,11 @@
 function mountPage(root, orcaBridge) {
   "use strict";
   const lifetime = new AbortController();
-  const {signal} = lifetime;
-  const element = id => root.getElementById(id);
+  const { signal } = lifetime;
+  const element = (id) => root.getElementById(id);
   const fieldErrors = new Map();
   const editors = new Map();
-  const stepAnimations = new WeakMap();
-  let stepOpenRequest = 0;
+  const { animateStep, openStepExclusive, cancelPendingStep } = createWizardSteps(root);
   const overrides = Object.create(null);
   let state;
   let pending;
@@ -25,11 +24,11 @@ function mountPage(root, orcaBridge) {
   let analysisMor = Infinity;
   let pendingAnalysisSave = null;
   let pendingAnalysisImage = null;
-  const bandRank = {green: 0, blue: 1, yellow: 2, red: 3};
+  const bandRank = { green: 0, blue: 1, yellow: 2, red: 3 };
   const CROSS_SECTION_LIMIT = 0.64;
   let chartMin = 88;
   let chartMax = 102;
-  let checks = {plate: null, pipeline: null};
+  const checks = { plate: null, pipeline: null };
   let checkSeq = 0;
   let chainToken = null;
   /* Цепочка проверок перед генерацией: null, "plate" или "pipeline". */
@@ -39,7 +38,10 @@ function mountPage(root, orcaBridge) {
      requested action is kept separately until its own reply lands. */
 
   function text(key, values = {}) {
-    return (state?.catalog[key] || key).replace(/\{(\w+)\}/g, (token, name) => values[name] ?? token);
+    return (state?.catalog[key] || key).replace(
+      /\{(\w+)\}/g,
+      (token, name) => values[name] ?? token,
+    );
   }
 
   function add(parent, tag, value, cssClass) {
@@ -66,93 +68,6 @@ function mountPage(root, orcaBridge) {
     return details ? details.querySelector(".step-state") : null;
   }
 
-  async function openStepExclusive(details) {
-    if (!details) return;
-    const request = ++stepOpenRequest;
-    for (const other of root.querySelectorAll("details.step")) {
-      if (other === details || !other.open) continue;
-      await animateStep(other, false);
-      if (request !== stepOpenRequest) return;
-    }
-    if (request !== stepOpenRequest) return;
-    await animateStep(details, true);
-  }
-
-  function animateStep(details, open) {
-    return new Promise(resolve => {
-      const running = stepAnimations.get(details);
-      // Already in the requested state: do not flash the panel by re-running it.
-      if (open && details.open && details.dataset.closing !== "1") {
-        resolve();
-        return;
-      }
-      if (!open && (!details.open || details.dataset.closing === "1")) {
-        if (details.dataset.closing === "1" && running) {
-          running.finished.catch(() => {}).then(() => resolve());
-        } else {
-          resolve();
-        }
-        return;
-      }
-      if (running) running.cancel();
-      delete details.dataset.closing;
-      const body = details.querySelector(":scope > .step-body");
-      if (!body || typeof body.animate !== "function") {
-        details.open = open;
-        resolve();
-        return;
-      }
-      const startHeight = body.getBoundingClientRect().height;
-      if (open) {
-        details.open = true;
-        body.style.overflow = "hidden";
-        body.style.height = "";
-        body.style.opacity = "";
-        const fullHeight = body.scrollHeight;
-        const from = startHeight > 0 && startHeight < fullHeight ? startHeight : 0;
-        body.style.height = `${from}px`;
-        body.style.opacity = from ? "1" : "0";
-        const animation = body.animate(
-          [{height: `${from}px`, opacity: from ? 1 : 0}, {height: `${fullHeight}px`, opacity: 1}],
-          {duration: 170, easing: "cubic-bezier(.2, .7, .3, 1)"}
-        );
-        stepAnimations.set(details, animation);
-        animation.onfinish = () => {
-          body.style.height = "";
-          body.style.opacity = "";
-          body.style.overflow = "";
-          stepAnimations.delete(details);
-          resolve();
-        };
-        animation.oncancel = () => resolve();
-      } else {
-        if (!details.open) {
-          resolve();
-          return;
-        }
-        const from = startHeight || body.scrollHeight;
-        body.style.overflow = "hidden";
-        body.style.height = `${from}px`;
-        details.dataset.closing = "1";
-        const animation = body.animate(
-          [{height: `${from}px`, opacity: 1}, {height: "0px", opacity: 0}],
-          {duration: 140, easing: "cubic-bezier(.4, 0, .7, 1)"}
-        );
-        stepAnimations.set(details, animation);
-        animation.onfinish = () => {
-          details.open = false;
-          delete details.dataset.closing;
-          body.style.height = "";
-          body.style.opacity = "";
-          body.style.overflow = "";
-          stepAnimations.delete(details);
-          resolve();
-        };
-        animation.oncancel = () => resolve();
-      }
-    });
-  }
-
   function setStepBadge(step, mode) {
     const badge = stepState(step);
     if (!badge) return;
@@ -171,15 +86,6 @@ function mountPage(root, orcaBridge) {
     if (step === "done") setTimeout(renderAnalysisChart, 0);
   }
 
-  function stepError(step, message) {
-    const slot = element(`${step}-error`);
-    if (!slot) return;
-    slot.textContent = message || "";
-    slot.hidden = !message;
-    setStep(step, message ? "error" : "ok");
-    if (message) openStep(step);
-  }
-
   // --- form fields ---------------------------------------------------------
 
   function syncField(field) {
@@ -187,7 +93,7 @@ function mountPage(root, orcaBridge) {
     if (!editor) return;
     const own = overrides[field.key];
     const inherited = state?.values?.[field.key];
-    const value = own !== undefined ? own : (inherited ? inherited[0] : field.default);
+    const value = own !== undefined ? own : inherited ? inherited[0] : field.default;
     if (field.kind === "boolean") editor.input.checked = value === true;
     else editor.input.value = value ?? "";
     const error = fieldErrors.get(field.key);
@@ -226,14 +132,17 @@ function mountPage(root, orcaBridge) {
       label.prepend(input);
     }
     if (field.kind === "choice") {
-      const choices = [["", text("source.missing")], ...field.choices.map(key => [key, text(`choice.${field.key}.${key}`)])];
+      const choices = [
+        ["", text("source.missing")],
+        ...field.choices.map((key) => [key, text(`choice.${field.key}.${key}`)]),
+      ];
       for (const [key, labelText] of choices) {
         const option = add(input, "option", labelText);
         option.value = key;
       }
     }
-    input.setAttribute("aria-describedby", help.id || (help.id = `${field.key}-help`, help.id));
-    editors.set(field.key, {input, error});
+    input.setAttribute("aria-describedby", help.id || ((help.id = `${field.key}-help`), help.id));
+    editors.set(field.key, { input, error });
     syncField(field);
 
     input.addEventListener("input", () => {
@@ -272,7 +181,8 @@ function mountPage(root, orcaBridge) {
       scaleIcon.title = label;
       scaleIcon.setAttribute("aria-label", label);
     }
-    for (const node of root.querySelectorAll("[data-message]")) node.textContent = text(node.dataset.message);
+    for (const node of root.querySelectorAll("[data-message]"))
+      node.textContent = text(node.dataset.message);
     const methodology = element("methodology");
     if (next.methodology_url) methodology.href = next.methodology_url;
     methodology.hidden = !next.methodology_url;
@@ -289,10 +199,15 @@ function mountPage(root, orcaBridge) {
     const rawLength = next.values?.filament_per_sample_mm;
     let resolvedLength = Array.isArray(rawLength) ? rawLength[0] : rawLength;
     if (resolvedLength == null) {
-      resolvedLength = next.fields?.find(field => field.key === "filament_per_sample_mm")?.default;
+      resolvedLength = next.fields?.find(
+        (field) => field.key === "filament_per_sample_mm",
+      )?.default;
     }
-    if ((analysisLength == null || analysisLength === "") &&
-        resolvedLength != null && resolvedLength !== "") {
+    if (
+      (analysisLength == null || analysisLength === "") &&
+      resolvedLength != null &&
+      resolvedLength !== ""
+    ) {
       analysisLength = resolvedLength;
     }
     updateAnalysisReferenceLabel();
@@ -317,7 +232,11 @@ function mountPage(root, orcaBridge) {
     select.replaceChildren();
     for (let index = 0; index < count; index += 1) {
       const diameter = diameters[index];
-      const option = add(select, "option", diameter == null ? `T${index}` : `T${index} · ${diameter} mm`);
+      const option = add(
+        select,
+        "option",
+        diameter == null ? `T${index}` : `T${index} · ${diameter} mm`,
+      );
       option.value = String(index);
     }
     select.value = String(next.tool_index);
@@ -326,7 +245,10 @@ function mountPage(root, orcaBridge) {
   function renderLanguage(next) {
     const select = element("language");
     select.replaceChildren();
-    for (const [key, label] of [["auto", text(next.auto_language_label)], ...next.languages.map(key => [key, key])]) {
+    for (const [key, label] of [
+      ["auto", text(next.auto_language_label)],
+      ...next.languages.map((key) => [key, key]),
+    ]) {
       const option = add(select, "option", label);
       option.value = key;
     }
@@ -344,29 +266,69 @@ function mountPage(root, orcaBridge) {
     const host = element("language-flag");
     if (!host) return;
     host.replaceChildren();
-    const language = String(locale || "en").toLowerCase().split(/[-_]/)[0];
+    const language = String(locale || "en")
+      .toLowerCase()
+      .split(/[-_]/)[0];
     if (language === "ru") {
-      const svg = svgEl("svg", {viewBox: "0 0 3 2", "aria-hidden": "true", focusable: "false"}, host);
-      svgEl("rect", {width: 3, height: 2, fill: "#fff"}, svg);
-      svgEl("rect", {y: 2 / 3, width: 3, height: 2 / 3, fill: "#0039a6"}, svg);
-      svgEl("rect", {y: 4 / 3, width: 3, height: 2 / 3, fill: "#d52b1e"}, svg);
+      const svg = svgEl(
+        "svg",
+        { viewBox: "0 0 3 2", "aria-hidden": "true", focusable: "false" },
+        host,
+      );
+      svgEl("rect", { width: 3, height: 2, fill: "#fff" }, svg);
+      svgEl("rect", { y: 2 / 3, width: 3, height: 2 / 3, fill: "#0039a6" }, svg);
+      svgEl("rect", { y: 4 / 3, width: 3, height: 2 / 3, fill: "#d52b1e" }, svg);
       return;
     }
     if (language === "en") {
-      const svg = svgEl("svg", {viewBox: "0 0 60 30", "aria-hidden": "true", focusable: "false"}, host);
-      svgEl("rect", {width: 60, height: 30, fill: "#012169"}, svg);
-      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#fff", "stroke-width": 6}, svg);
-      svgEl("path", {d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#C8102E", "stroke-width": 2}, svg);
-      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#fff", "stroke-width": 10}, svg);
-      svgEl("path", {d: "M30 0v30M0 15h60", fill: "none", stroke: "#C8102E", "stroke-width": 6}, svg);
+      const svg = svgEl(
+        "svg",
+        { viewBox: "0 0 60 30", "aria-hidden": "true", focusable: "false" },
+        host,
+      );
+      svgEl("rect", { width: 60, height: 30, fill: "#012169" }, svg);
+      svgEl(
+        "path",
+        { d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#fff", "stroke-width": 6 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M0 0l60 30M60 0L0 30", fill: "none", stroke: "#C8102E", "stroke-width": 2 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M30 0v30M0 15h60", fill: "none", stroke: "#fff", "stroke-width": 10 },
+        svg,
+      );
+      svgEl(
+        "path",
+        { d: "M30 0v30M0 15h60", fill: "none", stroke: "#C8102E", "stroke-width": 6 },
+        svg,
+      );
       return;
     }
-    const globe = svgEl("svg", {viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false"}, host);
-    svgEl("circle", {cx: 12, cy: 12, r: 10, fill: "none", stroke: "currentColor", "stroke-width": 1.7}, globe);
-    svgEl("path", {
-      d: "M2 12h20M12 2c4 4 4 16 0 20M12 2c-4 4-4 16 0 20",
-      fill: "none", stroke: "currentColor", "stroke-width": 1.7,
-    }, globe);
+    const globe = svgEl(
+      "svg",
+      { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" },
+      host,
+    );
+    svgEl(
+      "circle",
+      { cx: 12, cy: 12, r: 10, fill: "none", stroke: "currentColor", "stroke-width": 1.7 },
+      globe,
+    );
+    svgEl(
+      "path",
+      {
+        d: "M2 12h20M12 2c4 4 4 16 0 20M12 2c-4 4-4 16 0 20",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": 1.7,
+      },
+      globe,
+    );
   }
 
   // --- requests ------------------------------------------------------------
@@ -374,7 +336,13 @@ function mountPage(root, orcaBridge) {
   function payload(type, extra = {}) {
     const values = {};
     for (const [key, value] of Object.entries(overrides)) values[key] = value;
-    return {type, webview_locale: navigator.language, base_revision: state?.settings_revision, overrides: values, ...extra};
+    return {
+      type,
+      webview_locale: navigator.language,
+      base_revision: state?.settings_revision,
+      overrides: values,
+      ...extra,
+    };
   }
 
   function request(type, extra = {}) {
@@ -397,7 +365,9 @@ function mountPage(root, orcaBridge) {
     if (!element("flag-prepared")) return;
     const preparedFlag = element("flag-prepared");
     preparedFlag.dataset.state = prepared ? "ok" : "idle";
-    preparedFlag.title = text(prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle");
+    preparedFlag.title = text(
+      prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle",
+    );
     for (const [key, id, tooltipKey] of [
       ["plate", "flag-plate", "wizard.flag.plate.tooltip"],
       ["pipeline", "flag-pipeline", "wizard.flag.pipeline.tooltip"],
@@ -451,7 +421,7 @@ function mountPage(root, orcaBridge) {
 
   function refreshPreparation() {
     if (!state) return;
-    orcaBridge.postMessage({type: "preparation_status"});
+    orcaBridge.postMessage({ type: "preparation_status" });
     runChecks();
   }
 
@@ -498,7 +468,8 @@ function mountPage(root, orcaBridge) {
     const firstOmitted = omitted > 0 ? rows.length - omitted : rows.length;
     let fallbackStep = 1;
     if (omitted > 0 && flowIndex >= 0 && rows.length) {
-      let low = Infinity, high = -Infinity;
+      let low = Infinity,
+        high = -Infinity;
       for (const rowValues of rows) {
         const flow = Number(rowValues[flowIndex]);
         low = Math.min(low, flow);
@@ -525,18 +496,22 @@ function mountPage(root, orcaBridge) {
       let omittedTip = "";
       if (omittedRow) {
         row.classList.add("omitted-row");
-        omittedTip = text("result.omitted_row_tooltip", {step: omittedStep});
+        omittedTip = text("result.omitted_row_tooltip", { step: omittedStep });
         row.title = omittedTip;
       }
       values.forEach((value, index) => {
-        const cell = add(row, "td", typeof value === "number" ? Number(value.toFixed(3)) : text(value));
+        const cell = add(
+          row,
+          "td",
+          typeof value === "number" ? Number(value.toFixed(3)) : text(value),
+        );
         if (omittedRow) {
           cell.title = omittedTip;
           return;
         }
         if (index === sectionIndex && typeof value === "number" && value > limit) {
           cell.classList.add("cross-section-warning");
-          cell.title = text("result.cross_section_tooltip", {speed: sectionSpeed});
+          cell.title = text("result.cross_section_tooltip", { speed: sectionSpeed });
         }
       });
     }
@@ -562,12 +537,13 @@ function mountPage(root, orcaBridge) {
     const warnings = [];
     if (maxSection > CROSS_SECTION_LIMIT) {
       const speed = Math.ceil(peakFlow / CROSS_SECTION_LIMIT / 10 - 1e-9) * 10;
-      warnings.push({key: "result.cross_section_tooltip", values: {speed}});
+      warnings.push({ key: "result.cross_section_tooltip", values: { speed } });
     }
     if (Number(message.omitted) > 0) {
       let fallbackStep = 1;
       if (rows.length && flowIndex >= 0) {
-        let low = Infinity, high = -Infinity;
+        let low = Infinity,
+          high = -Infinity;
         for (const values of rows) {
           const flow = Number(values[flowIndex]);
           if (Number.isFinite(flow)) {
@@ -579,8 +555,10 @@ function mountPage(root, orcaBridge) {
           fallbackStep = Math.max(1, Math.ceil(high - low));
         }
       }
-      warnings.push({key: "wizard.settings.fit_warning",
-                     values: {step: message.required_step ?? fallbackStep}});
+      warnings.push({
+        key: "wizard.settings.fit_warning",
+        values: { step: message.required_step ?? fallbackStep },
+      });
     }
     return warnings;
   }
@@ -630,7 +608,9 @@ function mountPage(root, orcaBridge) {
   }
 
   function readNumber(value) {
-    const raw = String(value ?? "").trim().replace(",", ".");
+    const raw = String(value ?? "")
+      .trim()
+      .replace(",", ".");
     return raw === "" ? NaN : Number(raw);
   }
 
@@ -659,12 +639,18 @@ function mountPage(root, orcaBridge) {
     const points = [];
     for (let index = 0; index < analysisStates.length; index += 1) {
       const state = analysisStates[index];
-      if (!state || !state.category || !Number.isFinite(state.relative) || !Number.isFinite(state.flow)) continue;
-      points.push({index, flow: state.flow, relative: state.relative, category: state.category});
+      if (
+        !state ||
+        !state.category ||
+        !Number.isFinite(state.relative) ||
+        !Number.isFinite(state.flow)
+      )
+        continue;
+      points.push({ index, flow: state.flow, relative: state.relative, category: state.category });
     }
     points.sort((a, b) => a.flow - b.flow);
     const xMin = 0;
-    const measuredMax = points.length ? Math.max(...points.map(point => point.flow)) : 20;
+    const measuredMax = points.length ? Math.max(...points.map((point) => point.flow)) : 20;
     const xMax = measuredMax > 0 ? measuredMax : 20;
 
     // Keep one SVG user unit equal to one CSS pixel. With a fixed 640-unit
@@ -672,39 +658,84 @@ function mountPage(root, orcaBridge) {
     // which is why the chart labels looked larger than the page text.
     const measured = svg.getBoundingClientRect().width;
     const width = measured >= 280 ? measured : 640;
-    const height = 364, left = 64, right = 20, top = 28, bottom = 48;
+    const height = 364,
+      left = 64,
+      right = 20,
+      top = 28,
+      bottom = 48;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const plotWidth = width - left - right;
     const plotHeight = height - top - bottom;
-    const xPos = flow => left + ((flow - xMin) / (xMax - xMin)) * plotWidth;
-    const yPos = value => top + ((yMax - value) / (yMax - yMin)) * plotHeight;
+    const xPos = (flow) => left + ((flow - xMin) / (xMax - xMin)) * plotWidth;
+    const yPos = (value) => top + ((yMax - value) / (yMax - yMin)) * plotHeight;
 
     const defs = svgEl("defs", {}, svg);
-    const clip = svgEl("clipPath", {id: "analysis-chart-area"}, defs);
-    svgEl("rect", {x: left, y: top, width: plotWidth, height: plotHeight}, clip);
+    const clip = svgEl("clipPath", { id: "analysis-chart-area" }, defs);
+    svgEl("rect", { x: left, y: top, width: plotWidth, height: plotHeight }, clip);
 
     const firstY = Math.ceil(yMin / 5 - 1e-9) * 5;
     for (let value = firstY; value <= yMax + 1e-9; value += 5) {
       const y = yPos(value);
-      svgEl("line", {class: "chart-grid", x1: left, y1: y, x2: width - right, y2: y}, svg);
-      svgEl("text", {class: "chart-tick", x: left - 8, y: y + 4, "text-anchor": "end"}, svg, formatTick(value));
+      svgEl("line", { class: "chart-grid", x1: left, y1: y, x2: width - right, y2: y }, svg);
+      svgEl(
+        "text",
+        { class: "chart-tick", x: left - 8, y: y + 4, "text-anchor": "end" },
+        svg,
+        formatTick(value),
+      );
     }
     if (yMin <= 100 && 100 <= yMax) {
       const y = yPos(100);
-      svgEl("line", {class: "chart-reference", x1: left, y1: y, x2: width - right, y2: y}, svg);
+      svgEl("line", { class: "chart-reference", x1: left, y1: y, x2: width - right, y2: y }, svg);
     }
     for (let value = 0; value <= xMax + 1e-9; value += 5) {
       const x = xPos(value);
-      svgEl("line", {class: "chart-grid", x1: x, y1: top, x2: x, y2: top + plotHeight}, svg);
-      svgEl("text", {class: "chart-tick", x, y: top + plotHeight + 20, "text-anchor": "middle"}, svg, formatTick(value));
+      svgEl("line", { class: "chart-grid", x1: x, y1: top, x2: x, y2: top + plotHeight }, svg);
+      svgEl(
+        "text",
+        { class: "chart-tick", x, y: top + plotHeight + 20, "text-anchor": "middle" },
+        svg,
+        formatTick(value),
+      );
     }
-    svgEl("line", {class: "chart-axis", x1: left, y1: top, x2: left, y2: top + plotHeight}, svg);
-    svgEl("line", {class: "chart-axis", x1: left, y1: top + plotHeight, x2: width - right, y2: top + plotHeight}, svg);
-    svgEl("text", {class: "chart-axis-label", x: left + plotWidth / 2, y: height - 8, "text-anchor": "middle"}, svg, text("analysis.chart.x_axis"));
-    svgEl("text", {class: "chart-axis-label", x: 16, y: top + plotHeight / 2, "text-anchor": "middle", transform: `rotate(-90 16 ${top + plotHeight / 2})`}, svg, text("analysis.chart.y_axis"));
+    svgEl("line", { class: "chart-axis", x1: left, y1: top, x2: left, y2: top + plotHeight }, svg);
+    svgEl(
+      "line",
+      {
+        class: "chart-axis",
+        x1: left,
+        y1: top + plotHeight,
+        x2: width - right,
+        y2: top + plotHeight,
+      },
+      svg,
+    );
+    svgEl(
+      "text",
+      {
+        class: "chart-axis-label",
+        x: left + plotWidth / 2,
+        y: height - 8,
+        "text-anchor": "middle",
+      },
+      svg,
+      text("analysis.chart.x_axis"),
+    );
+    svgEl(
+      "text",
+      {
+        class: "chart-axis-label",
+        x: 16,
+        y: top + plotHeight / 2,
+        "text-anchor": "middle",
+        transform: `rotate(-90 16 ${top + plotHeight / 2})`,
+      },
+      svg,
+      text("analysis.chart.y_axis"),
+    );
 
     if (!points.length) return;
-    const series = svgEl("g", {"clip-path": "url(#analysis-chart-area)"}, svg);
+    const series = svgEl("g", { "clip-path": "url(#analysis-chart-area)" }, svg);
     for (let i = 1; i < points.length; i += 1) {
       const previous = points[i - 1];
       const current = points[i];
@@ -728,13 +759,17 @@ function mountPage(root, orcaBridge) {
       const drawLine = (fromFlow, fromRelative, toFlow, toRelative, category) => {
         const classes = [...baseClasses];
         if (category) classes.push(`chart-line-${category}`);
-        svgEl("line", {
-          class: classes.join(" "),
-          x1: xPos(fromFlow).toFixed(2),
-          y1: yPos(fromRelative).toFixed(2),
-          x2: xPos(toFlow).toFixed(2),
-          y2: yPos(toRelative).toFixed(2),
-        }, series);
+        svgEl(
+          "line",
+          {
+            class: classes.join(" "),
+            x1: xPos(fromFlow).toFixed(2),
+            y1: yPos(fromRelative).toFixed(2),
+            x2: xPos(toFlow).toFixed(2),
+            y2: yPos(toRelative).toFixed(2),
+          },
+          series,
+        );
       };
       const span = current.flow - previous.flow;
       if (Number.isFinite(analysisMor) && analysisMor > 0 && span > 0) {
@@ -743,7 +778,8 @@ function mountPage(root, orcaBridge) {
         const cuts = [previous.flow];
         for (const share of [0.5, 0.9, 1]) {
           const boundary = analysisMor * share;
-          if (boundary > previous.flow + 1e-9 && boundary < current.flow - 1e-9) cuts.push(boundary);
+          if (boundary > previous.flow + 1e-9 && boundary < current.flow - 1e-9)
+            cuts.push(boundary);
         }
         cuts.push(current.flow);
         for (let cut = 0; cut < cuts.length - 1; cut += 1) {
@@ -753,25 +789,42 @@ function mountPage(root, orcaBridge) {
           const toFraction = (to - previous.flow) / span;
           const category = analysisCategory((from + to) / 2, analysisMor, true);
           drawLine(
-            from, previous.relative + (current.relative - previous.relative) * fromFraction,
-            to, previous.relative + (current.relative - previous.relative) * toFraction,
+            from,
+            previous.relative + (current.relative - previous.relative) * fromFraction,
+            to,
+            previous.relative + (current.relative - previous.relative) * toFraction,
             category,
           );
         }
       } else if (Number.isFinite(analysisMor) && analysisMor > 0) {
-        drawLine(previous.flow, previous.relative, current.flow, current.relative,
-                 analysisCategory(current.flow, analysisMor, true));
+        drawLine(
+          previous.flow,
+          previous.relative,
+          current.flow,
+          current.relative,
+          analysisCategory(current.flow, analysisMor, true),
+        );
       } else {
-        drawLine(previous.flow, previous.relative, current.flow, current.relative, fallbackCategory);
+        drawLine(
+          previous.flow,
+          previous.relative,
+          current.flow,
+          current.relative,
+          fallbackCategory,
+        );
       }
     }
     for (const point of points) {
-      svgEl("circle", {
-        class: `chart-point chart-point-${point.category}`,
-        cx: xPos(point.flow).toFixed(2),
-        cy: yPos(point.relative).toFixed(2),
-        r: 4,
-      }, series);
+      svgEl(
+        "circle",
+        {
+          class: `chart-point chart-point-${point.category}`,
+          cx: xPos(point.flow).toFixed(2),
+          cy: yPos(point.relative).toFixed(2),
+          r: 4,
+        },
+        series,
+      );
     }
   }
 
@@ -792,7 +845,7 @@ function mountPage(root, orcaBridge) {
       label.textContent = "";
       return;
     }
-    label.textContent = text("analysis.reference.label", {length: String(analysisLength)});
+    label.textContent = text("analysis.reference.label", { length: String(analysisLength) });
   }
 
   function analysisCategory(flow, mor, hasMeasurement) {
@@ -820,7 +873,14 @@ function mountPage(root, orcaBridge) {
       const row = rowElements[index];
       const cells = row.querySelectorAll("td");
       if (cells.length < 6) {
-        states[index] = {flow: NaN, skip: false, relative: NaN, under: NaN, bad: false, category: ""};
+        states[index] = {
+          flow: NaN,
+          skip: false,
+          relative: NaN,
+          under: NaN,
+          bad: false,
+          category: "",
+        };
         continue;
       }
       const flow = readNumber(cells[1].querySelector("input")?.value);
@@ -840,7 +900,7 @@ function mountPage(root, orcaBridge) {
         underCell.textContent = `${under.toFixed(2)}%`;
       }
       const bad = skip || (Number.isFinite(under) && under >= 10 - 1e-9);
-      states[index] = {flow, skip, relative, under, bad};
+      states[index] = { flow, skip, relative, under, bad };
     }
     let mor = Infinity;
     // MOR is the point immediately before the first skipped or visibly
@@ -857,13 +917,19 @@ function mountPage(root, orcaBridge) {
       break;
     }
     analysisMor = mor;
-    const hasMeasurement = states.some(state => Number.isFinite(state.under));
+    const hasMeasurement = states.some((state) => Number.isFinite(state.under));
     for (let index = 0; index < states.length; index += 1) {
       const state = states[index];
       state.category = analysisCategory(state.flow, mor, hasMeasurement);
       const row = rowElements[index];
       if (!row) continue;
-      row.classList.remove("analysis-green", "analysis-blue", "analysis-yellow", "analysis-red", "analysis-warning");
+      row.classList.remove(
+        "analysis-green",
+        "analysis-blue",
+        "analysis-yellow",
+        "analysis-red",
+        "analysis-warning",
+      );
       if (state.category) row.classList.add(`analysis-${state.category}`);
     }
     analysisStates = states;
@@ -918,9 +984,10 @@ function mountPage(root, orcaBridge) {
       const rows = currentAnalysisRows();
       const index = rows.indexOf(tr);
       if (index < 0) return;
-      const boxes = rows.map(row => row.querySelector(".analysis-skip-input"));
-      const firstChecked = boxes.findIndex((box, rowIndex) =>
-        box && (rowIndex === index ? !skip.checked : box.checked));
+      const boxes = rows.map((row) => row.querySelector(".analysis-skip-input"));
+      const firstChecked = boxes.findIndex(
+        (box, rowIndex) => box && (rowIndex === index ? !skip.checked : box.checked),
+      );
       if (!skip.checked && index === firstChecked) {
         for (const box of boxes) {
           if (box) box.checked = false;
@@ -944,7 +1011,10 @@ function mountPage(root, orcaBridge) {
     insert.setAttribute("aria-label", insert.title);
     insert.addEventListener("click", () => {
       const newRow = createAnalysisRow(tr.parentNode, {
-        number: "", flow: "", mass: "", skip: false,
+        number: "",
+        flow: "",
+        mass: "",
+        skip: false,
       });
       tr.parentNode.insertBefore(newRow, tr.nextSibling);
       updateAnalysis();
@@ -987,11 +1057,19 @@ function mountPage(root, orcaBridge) {
   }
 
   function rebuildAnalysisTable(dataRows) {
-    if (!dataRows.length) dataRows = [{number: 1, flow: "", mass: "", skip: false}];
+    if (!dataRows.length) dataRows = [{ number: 1, flow: "", mass: "", skip: false }];
     const table = element("analysis-table");
     table.replaceChildren();
     const head = add(add(table, "thead"), "tr");
-    for (const key of ["number", "flow", "sample_mass", "skip", "relative_extrusion", "under_extrusion", "actions"]) {
+    for (const key of [
+      "number",
+      "flow",
+      "sample_mass",
+      "skip",
+      "relative_extrusion",
+      "under_extrusion",
+      "actions",
+    ]) {
       const cell = add(head, "th", text(`analysis.${key}`));
       cell.scope = "col";
     }
@@ -1004,7 +1082,7 @@ function mountPage(root, orcaBridge) {
     const table = element("analysis-table");
     if (!table) return;
     if (!table.querySelector("tbody tr")) {
-      rebuildAnalysisTable([{number: 1, flow: "", mass: "", skip: false}]);
+      rebuildAnalysisTable([{ number: 1, flow: "", mass: "", skip: false }]);
     }
   }
 
@@ -1013,7 +1091,7 @@ function mountPage(root, orcaBridge) {
     updateAnalysisReferenceLabel();
     const numberIndex = columns.indexOf("number");
     const flowIndex = columns.indexOf("flow");
-    const signature = JSON.stringify(rows.map(row => [row[numberIndex], row[flowIndex]]));
+    const signature = JSON.stringify(rows.map((row) => [row[numberIndex], row[flowIndex]]));
     if (signature === analysisSignature) return;
     analysisSignature = signature;
     const dataRows = rows.map((row, index) => ({
@@ -1022,7 +1100,7 @@ function mountPage(root, orcaBridge) {
       mass: "",
       skip: false,
     }));
-    analysisSourceRows = dataRows.map(row => ({...row}));
+    analysisSourceRows = dataRows.map((row) => ({ ...row }));
     rebuildAnalysisTable(dataRows);
   }
 
@@ -1044,37 +1122,57 @@ function mountPage(root, orcaBridge) {
       const state = analysisStates[index];
       const relative = state?.relative;
       const under = state?.under;
-      rows.push([
-        cells[0].textContent.trim(),
-        Number.isFinite(flow) ? String(flow) : "",
-        Number.isFinite(mass) ? String(mass) : "",
-        text(skip ? "analysis.csv.skip.yes" : "analysis.csv.skip.no"),
-        Number.isFinite(relative) ? relative.toFixed(2) : "",
-        Number.isFinite(under) ? under.toFixed(2) : "",
-      ].map(csvField).join(","));
+      rows.push(
+        [
+          cells[0].textContent.trim(),
+          Number.isFinite(flow) ? String(flow) : "",
+          Number.isFinite(mass) ? String(mass) : "",
+          text(skip ? "analysis.csv.skip.yes" : "analysis.csv.skip.no"),
+          Number.isFinite(relative) ? relative.toFixed(2) : "",
+          Number.isFinite(under) ? under.toFixed(2) : "",
+        ]
+          .map(csvField)
+          .join(","),
+      );
     }
     const lines = [];
     if (analysisLength != null) {
-      lines.push([`# ${text("analysis.csv.reference", {length: String(analysisLength)})}`,
-        Number.isFinite(reference) ? String(reference) : ""].map(csvField).join(","));
+      lines.push(
+        [
+          `# ${text("analysis.csv.reference", { length: String(analysisLength) })}`,
+          Number.isFinite(reference) ? String(reference) : "",
+        ]
+          .map(csvField)
+          .join(","),
+      );
     }
-    lines.push([`# ${text("analysis.csv.mor")}`,
-      Number.isFinite(analysisMor) ? formatCellNumber(analysisMor) : ""].map(csvField).join(","));
+    lines.push(
+      [
+        `# ${text("analysis.csv.mor")}`,
+        Number.isFinite(analysisMor) ? formatCellNumber(analysisMor) : "",
+      ]
+        .map(csvField)
+        .join(","),
+    );
     lines.push("");
-    lines.push([
-      text("analysis.csv.number"),
-      text("analysis.csv.flow"),
-      text("analysis.csv.sample_mass"),
-      text("analysis.csv.skip"),
-      text("analysis.csv.relative_extrusion"),
-      text("analysis.csv.under_extrusion"),
-    ].map(csvField).join(","));
+    lines.push(
+      [
+        text("analysis.csv.number"),
+        text("analysis.csv.flow"),
+        text("analysis.csv.sample_mass"),
+        text("analysis.csv.skip"),
+        text("analysis.csv.relative_extrusion"),
+        text("analysis.csv.under_extrusion"),
+      ]
+        .map(csvField)
+        .join(","),
+    );
     lines.push(...rows);
     return "\uFEFF" + lines.join("\r\n") + "\r\n";
   }
 
   function analysisFileName() {
-    const flows = analysisStates.map(state => Number(state.flow)).filter(Number.isFinite);
+    const flows = analysisStates.map((state) => Number(state.flow)).filter(Number.isFinite);
     if (!flows.length) return "k3d_max_flowrate_analysis.csv";
     const first = String(Number(Math.min(...flows).toFixed(3))).replace(".", "_");
     const last = String(Number(Math.max(...flows).toFixed(3))).replace(".", "_");
@@ -1094,7 +1192,7 @@ function mountPage(root, orcaBridge) {
   }
 
   function downloadCsv(csv, name) {
-    const blob = new Blob([csv], {type: "text/csv;charset=utf-8"});
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1113,12 +1211,12 @@ function mountPage(root, orcaBridge) {
       try {
         const handle = await window.showSaveFilePicker({
           suggestedName: pending.name,
-          types: [{description: "CSV", accept: {"text/csv": [".csv"]}}],
+          types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }],
         });
         const writable = await handle.createWritable();
         await writable.write(pending.csv);
         await writable.close();
-        setAnalysisStatus(text("analysis.save.done", {name: handle.name}));
+        setAnalysisStatus(text("analysis.save.done", { name: handle.name }));
         return;
       } catch (error) {
         if (error && error.name === "AbortError") return;
@@ -1130,12 +1228,14 @@ function mountPage(root, orcaBridge) {
 
   function saveAnalysisCsv() {
     setAnalysisStatus("");
-    pendingAnalysisSave = {csv: buildAnalysisCsv(), name: analysisFileName()};
-    orcaBridge.postMessage(payload("save_analysis_csv", {
-      content: pendingAnalysisSave.csv,
-      filename: pendingAnalysisSave.name,
-      title: text("analysis.save.dialog_title"),
-    }));
+    pendingAnalysisSave = { csv: buildAnalysisCsv(), name: analysisFileName() };
+    orcaBridge.postMessage(
+      payload("save_analysis_csv", {
+        content: pendingAnalysisSave.csv,
+        filename: pendingAnalysisSave.name,
+        title: text("analysis.save.dialog_title"),
+      }),
+    );
   }
 
   function syncClonedInputs(source, clone) {
@@ -1173,7 +1273,7 @@ function mountPage(root, orcaBridge) {
     const binary = atob(content);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    return new Blob([bytes], {type});
+    return new Blob([bytes], { type });
   }
 
   function downloadPng(content, name) {
@@ -1195,12 +1295,12 @@ function mountPage(root, orcaBridge) {
       try {
         const handle = await window.showSaveFilePicker({
           suggestedName: pendingImage.name,
-          types: [{description: "PNG", accept: {"image/png": [".png"]}}],
+          types: [{ description: "PNG", accept: { "image/png": [".png"] } }],
         });
         const writable = await handle.createWritable();
         await writable.write(base64ToBlob(pendingImage.content, "image/png"));
         await writable.close();
-        setAnalysisStatus(text("analysis.save.done", {name: handle.name}));
+        setAnalysisStatus(text("analysis.save.done", { name: handle.name }));
         return;
       } catch (error) {
         if (error && error.name === "AbortError") return;
@@ -1221,8 +1321,19 @@ function mountPage(root, orcaBridge) {
     wrapper.style.margin = "0";
     const hostStyle = getComputedStyle(root.host);
     for (const name of [
-      "--surface", "--ink", "--muted", "--accent", "--accent-ink", "--border",
-      "--page", "--soft", "--accent-soft", "--ok", "--error", "--warning", "--info",
+      "--surface",
+      "--ink",
+      "--muted",
+      "--accent",
+      "--accent-ink",
+      "--border",
+      "--page",
+      "--soft",
+      "--accent-soft",
+      "--ok",
+      "--error",
+      "--warning",
+      "--info",
     ]) {
       const value = hostStyle.getPropertyValue(name);
       if (value) wrapper.style.setProperty(name, value.trim());
@@ -1233,13 +1344,20 @@ function mountPage(root, orcaBridge) {
     wrapper.style.color = hostStyle.color;
     wrapper.style.backgroundColor = hostStyle.backgroundColor;
     const style = document.createElement("style");
-    style.textContent = [...root.querySelectorAll("style")].map(node => node.textContent).join("\n");
+    style.textContent = [...root.querySelectorAll("style")]
+      .map((node) => node.textContent)
+      .join("\n");
     wrapper.append(style);
     const copy = step.cloneNode(true);
     copy.setAttribute("open", "");
     syncClonedInputs(step, copy);
-    for (const selector of ["#analysis-reference", ".analysis-chart-controls", ".step-actions",
-                            "#analysis-status", "#analysis-file-input"]) {
+    for (const selector of [
+      "#analysis-reference",
+      ".analysis-chart-controls",
+      ".step-actions",
+      "#analysis-status",
+      "#analysis-file-input",
+    ]) {
       for (const node of copy.querySelectorAll(selector)) node.remove();
     }
     wrapper.append(copy);
@@ -1270,31 +1388,42 @@ function mountPage(root, orcaBridge) {
     if (!context) throw new Error("Canvas is unavailable");
     context.scale(scale, scale);
     context.drawImage(image, 0, 0, width, height);
-    const blob = await new Promise((resolve, reject) => canvas.toBlob(
-      value => value ? resolve(value) : reject(new Error("Could not encode the PNG")), "image/png"));
-    return {blob, width: canvas.width, height: canvas.height};
+    const blob = await new Promise((resolve, reject) =>
+      canvas.toBlob(
+        (value) => (value ? resolve(value) : reject(new Error("Could not encode the PNG"))),
+        "image/png",
+      ),
+    );
+    return { blob, width: canvas.width, height: canvas.height };
   }
 
   async function saveAnalysisImage() {
     setAnalysisStatus("");
     try {
-      const {blob} = await buildAnalysisImage();
-      pendingAnalysisImage = {content: await blobToBase64(blob), name: analysisImageFileName()};
-      orcaBridge.postMessage(payload("save_analysis_image", {
-        content: pendingAnalysisImage.content,
-        filename: pendingAnalysisImage.name,
-        title: text("analysis.image.dialog_title"),
-      }));
+      const { blob } = await buildAnalysisImage();
+      pendingAnalysisImage = { content: await blobToBase64(blob), name: analysisImageFileName() };
+      orcaBridge.postMessage(
+        payload("save_analysis_image", {
+          content: pendingAnalysisImage.content,
+          filename: pendingAnalysisImage.name,
+          title: text("analysis.image.dialog_title"),
+        }),
+      );
     } catch (error) {
-      setAnalysisStatus(text("analysis.image.save.error", {error: String(error?.message || error)}), true);
+      setAnalysisStatus(
+        text("analysis.image.save.error", { error: String(error?.message || error) }),
+        true,
+      );
     }
   }
 
   function loadAnalysisCsv() {
     setAnalysisStatus("");
-    orcaBridge.postMessage(payload("load_analysis_csv", {
-      title: text("analysis.load.dialog_title"),
-    }));
+    orcaBridge.postMessage(
+      payload("load_analysis_csv", {
+        title: text("analysis.load.dialog_title"),
+      }),
+    );
   }
 
   function countUnquoted(line, symbol) {
@@ -1371,7 +1500,7 @@ function mountPage(root, orcaBridge) {
     const meta = [];
     const data = [];
     for (const record of records) {
-      if (!record || record.every(value => !value.trim())) continue;
+      if (!record || record.every((value) => !value.trim())) continue;
       const first = String(record[0] ?? "").trim();
       if (!headerSeen) {
         if (first.startsWith("#")) {
@@ -1385,24 +1514,30 @@ function mountPage(root, orcaBridge) {
       data.push(record);
     }
     if (!headerSeen || !data.length) throw new Error(text("analysis.load.invalid"));
-    const metadata = meta.map(record => {
-      const label = String(record[0] ?? "").replace(/^#\s*/, "").trim();
-      return {label, lower: label.toLowerCase(), value: String(record[1] ?? "").trim()};
+    const metadata = meta.map((record) => {
+      const label = String(record[0] ?? "")
+        .replace(/^#\s*/, "")
+        .trim();
+      return { label, lower: label.toLowerCase(), value: String(record[1] ?? "").trim() };
     });
     let reference = "";
     let length = null;
-    const referenceRow = metadata.find(item =>
-      !/мор|mor|mvf/.test(item.lower) &&
-      /масс|mass|филамент|filament/.test(item.lower) &&
-      item.value !== ""
+    const referenceRow = metadata.find(
+      (item) =>
+        !/мор|mor|mvf/.test(item.lower) &&
+        /масс|mass|филамент|filament/.test(item.lower) &&
+        item.value !== "",
     );
     if (referenceRow) {
       reference = referenceRow.value;
       const match = referenceRow.label.match(/(\d+(?:[.,]\d+)?)\s*(?:мм|mm)/i);
       if (match) length = Number(match[1].replace(",", "."));
     } else {
-      const fallback = metadata.find(item =>
-        !/мор|mor|mvf/.test(item.lower) && item.value !== "" && Number.isFinite(readNumber(item.value))
+      const fallback = metadata.find(
+        (item) =>
+          !/мор|mor|mvf/.test(item.lower) &&
+          item.value !== "" &&
+          Number.isFinite(readNumber(item.value)),
       );
       if (fallback) reference = fallback.value;
     }
@@ -1411,11 +1546,13 @@ function mountPage(root, orcaBridge) {
       const number = String(record[0] ?? "").trim() || String(index + 1);
       const flow = String(record[1] ?? "").trim();
       const mass = String(record[2] ?? "").trim();
-      const skipText = String(record[3] ?? "").trim().toLowerCase();
+      const skipText = String(record[3] ?? "")
+        .trim()
+        .toLowerCase();
       const skip = ["1", "true", "yes", "y", "да", "д"].includes(skipText);
-      return {number, flow, mass, skip};
+      return { number, flow, mass, skip };
     });
-    return {rows, reference, length};
+    return { rows, reference, length };
   }
 
   function importAnalysisCsv(text) {
@@ -1429,12 +1566,14 @@ function mountPage(root, orcaBridge) {
   function loadAnalysisText(source, name) {
     try {
       importAnalysisCsv(source);
-      setAnalysisStatus(text("analysis.load.done", {name: name || ""}));
+      setAnalysisStatus(text("analysis.load.done", { name: name || "" }));
     } catch (error) {
-      setAnalysisStatus(text("analysis.load.error", {error: String(error?.message || error)}), true);
+      setAnalysisStatus(
+        text("analysis.load.error", { error: String(error?.message || error) }),
+        true,
+      );
     }
   }
-
 
   function resetAnalysis() {
     element("analysis-reference-mass").value = "";
@@ -1445,22 +1584,25 @@ function mountPage(root, orcaBridge) {
     setAnalysisStatus("");
     const printDone = stepState("print")?.dataset.state === "ok";
     if (printDone && analysisSourceRows.length) {
-      rebuildAnalysisTable(analysisSourceRows.map(row => ({...row})));
+      rebuildAnalysisTable(analysisSourceRows.map((row) => ({ ...row })));
     } else {
       analysisSignature = "";
-      rebuildAnalysisTable([{number: 1, flow: "", mass: "", skip: false}]);
+      rebuildAnalysisTable([{ number: 1, flow: "", mass: "", skip: false }]);
     }
   }
 
   function renderSamples(message) {
-    renderTable(element("samples"), message.columns, message.rows, {omitted: message.omitted, requiredStep: message.required_step});
+    renderTable(element("samples"), message.columns, message.rows, {
+      omitted: message.omitted,
+      requiredStep: message.required_step,
+    });
     renderAnalysis(message.columns, message.rows, message.filament_per_sample_mm);
     const notes = element("calibration-notes");
     notes.textContent = message.notes.join("\n");
     notes.hidden = !message.notes.length;
     const omitted = element("omitted");
     const warnings = [...message.warnings];
-    if (message.omitted) warnings.unshift(text("result.omitted", {count: message.omitted}));
+    if (message.omitted) warnings.unshift(text("result.omitted", { count: message.omitted }));
     omitted.textContent = warnings.join("\n");
     omitted.hidden = !warnings.length;
     element("results").hidden = false;
@@ -1469,11 +1611,11 @@ function mountPage(root, orcaBridge) {
 
   // --- messages ------------------------------------------------------------
 
-  orcaBridge.onMessage(message => {
+  orcaBridge.onMessage((message) => {
     try {
       handleMessage(message);
     } catch (error) {
-      orcaBridge.postMessage({type: "js_error", detail: String((error && error.stack) || error)});
+      orcaBridge.postMessage({ type: "js_error", detail: String((error && error.stack) || error) });
     }
   });
 
@@ -1492,29 +1634,39 @@ function mountPage(root, orcaBridge) {
     }
     if (message.type === "analysis_saved") {
       if (message.ok) {
-        setAnalysisStatus(text("analysis.save.done", {name: message.path || pendingAnalysisSave?.name || ""}));
+        setAnalysisStatus(
+          text("analysis.save.done", { name: message.path || pendingAnalysisSave?.name || "" }),
+        );
       } else if (message.cancelled) {
         setAnalysisStatus("");
       } else if (message.unsupported) {
-        saveAnalysisCsvInBrowser().catch(error => {
-          setAnalysisStatus(text("analysis.save.error", {error: String(error?.message || error)}), true);
+        saveAnalysisCsvInBrowser().catch((error) => {
+          setAnalysisStatus(
+            text("analysis.save.error", { error: String(error?.message || error) }),
+            true,
+          );
         });
       } else {
-        setAnalysisStatus(text("analysis.save.error", {error: message.error || ""}), true);
+        setAnalysisStatus(text("analysis.save.error", { error: message.error || "" }), true);
       }
       return;
     }
     if (message.type === "analysis_image_saved") {
       if (message.ok) {
-        setAnalysisStatus(text("analysis.save.done", {name: message.path || pendingAnalysisImage?.name || ""}));
+        setAnalysisStatus(
+          text("analysis.save.done", { name: message.path || pendingAnalysisImage?.name || "" }),
+        );
       } else if (message.cancelled) {
         setAnalysisStatus("");
       } else if (message.unsupported) {
-        saveAnalysisImageInBrowser().catch(error => {
-          setAnalysisStatus(text("analysis.image.save.error", {error: String(error?.message || error)}), true);
+        saveAnalysisImageInBrowser().catch((error) => {
+          setAnalysisStatus(
+            text("analysis.image.save.error", { error: String(error?.message || error) }),
+            true,
+          );
         });
       } else {
-        setAnalysisStatus(text("analysis.image.save.error", {error: message.error || ""}), true);
+        setAnalysisStatus(text("analysis.image.save.error", { error: message.error || "" }), true);
       }
       return;
     }
@@ -1526,7 +1678,7 @@ function mountPage(root, orcaBridge) {
       } else if (message.unsupported) {
         element("analysis-file-input").click();
       } else {
-        setAnalysisStatus(text("analysis.load.error", {error: message.error || ""}), true);
+        setAnalysisStatus(text("analysis.load.error", { error: message.error || "" }), true);
       }
       return;
     }
@@ -1555,7 +1707,7 @@ function mountPage(root, orcaBridge) {
         }
         if (message.step === "plate") {
           chain = "pipeline";
-          request("check_pipeline", {check_token: chainToken});
+          request("check_pipeline", { check_token: chainToken });
           return;
         }
         if (message.step === "pipeline") {
@@ -1571,7 +1723,7 @@ function mountPage(root, orcaBridge) {
       const action = lastRequest;
       release();
       disarmOnError();
-      const lines = message.items.map(item => item.message);
+      const lines = message.items.map((item) => item.message);
       if (action === "generate") {
         element("status").textContent = lines.join("\n");
         for (const item of message.items) {
@@ -1591,18 +1743,18 @@ function mountPage(root, orcaBridge) {
       return;
     }
     if (message.type === "samples") {
-    const action = lastRequest;
-    release();
-    element("status").textContent = "";
-    if (message.preview) {
-      const previewWarnings = settingsWarnings(message);
-      clearSettingsErrors();
-      renderSettingsWarnings(previewWarnings);
-      clearSettingsErrorSlot();
-      setStepBadge("settings", "ok");
-      return;
-    }
-    const needsConfirmation = renderSamples(message);
+      const action = lastRequest;
+      release();
+      element("status").textContent = "";
+      if (message.preview) {
+        const previewWarnings = settingsWarnings(message);
+        clearSettingsErrors();
+        renderSettingsWarnings(previewWarnings);
+        clearSettingsErrorSlot();
+        setStepBadge("settings", "ok");
+        return;
+      }
+      const needsConfirmation = renderSamples(message);
       const warnings = settingsWarnings(message);
       clearSettingsErrors();
       renderSettingsWarnings(warnings);
@@ -1612,7 +1764,7 @@ function mountPage(root, orcaBridge) {
         // generation the user asked for, so confirm it in one more request.
         if (needsConfirmation && message.plan_id && !autoAccepted) {
           autoAccepted = true;
-          request("generate", {accepted_plan_id: message.plan_id});
+          request("generate", { accepted_plan_id: message.plan_id });
         }
         return;
       }
@@ -1665,22 +1817,26 @@ function mountPage(root, orcaBridge) {
     element("generate-message").hidden = true;
     element("generate-message").textContent = "";
     setStep("generate", "idle");
-    request("check_plate", {check_token: chainToken});
+    request("check_plate", { check_token: chainToken });
   }
 
   // --- actions -------------------------------------------------------------
 
-  element("methodology").onclick = event => {
+  element("methodology").onclick = (event) => {
     event.preventDefault();
-    orcaBridge.postMessage({type: "open_methodology"});
+    orcaBridge.postMessage({ type: "open_methodology" });
   };
   for (const link of root.querySelectorAll("[data-support]")) {
-    link.addEventListener("click", event => {
-      event.preventDefault();
-      const menu = link.closest("details");
-      if (menu) menu.open = false;
-      orcaBridge.postMessage({type: "open_support", site: link.dataset.support});
-    }, {signal});
+    link.addEventListener(
+      "click",
+      (event) => {
+        event.preventDefault();
+        const menu = link.closest("details");
+        if (menu) menu.open = false;
+        orcaBridge.postMessage({ type: "open_support", site: link.dataset.support });
+      },
+      { signal },
+    );
   }
   element("settings-defaults").onclick = () => {
     for (const key of Object.keys(overrides)) delete overrides[key];
@@ -1704,8 +1860,8 @@ function mountPage(root, orcaBridge) {
     setStep("tool", "ok");
     openStep("settings");
   };
-  element("tool-select").onchange = event => {
-    request("select_tool", {tool: Number(event.target.value)});
+  element("tool-select").onchange = (event) => {
+    request("select_tool", { tool: Number(event.target.value) });
   };
   element("generate").onclick = startPreparation;
   function resetPrintStep() {
@@ -1743,56 +1899,75 @@ function mountPage(root, orcaBridge) {
   element("reset-preparation").onclick = () => {
     orcaBridge.postMessage(payload("reset_preparation"));
   };
-  element("analysis-reference-mass").addEventListener("input", updateAnalysis, {signal});
+  element("analysis-reference-mass").addEventListener("input", updateAnalysis, { signal });
   for (const id of ["analysis-chart-min", "analysis-chart-max"]) {
-    element(id).addEventListener("input", applyChartScale, {signal});
+    element(id).addEventListener("input", applyChartScale, { signal });
   }
   element("analysis-reset").onclick = resetAnalysis;
   element("analysis-load").onclick = loadAnalysisCsv;
   element("analysis-save-csv").onclick = saveAnalysisCsv;
   element("analysis-save-image").onclick = saveAnalysisImage;
-  element("analysis-file-input").addEventListener("change", async event => {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      loadAnalysisText(await file.text(), file.name);
-    } catch (error) {
-      setAnalysisStatus(text("analysis.load.error", {error: String(error?.message || error)}), true);
-    }
-  }, {signal});
+  element("analysis-file-input").addEventListener(
+    "change",
+    async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        loadAnalysisText(await file.text(), file.name);
+      } catch (error) {
+        setAnalysisStatus(
+          text("analysis.load.error", { error: String(error?.message || error) }),
+          true,
+        );
+      }
+    },
+    { signal },
+  );
   element("check-again").onclick = runChecks;
-  element("language").onchange = event => request("language", {language: event.target.value});
-  element("build-stamp").addEventListener("click", () => {
-    if (typeof orcaBridge.revealCalibrators !== "function") return;
-    buildStampClicks += 1;
-    if (buildStampClicks >= 5) {
-      buildStampClicks = 0;
-      orcaBridge.revealCalibrators();
-    }
-  }, {signal});
-  window.addEventListener("focus", activatePage, {signal});
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) activatePage();
-  }, {signal});
-  root.host.addEventListener("calculator-activated", activatePage, {signal});
-  root.host.addEventListener("pointerenter", activatePage, {signal});
+  element("language").onchange = (event) => request("language", { language: event.target.value });
+  element("build-stamp").addEventListener(
+    "click",
+    () => {
+      if (typeof orcaBridge.revealCalibrators !== "function") return;
+      buildStampClicks += 1;
+      if (buildStampClicks >= 5) {
+        buildStampClicks = 0;
+        orcaBridge.revealCalibrators();
+      }
+    },
+    { signal },
+  );
+  window.addEventListener("focus", activatePage, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) activatePage();
+    },
+    { signal },
+  );
+  root.host.addEventListener("calculator-activated", activatePage, { signal });
+  root.host.addEventListener("pointerenter", activatePage, { signal });
 
   const settingsDetails = element("step-settings");
   if (settingsDetails) {
-    settingsDetails.addEventListener("toggle", () => {
-      if (!settingsDetails.open) return;
-      settingsPreviewDirty = true;
-      runSettingsPreview();
-    }, {signal});
+    settingsDetails.addEventListener(
+      "toggle",
+      () => {
+        if (!settingsDetails.open) return;
+        settingsPreviewDirty = true;
+        runSettingsPreview();
+      },
+      { signal },
+    );
   }
 
   for (const details of root.querySelectorAll("details.step")) {
     const summary = details.querySelector(":scope > summary");
     if (!summary) continue;
-    summary.addEventListener("click", event => {
+    summary.addEventListener("click", (event) => {
       event.preventDefault();
-      stepOpenRequest += 1;
+      cancelPendingStep();
       const isOpen = details.open && details.dataset.closing !== "1";
       if (isOpen) {
         void animateStep(details, false);
@@ -1808,14 +1983,14 @@ function mountPage(root, orcaBridge) {
   if (chart && typeof ResizeObserver === "function") {
     const chartObserver = new ResizeObserver(() => renderAnalysisChart());
     chartObserver.observe(chart);
-    signal.addEventListener("abort", () => chartObserver.disconnect(), {once: true});
+    signal.addEventListener("abort", () => chartObserver.disconnect(), { once: true });
   }
 
   const pollTimer = setInterval(() => {
     if (!state || document.hidden || pending || chain) return;
-    orcaBridge.postMessage({type: "preparation_state", poll: true});
+    orcaBridge.postMessage({ type: "preparation_state", poll: true });
   }, 1000);
-  signal.addEventListener("abort", () => clearInterval(pollTimer), {once: true});
+  signal.addEventListener("abort", () => clearInterval(pollTimer), { once: true });
 
   request("refresh");
   return () => {

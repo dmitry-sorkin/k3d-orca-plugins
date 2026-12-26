@@ -1,4 +1,4 @@
-const element = id => document.getElementById(id);
+const element = (id) => document.getElementById(id);
 const choices = element("choices");
 const panels = element("panels");
 const tabs = new Map();
@@ -12,15 +12,15 @@ let updateCheckSequence = 0;
 const updateLink = element("update-link");
 const updateLinkText = element("update-link-text");
 
-updateLink.addEventListener("click", event => {
+updateLink.addEventListener("click", (event) => {
   event.preventDefault();
-  orca.postMessage({type: "open_releases"});
+  orca.postMessage({ type: "open_releases" });
 });
 
 function parseReleaseVersion(value) {
   const match = /^v?(\d+(?:\.\d+)*)(?:-?([a-z]+)(?:\.?(\d+))?)?$/i.exec(String(value ?? "").trim());
   if (!match) return null;
-  const channels = {alpha: 0, a: 0, beta: 1, b: 1, pre: 2, preview: 2, rc: 3};
+  const channels = { alpha: 0, a: 0, beta: 1, b: 1, pre: 2, preview: 2, rc: 3 };
   const label = (match[2] || "").toLowerCase();
   if (label && !Object.hasOwn(channels, label)) return null;
   return {
@@ -58,7 +58,7 @@ async function checkForUpdate(message) {
   const sequence = updateCheckSequence;
   try {
     const response = await fetch(message.releases_api, {
-      headers: {Accept: "application/vnd.github+json"},
+      headers: { Accept: "application/vnd.github+json" },
       cache: "no-store",
       credentials: "omit",
     });
@@ -71,10 +71,15 @@ async function checkForUpdate(message) {
       const version = parseReleaseVersion(release.tag_name);
       if (!version) continue;
       if (!newest || compareReleaseVersions(version, newest.version) > 0) {
-        newest = {version, release};
+        newest = { version, release };
       }
     }
-    if (sequence !== updateCheckSequence || !newest || compareReleaseVersions(newest.version, current) <= 0) return;
+    if (
+      sequence !== updateCheckSequence ||
+      !newest ||
+      compareReleaseVersions(newest.version, current) <= 0
+    )
+      return;
     updateLink.href = message.releases_url;
     updateLink.title = newest.release.tag_name;
     updateLinkText.textContent = message.strings["update.available"] || "Update available";
@@ -87,10 +92,10 @@ async function checkForUpdate(message) {
 function selectTab(key) {
   if (key === requestedTab) return;
   requestedTab = key;
-  orca.postMessage({type: "open", key});
+  orca.postMessage({ type: "open", key });
 }
 
-function showRoute({key, route_id: id}) {
+function showRoute({ key, route_id: id }) {
   const tab = tabs.get(key);
   if (!tab || key !== requestedTab) return;
 
@@ -109,26 +114,32 @@ function showRoute({key, route_id: id}) {
 
   // Mount each calculator once so form values, results and measurement
   // drafts stay in the panel when the user switches to a different tab.
-  const root = tab.panel.attachShadow({mode: "open"});
+  const root = tab.panel.attachShadow({ mode: "open" });
   root.append(element("calculator-" + key).content.cloneNode(true));
-  const route = {id};
+  const route = { id };
   routes.set(id, route);
   activeRoute = route;
   route.dispose = calculatorMounts[key](root, {
-    onMessage(listener) { route.receive = listener; },
-    postMessage(payload) {
-      if (activeRoute === route) orca.postMessage({type: "route_message", route_id: id, payload});
+    onMessage(listener) {
+      route.receive = listener;
     },
-    revealCalibrators() { revealHiddenCalibrators(); }
+    postMessage(payload) {
+      if (activeRoute === route) orca.postMessage({ type: "route_message", route_id: id, payload });
+    },
+    revealCalibrators() {
+      revealHiddenCalibrators();
+    },
   });
 }
 
 function addTab(item, message) {
-  const {key} = item;
+  const { key } = item;
   const button = document.createElement("button");
   button.type = "button";
   button.id = "tab-" + key;
-  button.textContent = item.in_development ? item.label + " · " + message.strings.development : item.label;
+  button.textContent = item.in_development
+    ? item.label + " · " + message.strings.development
+    : item.label;
   button.tabIndex = -1;
   button.setAttribute("role", "tab");
   button.setAttribute("aria-selected", "false");
@@ -143,7 +154,7 @@ function addTab(item, message) {
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", button.id);
 
-  tabs.set(key, {button, panel});
+  tabs.set(key, { button, panel });
   choices.append(button);
   panels.append(panel);
 }
@@ -162,8 +173,9 @@ function renderChoices(message) {
   document.documentElement.lang = message.language;
   choices.setAttribute("aria-label", message.strings.title);
 
-  const items = message.items.filter(({key, hidden}) =>
-    Object.hasOwn(calculatorMounts, key) && !hidden);
+  const items = message.items.filter(
+    ({ key, hidden }) => Object.hasOwn(calculatorMounts, key) && !hidden,
+  );
   for (const item of items) addTab(item, message);
   if (items.length) selectTab(items[0].key);
   void checkForUpdate(message);
@@ -178,11 +190,11 @@ function revealHiddenCalibrators() {
   }
 }
 
-choices.addEventListener("keydown", event => {
-  const buttons = [...tabs.values()].map(tab => tab.button);
+choices.addEventListener("keydown", (event) => {
+  const buttons = [...tabs.values()].map((tab) => tab.button);
   const current = buttons.indexOf(event.target);
   if (current < 0) return;
-  const offset = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+  const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
   let next;
   if (offset) next = (current + offset + buttons.length) % buttons.length;
   else if (event.key === "Home") next = 0;
@@ -193,7 +205,7 @@ choices.addEventListener("keydown", event => {
   buttons[next].click();
 });
 
-orca.onMessage(message => {
+orca.onMessage((message) => {
   if (message.type === "choices") {
     renderChoices(message);
   } else if (message.type === "route") {
@@ -202,4 +214,4 @@ orca.onMessage(message => {
     routes.get(message.route_id)?.receive?.(message.payload);
   }
 });
-orca.postMessage({type: "ready", locale: navigator.language});
+orca.postMessage({ type: "ready", locale: navigator.language });

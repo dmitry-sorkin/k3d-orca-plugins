@@ -196,7 +196,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertIn('<template id="calculator-pressure-advance">', catalog_html)
                 self.assertIn('<template id="calculator-retraction">', catalog_html)
                 self.assertIn('<template id="calculator-accuracy">', catalog_html)
-                self.assertIn('attachShadow({mode: "open"})', catalog_html)
+                self.assertRegex(catalog_html, r'attachShadow\(\{\s*mode:\s*"open"\s*\}\)')
                 self.assertIn('id="choices" role="tablist"', catalog_html)
                 self.assertIn('id="choices-shell"', catalog_html)
                 self.assertIn('id="update-link"', catalog_html)

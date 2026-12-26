@@ -9,3 +9,5 @@ __pycache__/
 .hypothesis/
 .ruff_cache/
 .complexipy_cache/
+/test-results/
+/playwright-report/
