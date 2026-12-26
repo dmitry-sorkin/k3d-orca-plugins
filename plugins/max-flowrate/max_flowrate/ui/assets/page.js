@@ -5,7 +5,8 @@ function mountPage(root, orcaBridge) {
   const element = (id) => root.getElementById(id);
   const fieldErrors = new Map();
   const editors = new Map();
-  const { animateStep, openStepExclusive, cancelPendingStep } = createWizardSteps(root);
+  const { animateStep, openStepExclusive, cancelPendingStep, showProfileError } =
+    createWizardSteps(root);
   const overrides = Object.create(null);
   let state;
   let pending;
@@ -172,6 +173,7 @@ function mountPage(root, orcaBridge) {
 
   function renderState(next) {
     state = next;
+    element("tool-error").hidden = true;
     root.host.lang = next.locale;
     const buildStamp = element("build-stamp");
     if (buildStamp) buildStamp.textContent = next.build ? `build-${next.build}` : "";
@@ -355,6 +357,7 @@ function mountPage(root, orcaBridge) {
 
   function release() {
     pending = undefined;
+    if (!state) return;
     for (const button of root.querySelectorAll("button")) button.disabled = false;
     updatePreparationUi();
     syncAnalysisRowActions();
@@ -426,7 +429,7 @@ function mountPage(root, orcaBridge) {
   }
 
   function refreshProfile() {
-    if (!state || pending || chain || document.hidden || root.host.hidden) return;
+    if (pending || chain || document.hidden || root.host.hidden) return;
     request("refresh");
   }
 
@@ -1722,6 +1725,7 @@ function mountPage(root, orcaBridge) {
     if (message.type === "errors") {
       const action = lastRequest;
       release();
+      if (!state) return showProfileError(message);
       disarmOnError();
       const lines = message.items.map((item) => item.message);
       if (action === "generate") {
@@ -1857,6 +1861,7 @@ function mountPage(root, orcaBridge) {
     request("inspect");
   };
   element("tool-next").onclick = () => {
+    if (!state) return request("refresh");
     setStep("tool", "ok");
     openStep("settings");
   };
@@ -1947,7 +1952,7 @@ function mountPage(root, orcaBridge) {
     { signal },
   );
   root.host.addEventListener("calculator-activated", activatePage, { signal });
-  root.host.addEventListener("pointerenter", activatePage, { signal });
+  root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
 
   const settingsDetails = element("step-settings");
   if (settingsDetails) {

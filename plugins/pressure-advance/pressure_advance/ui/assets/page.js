@@ -5,7 +5,8 @@ function mountPage(root, orcaBridge) {
   const element = (id) => root.getElementById(id);
   const fieldErrors = new Map();
   const editors = new Map();
-  const { animateStep, openStepExclusive, cancelPendingStep } = createWizardSteps(root);
+  const { animateStep, openStepExclusive, cancelPendingStep, showProfileError } =
+    createWizardSteps(root);
   let buildStampClicks = 0;
   const overrides = Object.create(null);
   let state;
@@ -308,6 +309,7 @@ function mountPage(root, orcaBridge) {
 
   function renderState(next) {
     state = next;
+    element("tool-error").hidden = true;
     root.host.lang = next.locale;
     const buildStamp = element("build-stamp");
     if (buildStamp) buildStamp.textContent = next.build ? `build-${next.build}` : "";
@@ -509,9 +511,10 @@ function mountPage(root, orcaBridge) {
     clearTimeout(requestWatchdog);
     requestWatchdog = undefined;
     pending = undefined;
-    for (const button of root.querySelectorAll("button")) button.disabled = false;
     const busy = element("busy");
     if (busy) busy.textContent = "";
+    if (!state) return;
+    for (const button of root.querySelectorAll("button")) button.disabled = false;
     updateCheckFlags();
     syncSettingsNext();
   }
@@ -649,6 +652,7 @@ function mountPage(root, orcaBridge) {
     if (message.type === "errors") {
       const action = lastRequest;
       release();
+      if (!state) return showProfileError(message);
       const lines = message.items.map((item) => item.message);
       if (action === "generate") {
         element("status").textContent = lines.join("\n");
@@ -723,7 +727,7 @@ function mountPage(root, orcaBridge) {
   }
 
   function activatePage() {
-    if (!state || pending) return;
+    if (pending || document.hidden || root.host.hidden) return;
     request("refresh");
   }
 
@@ -764,6 +768,7 @@ function mountPage(root, orcaBridge) {
     request("inspect");
   };
   element("tool-next").onclick = () => {
+    if (!state) return request("refresh");
     setStep("tool", "ok");
     openStep("settings");
   };
@@ -860,7 +865,7 @@ function mountPage(root, orcaBridge) {
     { signal },
   );
   root.host.addEventListener("calculator-activated", activatePage, { signal });
-  root.host.addEventListener("pointerenter", activatePage, { signal });
+  root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
 
   request("refresh");
   orcaBridge.postMessage({ type: "preview_preference" });

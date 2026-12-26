@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { setImmediate as settle } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { html, choices, inputs, routes, routeFor, states } from "./catalog.mjs";
+import { html, choices, inputs, routes, routeFor, states, afterToolRemoval } from "./catalog.mjs";
 
 function webview(t, documentHtml, releases = []) {
   const console = new VirtualConsole();
@@ -94,6 +94,52 @@ for (const route of routes) {
     assert.equal(select.value, String(selectedTool));
     assert.equal(root.getElementById("generate").disabled, true);
   });
+}
+
+for (const { key } of routes) {
+  for (const retry of ["button", "reactivation", "focus"]) {
+    test(key + " recovers after tool removal via " + retry, (t) => {
+      const { open, receive, sent, window } = catalog(t);
+      const { route, error, recovered } = afterToolRemoval(key);
+      const root = open(route);
+      const notice = root.getElementById("tool-error");
+      const next = root.getElementById("tool-next");
+      const labels = recovered.payload.catalog;
+      const focus = () => window.dispatchEvent(new window.Event("focus"));
+      const refreshCount = () =>
+        sent.filter((m) => m.route_id === route.route_id && m.payload?.type === "refresh").length;
+
+      receive(error);
+      assert.equal(notice.hidden, false);
+      assert.equal(notice.textContent, labels["error.tool"]);
+      assert.equal(next.textContent, labels.refresh);
+      assert.equal(root.getElementById("settings-next").disabled, true);
+      assert.equal(root.getElementById("generate").disabled, true);
+
+      const before = refreshCount();
+      if (retry === "button") {
+        root.host.dispatchEvent(new window.Event("pointerenter"));
+        assert.equal(refreshCount(), before);
+        next.click();
+      } else if (retry === "focus") {
+        focus();
+      } else {
+        open(routes.find((other) => other.key !== key));
+        focus();
+        open(route);
+      }
+      assert.equal(refreshCount(), before + 1);
+      focus();
+      assert.equal(refreshCount(), before + 1);
+
+      receive(recovered);
+      assert.equal(notice.hidden, true);
+      assert.equal(root.getElementById("profile-printer").textContent, inputs.printer);
+      assert.equal(root.getElementById("tool-choice").hidden, true);
+      assert.equal(next.textContent, labels["wizard.next"]);
+      assert.equal(next.disabled, false);
+    });
+  }
 }
 
 test("Max Flowrate retains manual values and ignores hidden panel actions", (t) => {

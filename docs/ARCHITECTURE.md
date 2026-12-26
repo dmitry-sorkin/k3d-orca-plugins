@@ -42,6 +42,8 @@ The [router](../plugins/k3d-kalibrators/k3d_kalibrators/ui/router.py) assembles 
 
 Each G-code calibrator keeps its confirmed profile, selected tool and manual edits in a [session](../plugins/common/k3d_common/session.py) for the plugin lifetime. [Language preferences](../plugins/common/k3d_common/preferences.py) persist in plugin storage.
 
+If a saved tool disappears before the first profile loads, the wizard shows the error and keeps calibration disabled. Choosing **Refresh from Orca**, returning to the tab or refocusing the window retries the current profile.
+
 ## From profile to output
 
 ### G-code planning

@@ -184,8 +184,14 @@ class CalibrationController:
         )
 
     def send_error(self, error: CalibrationError, catalog: dict[str, str]) -> None:
-        """Send a localized form error to the current view."""
-        self.post_message({"type": "errors", "items": [self.localized_error(error, catalog)]})
+        """Include a retry label in case the view has not received its catalog yet."""
+        self.post_message(
+            {
+                "type": "errors",
+                "items": [self.localized_error(error, catalog)],
+                "refresh_label": catalog["refresh"],
+            },
+        )
 
     @staticmethod
     def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:

@@ -97,6 +97,15 @@ function createWizardSteps(root) {
   return {
     animateStep,
     openStepExclusive,
+    showProfileError(message) {
+      const error = root.getElementById("tool-error");
+      error.textContent = message.items.map((item) => item.message).join("\n");
+      error.hidden = false;
+      const retry = root.getElementById("tool-next");
+      retry.textContent = message.refresh_label;
+      retry.disabled = false;
+      void openStepExclusive(root.getElementById("step-tool"));
+    },
     cancelPendingStep() {
       stepOpenRequest += 1;
     },

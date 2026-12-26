@@ -29,14 +29,15 @@ def render() -> None:
         bundle.current_printer_preset.return_value.name = printer
         bundle.current_process_preset.return_value.name = process
         bundle.current_filament_preset_names.return_value = filaments
-        bundle.full_config_value.side_effect = {
+        config: dict[str, Any] = {
             "nozzle_diameter": [0.4, 0.6],
             "filament_map": [1, 2],
             "filament_diameter": [1.75, 1.75],
             "nozzle_temperature_initial_layer": [215, 235],
             "gcode_flavor": "klipper",
             "printable_area": "0x0,235x0,235x235,0x235",
-        }.get
+        }
+        bundle.full_config_value.side_effect = config.get
         orca.host = SimpleNamespace(
             plugin=SimpleNamespace(storage=Mock(return_value=directory)),
             preset_bundle=Mock(return_value=bundle),
@@ -45,7 +46,16 @@ def render() -> None:
         page = import_module("k3d_kalibrators.ui.router").CalibratorsPage()
         (output / "webview.html").write_text(page.get_ui(), encoding="utf-8")
         messages: list[dict[str, Any]] = page.messages
-        page.on_message({"type": "ready", "locale": "en-US"})
+
+        def exercise(key: str, *actions: dict[str, Any]) -> None:
+            page.on_message({"type": "open", "key": key})
+            route = messages[-1]["route_id"]
+            for payload in actions:
+                page.on_message({"type": "route_message", "route_id": route, "payload": payload})
+
+        ready = {"type": "ready", "locale": "en-US"}
+        refresh = {"type": "refresh"}
+        page.on_message(ready)
         standalone: dict[str, str] = {}
         for key, name in (
             ("pressure-advance", "PressureAdvancePage"),
@@ -55,19 +65,18 @@ def render() -> None:
         ):
             module = import_module(f"k3d_kalibrators.{key.replace('-', '_')}.ui.page")
             standalone[key] = getattr(module, name)().get_ui()
-            page.on_message({"type": "open", "key": key})
-            route = messages[-1]["route_id"]
-            actions = (
-                [{"type": "ready"}]
-                if key == "accuracy"
-                else [
-                    {"type": "refresh"},
-                    {"type": "select_tool", "tool": selected_tool},
-                ]
-            )
-            for payload in actions:
-                page.on_message({"type": "route_message", "route_id": route, "payload": payload})
+            if key == "accuracy":
+                exercise(key, {"type": "ready"})
+            else:
+                exercise(key, refresh, {"type": "select_tool", "tool": selected_tool})
         (output / "standalone.json").write_text(json.dumps(standalone), encoding="utf-8")
+
+        # Reopen both wizards after the selected second tool disappears.
+        page.on_message(ready)
+        config.update(nozzle_diameter=[0.4], filament_map=[1])
+        bundle.current_filament_preset_names.return_value = filaments[:1]
+        for key in ("pressure-advance", "max-flowrate"):
+            exercise(key, refresh, refresh)
         page.on_unload()
         fixture = {"inputs": inputs, "messages": messages}
         (output / "messages.json").write_text(json.dumps(fixture), encoding="utf-8")
