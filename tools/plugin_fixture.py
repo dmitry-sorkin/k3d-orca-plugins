@@ -24,9 +24,11 @@ def installed_plugin() -> Generator[SimpleNamespace, None, None]:
     """Expose the collection exactly as installed, with a minimal Orca host for local tooling."""
     orca = SimpleNamespace(
         base=type("PluginBase", (), {}),
+        ExecutionResult=type("ExecutionResult", (), {}),
         pages=SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {})),
         slicing=SimpleNamespace(
-            SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {})
+            SlicingPipelineContext=type("SlicingPipelineContext", (), {}),
+            SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}),
         ),
         plugin=identity,
     )
