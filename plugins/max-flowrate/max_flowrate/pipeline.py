@@ -15,6 +15,7 @@ from pathlib import Path
 
 import orca
 
+from ..common.build_info import BUILD_ID, VERSION
 from .gcode.slicer import EXECUTABLE_END, EXECUTABLE_START, SliceMarkersMissing, splice
 
 PENDING_NAME = "max_flowrate_body.gcode"
@@ -23,17 +24,13 @@ PENDING_NAME = "max_flowrate_body.gcode"
 BODY_NAMES = (PENDING_NAME, "pressure_advance_body.gcode")
 """Bodies of the calibrators this shared step can complete."""
 
-BUILD = "0.6.12"
-"""Build that wrote this module, so the log shows which wheel Orca loaded."""
-
-
 def _log_build() -> None:
     """Record the loaded build as soon as the plugin imports this module."""
     try:
         directory = Path(orca.host.plugin.storage())
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "slice_pipeline.txt").open("a", encoding="utf-8") as stream:
-            stream.write(f"--- loaded build {BUILD} from {Path(__file__).parent}\n")
+            stream.write(f"--- loaded {VERSION} build {BUILD_ID} from {Path(__file__).parent}\n")
     except Exception:  # noqa: BLE001 - logging must never break plugin loading
         return
 

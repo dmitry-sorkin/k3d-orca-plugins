@@ -18,7 +18,7 @@ updateLink.addEventListener("click", event => {
 });
 
 function parseReleaseVersion(value) {
-  const match = /^v?(\d+(?:\.\d+)*)(?:-([a-z]+)(?:\.?(\d+))?)?$/i.exec(String(value ?? "").trim());
+  const match = /^v?(\d+(?:\.\d+)*)(?:-?([a-z]+)(?:\.?(\d+))?)?$/i.exec(String(value ?? "").trim());
   if (!match) return null;
   const channels = {alpha: 0, a: 0, beta: 1, b: 1, pre: 2, preview: 2, rc: 3};
   const label = (match[2] || "").toLowerCase();

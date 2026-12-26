@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 from types import SimpleNamespace
+import runpy
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -157,14 +158,18 @@ class PipelineTests(unittest.TestCase):
         self.addCleanup(self.storage.cleanup)
         self.storage_path = Path(self.storage.name)
         fake_orca = SimpleNamespace(
+            base=object, plugin=lambda cls: cls, pages=SimpleNamespace(PagesPluginCapabilityBase=object),
             host=SimpleNamespace(plugin=SimpleNamespace(storage=lambda: str(self.storage_path))),
             slicing=SimpleNamespace(Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
                                     SlicingPipelineCapabilityBase=object),
             ExecutionResult=SimpleNamespace(success=lambda: "success"),
         )
-        with patch.dict(sys.modules, {"orca": fake_orca}):
-            sys.modules.pop("max_flowrate.pipeline", None)
-            self.pipeline_module = importlib.import_module("max_flowrate.pipeline")
+        builder = runpy.run_path(str(PLUGIN_ROOT.parents[1] / "tools/build_wheel.py"))["build"]
+        with ZipFile(builder(PLUGIN_ROOT.parent / "k3d-kalibrators", self.storage_path)) as wheel:
+            wheel.extractall(self.storage_path)
+        with patch.dict(sys.modules, {"orca": fake_orca}), patch.object(sys, "path", [str(self.storage_path), *sys.path]):
+            sys.modules.pop("k3d_kalibrators.max_flowrate.pipeline", None)
+            self.pipeline_module = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
         self.pipeline = self.pipeline_module.MaxFlowratePipeline()
 
     def test_splices_the_pending_body_and_clears_it(self):
