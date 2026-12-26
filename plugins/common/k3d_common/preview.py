@@ -1,9 +1,17 @@
-"""Open a local file in OrcaSlicer on Windows and Linux."""
+"""Deliver local files to OrcaSlicer using platform-specific handlers."""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
+
+if sys.platform == "darwin":
+    # A first import in the Pages callback can prompt for file access when
+    # Python caches ctypes. Load it with the other plugin dependencies.
+    try:
+        from ctypes import CDLL, CFUNCTYPE, c_char_p, c_void_p
+    except (ImportError, OSError):
+        CDLL = None
 
 
 def orca_argument_list(*arguments: str) -> str:
@@ -32,6 +40,67 @@ def deliver_copydata(send_message, target_hwnd, copy_data_address):
 def open_in_current_preview(path: str | Path) -> None:
     """Open a local G-code file through Orca's file-open event."""
     open_in_current_orca(path)
+
+
+def queue_macos_3mf(path: Path) -> None:
+    """Queue a generated model in this editor. Confirm it via ObjectAdded.
+
+    Orca 2.5.3's GUI_App::MacOpenFiles can launch another process for 3MF.
+    InstanceCheckMac.mm instead forwards a notification to the same parser
+    as WM_COPYDATA. Invoke its receiver locally, never through the distributed
+    notification center, whose name is shared by different data directories.
+    """
+    import orca
+
+    info = orca.host.app_info()  # Also requires the GUI thread.
+    if info.get("mode") != "editor" or info.get("version") != "2.5.3":
+        raise RuntimeError("The local import handler requires OrcaSlicer 2.5.3 in editor mode.")
+    if not path.is_absolute() or path.suffix.lower() != ".3mf" or not path.is_file():
+        raise RuntimeError("Expected a local 3MF file.")
+    _send_macos_message(orca_argument_list("OrcaSlicer", str(path)))
+
+
+def _send_macos_message(arguments: str) -> None:
+    """Call the private Objective-C receiver only when its signature matches."""
+    if sys.platform != "darwin" or CDLL is None:
+        raise RuntimeError("The macOS import bridge is unavailable.")
+
+    objc = CDLL("/usr/lib/libobjc.A.dylib")
+    pointer = c_void_p
+    get_class = CFUNCTYPE(pointer, c_char_p)(("objc_lookUpClass", objc))
+    selector = CFUNCTYPE(pointer, c_char_p)(("sel_registerName", objc))
+    get_method = CFUNCTYPE(pointer, pointer, pointer)(("class_getInstanceMethod", objc))
+    encoding = CFUNCTYPE(c_char_p, pointer)(("method_getTypeEncoding", objc))
+    handler = get_class(b"OtherInstanceMessageHandlerMac")
+    update = selector(b"message_update:")
+    method = handler and get_method(handler, update)
+    if not method or encoding(method) != b"v24@0:8@16":  # void (id, SEL, id) on 64-bit macOS
+        raise RuntimeError("OrcaSlicer's local import handler is unavailable.")
+
+    # objc_msgSend needs a fixed prototype for each selector on Apple Silicon.
+    def send(result, *types):
+        return CFUNCTYPE(result, pointer, pointer, *types)(("objc_msgSend", objc))
+
+    def string(value: bytes) -> int:
+        return send(pointer, c_char_p)(get_class(b"NSString"), selector(b"stringWithUTF8String:"), value)
+
+    data = string(arguments.encode("utf-8"))
+    if not data:
+        raise RuntimeError("Could not encode the calibration file path.")
+    user_info = send(pointer, pointer, pointer)(
+        get_class(b"NSDictionary"), selector(b"dictionaryWithObject:forKey:"), data, string(b"data"))
+    note = send(pointer, pointer, pointer, pointer)(
+        get_class(b"NSNotification"), selector(b"notificationWithName:object:userInfo:"),
+        string(b"OtherOrcaSlicerInstanceMessage"), None, user_info)
+    if not user_info or not note:
+        raise RuntimeError("Could not prepare the local import request.")
+    receiver = send(pointer)(handler, selector(b"new"))
+    if not receiver:
+        raise RuntimeError("Could not create the local import handler.")
+    try:
+        send(None, pointer)(receiver, update, note)
+    finally:
+        send(None)(receiver, selector(b"release"))
 
 
 def _linux_orca_executable() -> Path:

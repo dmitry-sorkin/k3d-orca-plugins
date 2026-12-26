@@ -131,6 +131,7 @@
 .settings-warning.is-error { border-color: color-mix(in srgb, var(--error) 36%, var(--border)); color: var(--error); background: color-mix(in srgb, var(--error) 13%, var(--surface)); }
 .step-error { color: var(--error); white-space: pre-line; }
 .step-hint { color: var(--muted); white-space: pre-line; }
+#generate-message code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
 .calibration #status { color: var(--muted); white-space: pre-line; }
 .calibration #status:empty { display: none; }
 

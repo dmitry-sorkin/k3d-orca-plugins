@@ -1,7 +1,8 @@
 """Guide the user through the five preparation steps of the Pressure Advance test."""
 
+import sys
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil, inf, isfinite
 from pathlib import Path
@@ -16,10 +17,11 @@ from ...common.firmware import pressure_advance_value
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
 from ...common.placeholder import name_token, write_placeholder
-from ...common.preview import open_in_current_orca
+from ...common.preview import open_in_current_orca, queue_macos_3mf
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
 from ...common.translations import format_message
+from ...max_flowrate.pipeline import find_pending_body
 from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
 from ..gcode.renderer import render_body
 from ..integration.orca_settings import read_pa_snapshot
@@ -68,6 +70,16 @@ def pa_model_name(settings: Settings) -> str:
     return name + ".3mf"
 
 
+@dataclass(frozen=True)
+class _PendingImport:
+    """Keep the original plan in memory while Orca processes the file-open event."""
+
+    path: Path
+    body: str
+    slot: int
+    revision: str
+
+
 class PressureAdvanceController(CalibrationController):
     """Resolve Orca settings and publish a Pressure Advance plan and body."""
 
@@ -92,6 +104,7 @@ class PressureAdvanceController(CalibrationController):
         """Placeholder name for the prepared tower, filled by build_output."""
         self.extruder_slot = 1
         """One-based filament slot of the chosen tool, filled by build_output."""
+        self._pending_import: _PendingImport | None = None
 
     @staticmethod
     def get_ui() -> str:
@@ -172,8 +185,16 @@ class PressureAdvanceController(CalibrationController):
             except OSError:
                 pass
 
+    @property
+    def waiting_for_model(self) -> bool:
+        """Keep receiving ObjectAdded while another calculator is visible."""
+        return self._pending_import is not None
+
     def on_lifecycle_event(self, event: object, context: object) -> None:
-        """Refresh the preparation indicator on any lifecycle change."""
+        """Verify the macOS import before arming, then refresh the indicator."""
+        if self._pending_import and event == orca.LifecycleEvent.ObjectAdded:
+            self._finish_import(self._pending_import)
+            return
         try:
             self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
         except Exception:  # noqa: BLE001 - a transient host error must not break events
@@ -193,8 +214,12 @@ class PressureAdvanceController(CalibrationController):
                 self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
                 return
             if kind == "reset_preparation":
-                self.reset_preparation()
-                self.post_message({"type": "preparation", "prepared": False})
+                if self.waiting_for_model:
+                    # Cancelling an import must not delete another job prepared in the meantime.
+                    self._pending_import = None
+                else:
+                    self.reset_preparation()
+                self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
                 return
         super().on_message(message)
 
@@ -273,12 +298,7 @@ class PressureAdvanceController(CalibrationController):
     # --- calculation and publishing -----------------------------------------
 
     def require_empty_project(self, catalog: dict[str, str]) -> bool:
-        """Allow preparing the test with models on the plate.
-
-        Nothing is opened in the viewer any more: the body waits in plugin
-        storage and the next slice of the user's own plate consumes it, so an
-        occupied project is the normal case rather than a reason to refuse.
-        """
+        """Let confirm_ready report occupied plates through the wizard."""
         return True
 
     def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
@@ -395,24 +415,57 @@ class PressureAdvanceController(CalibrationController):
         return True
 
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
-        """Arm the next slice, then put the placeholder model on the plate.
-
-        The body is written first, so the flag that the next slice is a
-        calibration exists before any model appears and the user cannot slice an
-        empty plate in between. Opening the model then replaces the project, and
-        the shared slicing step splices the body into the exported G-code.
-        """
+        """Place the placeholder. On macOS wait for the import before arming."""
         if not self.confirm_ready(catalog):
             return
+        if sys.platform == "darwin" and (self.waiting_for_model or find_pending_body() is not None):
+            raise CalibrationError("wizard.import.pending")
         storage = Path(orca.host.plugin.storage())
-        storage.mkdir(parents=True, exist_ok=True)
-        with (storage / BODY_NAME).open("w", encoding="utf-8", newline="\n") as stream:
-            stream.write(self.body_gcode)
         if self.footprint is None or not self.model_name:
             raise RuntimeError("The calibration footprint is unknown")
         placeholder = write_placeholder(storage, self.model_name, self.footprint,
                                         extruder_slot=self.extruder_slot, height_mm=self.placeholder_height_mm)
+        if sys.platform == "darwin":
+            self._pending_import = _PendingImport(placeholder, output.gcode, self.extruder_slot,
+                                                  self.session.form_state["settings_revision"])
+            try:
+                queue_macos_3mf(placeholder)
+                key = "wizard.import.wait"
+            except (AttributeError, ImportError, OSError, RuntimeError) as error:
+                self.log_action(f"Local import unavailable: {error}")
+                key = "wizard.import.manual"
+            self.post_message({"type": "wizard_import", "waiting": True,
+                               "message": format_message(catalog, key), "hint": str(placeholder)})
+            return
+        (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
         open_in_current_orca(placeholder)
+        self._report_ready(placeholder, catalog)
+
+    def _finish_import(self, job: _PendingImport) -> None:
+        """Consume the first ObjectAdded once, including mismatches and failed reads."""
+        self._pending_import = None
+        catalog = self.session.form_state["catalog"]
+        try:
+            objects = orca.host.model().objects()
+            if (len(objects) != 1 or Path(objects[0].input_file) != job.path or objects[0].name != job.path.name
+                    or objects[0].instance_count() != 1 or objects[0].volume_count() != 1
+                    or objects[0].volume(0).extruder_id() != job.slot
+                    or not self.pipeline_ready() or self.current_snapshot().revision() != job.revision
+                    or find_pending_body() is not None):
+                raise RuntimeError("Unexpected calibration model, profile or pending job")
+            body = job.path.parent / BODY_NAME
+            staged = body.with_suffix(".tmp")
+            staged.write_text(job.body, encoding="utf-8", newline="\n")
+            staged.replace(body)
+        except Exception as error:  # A failed host read must never arm an unrelated slice.
+            self.log_action(f"Import check failed: {error}")
+            self.post_message({"type": "wizard_import", "waiting": False,
+                               "message": format_message(catalog, "wizard.import.failed")})
+            return
+        self._report_ready(job.path, catalog)
+
+    def _report_ready(self, placeholder: Path, catalog: dict[str, str]) -> None:
+        """Show success only once the body is available to the pipeline."""
         self.post_message({"type": "preparation", "prepared": True})
         self.post_message({
             "type": "wizard_done",
