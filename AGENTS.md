@@ -7,7 +7,7 @@
 ## Структура и поведение
 
 - Храните каждый калибратор в отдельном каталоге `plugins/<название-теста>`. [Max Flowrate](plugins/max-flowrate) показывает структуру одного калибровщика.
-- В OrcaSlicer выпускаем один установочный пакет **K3D Kalibrators**. Регистрируем ровно одну возможность типа **Pages** — страницу каталога; каждый калибратор становится подвкладкой внутри неё. Отдельные страницы на калибровщик не регистрируем, иначе Orca покажет лишние вкладки. Сейчас в каталоге показывается только Max Flowrate; остальные калибраторы остаются в коде и wheel, их видимость задаёт `VISIBLE_KEYS` в [catalog.py](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py).
+- В OrcaSlicer выпускаем один установочный пакет **K3D Kalibrators**. Регистрируем ровно одну возможность типа **Pages** — страницу каталога; каждый калибратор становится подвкладкой внутри неё. Отдельные страницы на калибровщик не регистрируем, иначе Orca покажет лишние вкладки. Сейчас в каталоге показываются Pressure Advance и Max Flowrate; остальные калибраторы остаются в коде и wheel, их видимость задаёт `VISIBLE_KEYS` в [catalog.py](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py).
 - Поиск **Пробел → K3D** показывает калибраторы внутри этой страницы. Выбранный результат переключает основное окно Orca на вкладку каталога.
 - Стартовый и конечный G-code не пишем сами: отдаём слайсеру нарезку и заменяем движения объекта на шаге `psGCodePostProcess` ([pipeline.py](plugins/max-flowrate/max_flowrate/pipeline.py)). Склейка идёт по маркерам `; EXECUTABLE_BLOCK_START` / `; EXECUTABLE_BLOCK_END`, поэтому профильные шаблоны разворачивает сам Orca, а не наш подстановщик.
 - Инструмент выбирается на общей странице и живёт в сеансе (`CalibrationSession.tool_index`). Все векторные ключи профиля читаем через `read_snapshot(..., tool_index=...)`, а рендерер при `tool_count > 1` пишет `T{n} ; Select the calibration tool` до движений теста. Если инструмента в профиле нет — отдаём `error.tool`, без тихой подмены на другой.
@@ -60,24 +60,23 @@
 
 ## Проверка
 
-Запускайте команды из папки orca-plugins на Python 3.11 или новее.
+Запускайте команды из папки orca-plugins на Python 3.11 или новее. Установка зависимостей и проверки описаны в [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ~~~powershell
-python -B -m unittest discover -s plugins/max-flowrate/tests -v
-python -B -m unittest discover -s plugins/k3d-kalibrators/tests -v
-python -B tools/build_wheel.py plugins/k3d-kalibrators
+uv run --frozen python -B -m unittest discover -s plugins/max-flowrate/tests -v
+uv run --frozen python -B -m unittest discover -s plugins/k3d-kalibrators/tests -v
+uv run --frozen pytest -q
+uv run --frozen python -B tools/build_wheel.py plugins/k3d-kalibrators
 ~~~
 
 При правках общего кода запускайте оба набора тестов. Тесты Max Flowrate собирают общий collection wheel во временной папке и проверяют те же пути пакетов, что и Orca. Тесты загружают содержимое wheel и подставляют тестовый Orca API: проверяют расчёт, G-code, обработку профилей, переключение между страницами, переводы и комплектность HTML-ресурсов. Тесты точности сверяют расчёт с таблицей K3D, проверяют сохранение расстановки в 3MF, применение без проверочной печати и действия с историей. Для проверки интерфейса проверьте роутер и форму Max Flowrate, смену материала, синхронизацию ручных значений и оформление на обеих темах. Для проверки импорта достаточно открыть сгенерированный файл в Preview.
 
 ### Сборка справки API
 
-Из корня orca-plugins на Windows. Нужен Python 3.11+.
+Из корня orca-plugins на Python 3.11 или новее.
 
-~~~powershell
-python -m venv .venv-docs
-.\.venv-docs\Scripts\python.exe -m pip install -r docs/requirements.txt
-.\.venv-docs\Scripts\python.exe tools/build_docs.py
+~~~sh
+uv run --frozen python tools/build_docs.py
 ~~~
 
 Откройте **build/api/index.html** из корня репозитория. pdoc берёт сигнатуры и английские docstring из собранного wheel и связывает классы, модули и параметры. Скрипт подставляет минимальный модуль orca для импорта классов страниц, поэтому запущенный слайсер не требуется. Зависимости документации устанавливаются только в виртуальное окружение.

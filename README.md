@@ -33,11 +33,16 @@ Planned:
 
 ## Building from source
 
-Python 3.11 or newer is required. From the repository root:
+Install [uv](https://docs.astral.sh/uv/) and run these commands from the repository root.
 
-~~~powershell
-python tools/build_wheel.py plugins/k3d-kalibrators
+~~~sh
+uv sync --locked --python 3.11
+uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators
 ~~~
+
+The installable wheel is in `build/wheels/k3d-kalibrators/`. Development uses Python 3.11 or newer. The plugin works with Orca's Python 3.10 and has no external runtime dependencies.
+
+See [Development](DEVELOPMENT.md) for tests, code checks, local hooks and release verification.
 
 ## License and credits
 

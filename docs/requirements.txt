@@ -1,1 +1,4 @@
+# Legacy pip-based docs environment. The main development workflow uses uv.lock.
 pdoc==16.0.0
+hatchling==1.33.0
+typing-extensions==4.16.0

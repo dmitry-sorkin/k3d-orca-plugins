@@ -33,11 +33,16 @@
 
 ## Сборка из исходников
 
-Нужен Python 3.11 или новее. В корне репозитория:
+Установите [uv](https://docs.astral.sh/uv/) и выполните команды из корня репозитория.
 
-~~~powershell
-python tools/build_wheel.py plugins/k3d-kalibrators
+~~~sh
+uv sync --locked --python 3.11
+uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators
 ~~~
+
+Готовый wheel появится в `build/wheels/k3d-kalibrators/`. Для разработки нужен Python 3.11 или новее. Плагин работает со встроенным в Orca Python 3.10 без внешних зависимостей.
+
+Тесты, проверки кода, настройка Git-хуков и проверка релиза описаны в [руководстве разработчика](DEVELOPMENT.md).
 
 ## Лицензия и авторство
 
