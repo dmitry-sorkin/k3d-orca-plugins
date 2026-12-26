@@ -38,28 +38,31 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return launch
 
 
-def test_tool_choice_shared_across_views(flow: FlowView) -> None:
+def test_tool_choice_shared_across_views(flow: FlowView, flow_config: dict[str, Any]) -> None:
+    diameters = flow_config["nozzle_diameter"].copy()
+    lengths = flow_config["retraction_length"].copy()
+    default_tool, selected_tool = 0, 1
     other = View(MaxFlowratePage())
     flow.send("resume", webview_locale=RU)
     state = flow.latest("state")
-    assert state["tool_count"] == 2
-    assert state["tool_diameters"] == [0.4, 0.6]
-    assert state["tool_index"] == 0
-    assert state["nozzle_diameter_mm"] == 0.4
-    assert state["values"]["retract_length_mm"][0] == 1.2
-    flow.send("select_tool", tool=1, webview_locale=RU)
+    assert state["tool_count"] == len(diameters)
+    assert state["tool_diameters"] == diameters
+    assert state["tool_index"] == default_tool
+    assert state["nozzle_diameter_mm"] == diameters[default_tool]
+    assert state["values"]["retract_length_mm"][0] == lengths[default_tool]
+    flow.send("select_tool", tool=selected_tool, webview_locale=RU)
     state = flow.latest("state")
-    assert state["tool_index"] == 1
-    assert state["nozzle_diameter_mm"] == 0.6
-    assert state["values"]["retract_length_mm"][0] == 1.5
+    assert state["tool_index"] == selected_tool
+    assert state["nozzle_diameter_mm"] == diameters[selected_tool]
+    assert state["values"]["retract_length_mm"][0] == lengths[selected_tool]
     other.send("resume", webview_locale=RU)
-    assert other.latest("state")["tool_index"] == 1
+    assert other.latest("state")["tool_index"] == selected_tool
     error = flow.send("select_tool", tool=5, webview_locale=RU)
     assert error["type"] == "errors"
     assert error["items"][0]["field"] is None
     assert "инструмент" in error["items"][0]["message"].lower()
     flow.send("refresh", webview_locale=RU)
-    assert flow.latest("state")["tool_index"] == 0
+    assert flow.latest("state")["tool_index"] == default_tool
 
 
 @pytest.mark.parametrize(
@@ -83,8 +86,9 @@ def test_profile_switch_rejects_a_missing_tool_before_refresh(
     storage: Path,
     opened: Mock,
 ) -> None:
-    flow.send("select_tool", tool=1, webview_locale=RU)
-    assert flow.latest("state")["tool_index"] == 1
+    selected_tool = 1
+    flow.send("select_tool", tool=selected_tool, webview_locale=RU)
+    assert flow.latest("state")["tool_index"] == selected_tool
     flow_config.update(nozzle_diameter=[0.4], filament_map=[1])
     bundle.current_filament_preset_names.return_value = ["PLA"]
     error = flow.send("generate", webview_locale=RU, overrides=OVERRIDES)
@@ -100,13 +104,15 @@ def test_profile_switch_rejects_a_missing_tool_before_refresh(
 def test_profile_poll_handles_unavailable_host(flow: FlowView, host: Mock) -> None:
     host.model.side_effect = RuntimeError("model unavailable")
     host.preset_bundle.side_effect = RuntimeError("presets unavailable")
-    assert flow.send("preparation_state", poll=True) == {
-        "type": "preparation_state",
+    action = "preparation_state"
+    poll = True
+    assert flow.send(action, poll=poll) == {
+        "type": action,
         "prepared": False,
         "plate": False,
         "plate_own_only": False,
         "pipeline": False,
-        "poll": True,
+        "poll": poll,
     }
 
 
@@ -117,22 +123,26 @@ def test_profile_remap_requires_refresh_before_generation(
     opened: Mock,
 ) -> None:
     host.model.return_value.objects.return_value = [object()]
-    flow_config["filament_map"] = (2, 1)
-    state = flow.send("refresh", webview_locale=RU, filament_index=1, tool_index=0)
+    first_tool, second_tool = 0, 1
+    diameters = flow_config["nozzle_diameter"].copy()
+    material = host.preset_bundle.return_value.current_filament_preset_names.return_value[0]
+    temperature = flow_config["nozzle_temperature_initial_layer"][0]
+    flow_config["filament_map"] = (second_tool + 1, first_tool + 1)
+    state = flow.send("refresh", webview_locale=RU, filament_index=1, tool_index=first_tool)
     assert state["type"] == "state"
     assert state["auto_language_label"] == "auto.webview"
     assert state["catalog"]["title"] == CATALOGS["ru"]["title"]
     assert state["fields"]
-    assert state["filament_name"] == "PLA"
-    assert state["tool_index"] == 1
-    assert state["nozzle_diameter_mm"] == 0.6
+    assert state["filament_name"] == material
+    assert state["tool_index"] == second_tool
+    assert state["nozzle_diameter_mm"] == diameters[second_tool]
     assert state["multiple_filaments"]
-    assert state["values"]["nozzle_temperature_c"][0] == 215
+    assert state["values"]["nozzle_temperature_c"][0] == temperature
     revision = state["settings_revision"]
     flow.page.on_lifecycle_event(orca.LifecycleEvent.PresetSelected, None)
     assert flow.last == {"type": "settings_event"}
     assert flow.send("check_settings", base_revision=revision)["revision"] == revision
-    flow_config["filament_map"] = (1, 2)
+    flow_config["filament_map"] = (first_tool + 1, second_tool + 1)
     check = flow.send("check_settings", base_revision=revision)
     assert check["type"] == "settings_check"
     assert check["revision"] != revision
@@ -141,9 +151,9 @@ def test_profile_remap_requires_refresh_before_generation(
     host.ui.message.assert_not_called()
     updated = flow.send("refresh")
     assert updated["settings_revision"] == check["revision"]
-    assert updated["tool_index"] == 0
-    assert updated["nozzle_diameter_mm"] == 0.4
-    assert updated["values"]["nozzle_temperature_c"][0] == 215
+    assert updated["tool_index"] == first_tool
+    assert updated["nozzle_diameter_mm"] == diameters[first_tool]
+    assert updated["values"]["nozzle_temperature_c"][0] == temperature
 
 
 def test_preview_does_not_replace_state(flow: FlowView) -> None:
@@ -163,8 +173,10 @@ def test_preview_does_not_replace_state(flow: FlowView) -> None:
     ],
 )
 def test_preview_input_errors(flow: FlowView, value: str, message: str) -> None:
-    result = flow.send("preview", webview_locale=RU, overrides={"start_flow_mm3_s": value})
+    field = "start_flow_mm3_s"
+    result = flow.send("preview", webview_locale=RU, overrides={field: value})
     assert result["type"] == "errors"
+    assert result["items"][0]["field"] == field
     assert result["items"][0]["message"] == message
 
 
@@ -212,11 +224,14 @@ def test_occupied_project_blocks_generation(
     assert not list(storage.rglob("*.gcode"))
 
 
+DERETRACT_FIELD = "deretract_speed_mm_s"
+
+
 @pytest.mark.parametrize(
     ("overrides", "field"),
     [
         ({"bed_polygon": [[300, 300], [535, 300], [535, 535], [300, 535]]}, None),
-        (OVERRIDES | {"deretract_speed_mm_s": 0.5}, "deretract_speed_mm_s"),
+        (OVERRIDES | {DERETRACT_FIELD: 0.5}, DERETRACT_FIELD),
     ],
     ids=["outside-bed", "invalid-deretract"],
 )
@@ -238,23 +253,25 @@ def test_invalid_job_never_opens(
 
 @pytest.mark.parametrize(
     ("recovery", "feedrate"),
-    [({}, 1200), ({"deretract_speed_mm_s": 30}, 1800)],
+    [({}, 1200), ({DERETRACT_FIELD: 30}, 1800)],
     ids=["inherited", "overridden"],
 )
 def test_generation_opens_placeholder_and_preserves_retraction(
     flow: FlowView,
     storage: Path,
     opened: Mock,
+    flow_config: dict[str, Any],
     recovery: dict[str, int],
     feedrate: int,
 ) -> None:
+    length = flow_config["retraction_length"][0]
     result = flow.send("generate", webview_locale=RU, overrides=OVERRIDES | recovery)
     assert not flow.latest("samples")["warnings"]
     assert result["type"] == "wizard_done"
     body = (storage / controller.PENDING_NAME).read_text(encoding="utf-8")
     assert "Nominal test range" in body
-    assert "G1 E-1.20000 F1200.000" in body
-    assert f"G1 E1.20000 F{feedrate}.000" in body
+    assert f"G1 E-{length:.5f} F1200.000" in body
+    assert f"G1 E{length:.5f} F{feedrate}.000" in body
     assert "EXECUTABLE_BLOCK" not in body
     placeholder = storage / "k3d_max_flowrate_5-25_d2.3mf"
     opened.assert_called_once_with(placeholder)
@@ -326,16 +343,19 @@ def test_analysis_dialog_success(flow: FlowView, dialog: tuple[str, Mock, str]) 
     filename = "report.png" if image else "report.csv"
     path = f"C:/tmp/{filename}"
     expected = {"type": reply, "ok": True, "path": path}
+    csv = "a,b"
     if action == "load_analysis_csv":
-        native.return_value = SimpleNamespace(path=path, content="a,b")
-        result = flow.send(action, title="Load CSV")
-        native.assert_called_once_with("Load CSV")
-        expected["content"] = "a,b"
+        title = "Load CSV"
+        native.return_value = SimpleNamespace(path=path, content=csv)
+        result = flow.send(action, title=title)
+        native.assert_called_once_with(title)
+        expected["content"] = csv
     else:
+        title = "Save"
         native.return_value = path
-        content = base64.b64encode(PNG).decode("ascii") if image else "a,b"
-        result = flow.send(action, filename=filename, content=content, title="Save")
-        native.assert_called_once_with(filename, PNG if image else content, "Save")
+        content = base64.b64encode(PNG).decode("ascii") if image else csv
+        result = flow.send(action, filename=filename, content=content, title=title)
+        native.assert_called_once_with(filename, PNG if image else content, title)
     assert result == expected
 
 
@@ -343,8 +363,8 @@ def test_analysis_dialog_success(flow: FlowView, dialog: tuple[str, Mock, str]) 
     ("failure", "details"),
     [
         (None, {"cancelled": True}),
-        (NotImplementedError("unsupported"), {"unsupported": True, "error": "unsupported"}),
-        (OSError("disk full"), {"error": "disk full"}),
+        (NotImplementedError("unsupported"), {"unsupported": True}),
+        (OSError("disk full"), {}),
     ],
     ids=["cancelled", "unsupported", "write-error"],
 )
@@ -357,5 +377,8 @@ def test_analysis_dialog_failures(
     action, native, reply = dialog
     native.side_effect = failure
     native.return_value = None
-    assert flow.send(action) == {"type": reply, "ok": False, **details}
+    expected = {"type": reply, "ok": False, **details}
+    if failure is not None:
+        expected["error"] = str(failure)
+    assert flow.send(action) == expected
     native.assert_called_once()

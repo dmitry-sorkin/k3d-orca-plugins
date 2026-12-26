@@ -7,7 +7,17 @@ import pytest
 
 
 @pytest.fixture
-def flow_config() -> dict[str, Any]:
+def end_gcode() -> str:
+    return "M104 S0\nM140 S0"
+
+
+@pytest.fixture
+def filament_retract_speed_mm_s() -> int:
+    return 45
+
+
+@pytest.fixture
+def flow_config(end_gcode: str, filament_retract_speed_mm_s: int) -> dict[str, Any]:
     return {
         "nozzle_diameter": [0.4, 0.6],
         "filament_map": [1, 2],
@@ -22,11 +32,11 @@ def flow_config() -> dict[str, Any]:
             None,
             0,
         ],
-        "filament_retraction_speed": "nil,45",
+        "filament_retraction_speed": f"nil,{filament_retract_speed_mm_s}",
         "retraction_speed": [35, 40],
         "deretraction_speed": [0, 0],
         "machine_start_gcode": r"G28\nM109 S$HOTTEMP",
-        "machine_end_gcode": r"M104 S0\nM140 S0",
+        "machine_end_gcode": end_gcode.replace("\n", r"\n"),
         "belt_printer": "0",
         "use_relative_e_distances": "1",
         "use_firmware_retraction": "0",

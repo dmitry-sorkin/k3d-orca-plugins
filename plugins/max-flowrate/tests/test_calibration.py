@@ -1,5 +1,6 @@
 """Regression cases for K3D geometry, profile values and emitted machine state."""
 
+import json
 import re
 from dataclasses import replace
 from math import cos, pi, sin
@@ -82,20 +83,23 @@ def render(
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "step", "expected"),
+    ("expected", "step", "descending"),
     [
-        (5, 10, 2, [5, 7, 9, 10]),
-        (10, 5, 2, [5, 7, 9, 10]),
-        (1, 1.3, 0.1, [1, 1.1, 1.2, 1.3]),
-        (10, 10, 2, [10]),
+        ([5, 7, 9, 10], 2, False),
+        ([5, 7, 9, 10], 2, True),
+        ([1, 1.1, 1.2, 1.3], 0.1, False),
+        ([10], 2, False),
     ],
+    ids=["ascending", "descending", "fractional", "single"],
 )
 def test_steps_include_end_once(
-    start: float,
-    end: float,
-    step: float,
     expected: list[float],
+    step: float,
+    descending: bool,
 ) -> None:
+    start, end = expected[0], expected[-1]
+    if descending:
+        start, end = end, start
     assert flow_steps(start, end, step) == expected
 
 
@@ -109,18 +113,19 @@ def test_default_first_sample_matches_k3d_formula_and_layout() -> None:
 
 
 def test_clamped_bead_preserves_distinct_low_flow_steps() -> None:
+    expected_flows = [1, 1.5, 2]
     settings = replace(
         BASE_SETTINGS,
         nozzle_diameter_mm=2,
-        start_flow_mm3_s=1,
-        end_flow_mm3_s=2,
+        start_flow_mm3_s=expected_flows[0],
+        end_flow_mm3_s=expected_flows[-1],
         flow_step_mm3_s=0.5,
     )
     plan = make_plan(settings, RECTANGULAR_BED)
-    assert [round(sample.actual_flow_mm3_s, 3) for sample in plan.samples] == [1, 1.5, 2]
+    assert [round(sample.actual_flow_mm3_s, 3) for sample in plan.samples] == expected_flows
     sample_gcode = render(settings).split("; Sample 1:", 1)[1]
     rates = re.findall(r"^G1 Y[\d.]+ E[\d.]+ F([\d.]+)$", sample_gcode, re.MULTILINE)
-    assert set(rates) == {f"{flow * 60 / (1 + pi / 4):.3f}" for flow in (1, 1.5, 2)}
+    assert set(rates) == {f"{flow * 60 / (1 + pi / 4):.3f}" for flow in expected_flows}
     with pytest.raises(CalibrationError, match=r"error\.flow_resolution"):
         make_plan(replace(settings, end_flow_mm3_s=1.00001), RECTANGULAR_BED)
 
@@ -129,15 +134,19 @@ def test_samples_emit_same_filament_in_both_modes(relative: bool) -> None:
     settings = replace(BASE_SETTINGS, relative_extrusion=relative)
     sample_blocks = re.split(r"; Sample \d+: .*?\n", render(settings))[1:]
     assert len(sample_blocks) > 1
+    filament_mm = settings.filament_per_sample_mm
     for block in sample_blocks:
         extruder_values = [
             float(value) for value in re.findall(r"^G1 [^;\n]*\bE(-?[\d.]+)", block, re.MULTILINE)
         ]
         if relative:
-            assert sum(extruder_values) == pytest.approx(200, abs=5e-4)
+            assert sum(extruder_values) == pytest.approx(filament_mm, abs=5e-4)
         else:
             # The first two E values are retract and recover.
-            assert (extruder_values[-1] - extruder_values[1]) == pytest.approx(200, abs=5e-4)
+            assert (extruder_values[-1] - extruder_values[1]) == pytest.approx(
+                filament_mm,
+                abs=5e-4,
+            )
 
 
 def test_circular_bed_and_exclusions() -> None:
@@ -163,8 +172,8 @@ def test_omitted_samples_are_kept_and_step_is_computed() -> None:
     assert plan.omitted_count > 0
     assert len(plan.samples) + plan.omitted_count == 351
     assert len(plan.omitted) == plan.omitted_count
-    flows = flow_steps(5, 40, 0.1)
-    assert plan.omitted[0].nominal_flow_mm3_s == flows[len(plan.samples)]
+    first_omitted = settings.start_flow_mm3_s + len(plan.samples) * settings.flow_step_mm3_s
+    assert plan.omitted[0].nominal_flow_mm3_s == pytest.approx(first_omitted, abs=5e-8)
     step = minimum_fitting_step(settings, RECTANGULAR_BED)
     assert isinstance(step, int)
     assert (
@@ -174,10 +183,11 @@ def test_omitted_samples_are_kept_and_step_is_computed() -> None:
         ).omitted_count
         == 0
     )
-    if step > 1:
+    previous_step = step - 1
+    if previous_step > 0:
         assert (
             make_plan(
-                replace(settings, flow_step_mm3_s=float(step - 1)),
+                replace(settings, flow_step_mm3_s=float(previous_step)),
                 RECTANGULAR_BED,
             ).omitted_count
             > 0
@@ -192,15 +202,19 @@ def test_firmware_hooks_and_start_template() -> None:
     assert "G11 ; Firmware recover" in output
     assert "EXCLUDE_OBJECT_DEFINE" not in render()
     assert "; CHANGE_LAYER\n" in output
-    assert "M109 S210" in output
+    heat = f"M109 S{klipper.nozzle_temperature_c:g}"
+    assert heat in output
     assert render_template(
         "M109 S{nozzle_temperature[initial_extruder]} ; [note]",
         klipper,
         0,
         0,
         "start_gcode",
-    ) == ["M109 S210 ; [note]"]
-    assert render_template("T[initial_no_support_extruder]", klipper, 1, 0, "start_gcode") == ["T1"]
+    ) == [f"{heat} ; [note]"]
+    tool = 1
+    assert render_template("T[initial_no_support_extruder]", klipper, tool, 0, "start_gcode") == [
+        f"T{tool}",
+    ]
     with pytest.raises(CalibrationError, match=r"error\.template"):
         render(
             replace(
@@ -245,22 +259,25 @@ def test_workspace_uses_stricter_profile_boundary_and_height(
     bundle: Mock,
     flow_config: dict[str, Any],
 ) -> None:
+    height_key = "extruder_printable_height"
+    tool_height, tool_width = 25, 80
+    manual_height = 15
     flow_config.update(
         {
             "printable_height": 250,
-            "extruder_printable_height": "nil,25",
-            "extruder_printable_area": "0x0,235x0,235x235,0x235#0x0,80x0,80x235,0x235",
+            height_key: f"nil,{tool_height}",
+            "extruder_printable_area": f"0x0,235x0,235x235,0x235#0x0,{tool_width}x0,{tool_width}x235,0x235",
             "bed_exclude_area": "10x10,20x10,20x20,10x20",
         },
     )
     profile = read_snapshot(bundle, filament_index=1)
-    assert profile.values["printable_height_mm"] == (25, "extruder_printable_height")
+    assert profile.values["printable_height_mm"] == (tool_height, height_key)
     workspace = resolve_workspace(profile, RECTANGULAR_BED, requested_height_mm=200)
-    assert workspace.maximum_z_mm == 25
-    assert workspace.bed.working_area().max_x <= 80
+    assert workspace.maximum_z_mm == tool_height
+    assert workspace.bed.working_area().max_x <= tool_width
     assert not workspace.bed.contains(Rectangle(12, 12, 18, 18))
-    assert resolve_workspace(profile, RECTANGULAR_BED).maximum_z_mm == 25
-    assert resolve_workspace(profile, RECTANGULAR_BED, 15).maximum_z_mm == 15
+    assert resolve_workspace(profile, RECTANGULAR_BED).maximum_z_mm == tool_height
+    assert resolve_workspace(profile, RECTANGULAR_BED, manual_height).maximum_z_mm == manual_height
     writer = MotionWriter([], BASE_SETTINGS, workspace)
     writer.move(x=15, y=15, z=4, speed_mm_s=20)  # Legacy keep-out is traversable.
     with pytest.raises(CalibrationError, match=r"error\.motion_xy"):
@@ -271,12 +288,12 @@ def test_workspace_uses_stricter_profile_boundary_and_height(
             bead=make_plan(BASE_SETTINGS, RECTANGULAR_BED).purge_bead,
         )
     with pytest.raises(CalibrationError, match=r"error\.motion_xy"):
-        writer.move(x=81, y=15, speed_mm_s=20)
+        writer.move(x=tool_width + 1, y=15, speed_mm_s=20)
     with pytest.raises(CalibrationError, match=r"error\.motion_max_z"):
-        writer.move(z=25.001, speed_mm_s=20)
-    below_rounded_z = replace(workspace, maximum_z_mm=25.0007)
+        writer.move(z=tool_height + 0.001, speed_mm_s=20)
+    below_rounded_z = replace(workspace, maximum_z_mm=tool_height + 0.0007)
     with pytest.raises(CalibrationError, match=r"error\.motion_max_z"):
-        MotionWriter([], BASE_SETTINGS, below_rounded_z).move(z=25.0006, speed_mm_s=20)
+        MotionWriter([], BASE_SETTINGS, below_rounded_z).move(z=tool_height + 0.0006, speed_mm_s=20)
 
 
 VOLUME = "0..2;30x30,40x30,40x40,30x40"
@@ -400,35 +417,55 @@ def test_travel_does_not_cross_a_concave_cutout(bundle: Mock) -> None:
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [("0", False), ("false", False), ("1", True), (True, True)],
+    [("0", False), ("false", False), ("1", True)],
 )
-def test_serialized_flags(raw: str | bool, expected: bool) -> None:
+def test_serialized_flags(raw: str, expected: bool) -> None:
     assert orca_boolean(raw) is expected
 
 
-def test_orca_serialization_of_flags_and_machine_code(bundle: Mock) -> None:
-    assert (
-        machine_gcode(r"END_PRINT\nSET_PIN PIN=LED VALUE=1") == "END_PRINT\nSET_PIN PIN=LED VALUE=1"
-    )
-    assert machine_gcode(r"M117 \"Done\"\\n") == 'M117 "Done"\\n'
+@pytest.mark.parametrize("enabled", [False, True])
+def test_native_boolean_is_preserved(enabled: bool) -> None:
+    assert orca_boolean(enabled) is enabled
+
+
+def test_orca_serialization_of_flags_and_machine_code(
+    bundle: Mock,
+    end_gcode: str,
+) -> None:
+    end, pin = "END_PRINT", "SET_PIN PIN=LED VALUE=1"
+    assert machine_gcode(rf"{end}\n{pin}") == f"{end}\n{pin}"
+    message = "Done"
+    assert machine_gcode(rf"M117 \"{message}\"\\n") == rf'M117 "{message}"\n'
     values = read_snapshot(bundle).values
-    assert values["end_gcode"][0] == "M104 S0\nM140 S0"
+    assert values["end_gcode"][0] == end_gcode
     assert values["relative_extrusion"][0] is True
     assert values["firmware_retraction"][0] is False
 
 
 @pytest.mark.parametrize(
-    ("raw", "index", "expected"),
-    [("nil", 0, None), (["nil", 0], 0, None), ("nil,0", 1, 0)],
+    "raw",
+    ["nil", ["nil", 0]],
 )
-def test_nullable_numbers(raw: str | list[str | int], index: int, expected: int | None) -> None:
-    assert nullable_number_at(raw, index) == expected
+def test_nullable_numbers(raw: str | list[str | int]) -> None:
+    assert nullable_number_at(raw, 0) is None
 
 
-def test_serialized_nil_retraction_inherits_tool_speed(bundle: Mock) -> None:
+def test_nullable_number_preserves_zero() -> None:
+    value = 0
+    assert nullable_number_at(f"nil,{value}", 1) == value
+
+
+def test_serialized_nil_retraction_inherits_tool_speed(
+    bundle: Mock,
+    flow_config: dict[str, Any],
+) -> None:
+    retract = "retraction_speed"
+    recover = "deretraction_speed"
+    speed = flow_config[retract][0]
+    recovery_speed = flow_config[recover][0]
     snapshot = read_snapshot(bundle)
-    assert snapshot.values["retract_speed_mm_s"] == (35, "retraction_speed")
-    assert snapshot.values["deretract_speed_mm_s"] == (0, "deretraction_speed")
+    assert snapshot.values["retract_speed_mm_s"] == (speed, retract)
+    assert snapshot.values["deretract_speed_mm_s"] == (recovery_speed, recover)
 
 
 @pytest.mark.parametrize("index", [-1, 2], ids=["negative", "past-last-tool"])
@@ -438,22 +475,37 @@ def test_snapshot_rejects_unavailable_tools(bundle: Mock, index: int) -> None:
     assert rejected.value.key == "error.tool"
 
 
-def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(bundle: Mock) -> None:
-    snapshot = read_snapshot(bundle, filament_index=1)
-    assert snapshot.tool_index == 1
-    assert snapshot.values["nozzle_diameter_mm"][0] == 0.6
-    assert snapshot.values["bed_temperature_c"][0] == 80
-    assert snapshot.values["retract_length_mm"][0] == 0
-    assert snapshot.values["retract_speed_mm_s"] == (45, "filament_retraction_speed")
-    assert snapshot.values["deretract_speed_mm_s"] == (0, "deretraction_speed")
+def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(
+    bundle: Mock,
+    flow_config: dict[str, Any],
+    filament_retract_speed_mm_s: int,
+) -> None:
+    slot = 1
+    tool = flow_config["filament_map"][slot] - 1
+    diameter = flow_config["nozzle_diameter"][tool]
+    bed_temperature = flow_config["textured_plate_temp_initial_layer"][slot]
+    length = flow_config["filament_retraction_length"][slot]
+    recovery_key = "deretraction_speed"
+    recovery = flow_config[recovery_key][tool]
+    snapshot = read_snapshot(bundle, filament_index=slot)
+    assert snapshot.tool_index == tool
+    assert snapshot.values["nozzle_diameter_mm"][0] == diameter
+    assert snapshot.values["bed_temperature_c"][0] == bed_temperature
+    assert snapshot.values["retract_length_mm"][0] == length
+    assert snapshot.values["retract_speed_mm_s"] == (
+        filament_retract_speed_mm_s,
+        "filament_retraction_speed",
+    )
+    assert snapshot.values["deretract_speed_mm_s"] == (recovery, recovery_key)
+    temperature, step = 245, 1.25
     resolved = resolve_fields(
         snapshot.values,
-        {"nozzle_temperature_c": "245", "flow_step_mm3_s": "1,25"},
+        {"nozzle_temperature_c": str(temperature), "flow_step_mm3_s": str(step).replace(".", ",")},
     )
     values, errors = resolved.values, resolved.errors
     assert errors == []
-    assert values["nozzle_temperature_c"] == 245
-    assert values["flow_step_mm3_s"] == 1.25
+    assert values["nozzle_temperature_c"] == temperature
+    assert values["flow_step_mm3_s"] == step
 
 
 def test_locale_fallback_and_stable_ui_ids() -> None:
@@ -464,37 +516,44 @@ def test_locale_fallback_and_stable_ui_ids() -> None:
     for field in FIELDS:
         assert "field." + field.key in CATALOGS["en"]
         assert "help." + field.key in CATALOGS["en"]
-    translation = read_translation('{"locale":"ru_RU","strings":{"title":"Тест"}}')
-    assert messages("ru_RU", "auto", {translation.locale: translation.strings})["title"] == "Тест"
+    locale, title = "ru_RU", "Тест"
+    translation = read_translation(json.dumps({"locale": locale, "strings": {"title": title}}))
+    assert messages(locale, "auto", {translation.locale: translation.strings})["title"] == title
     assert messages("de_DE", "auto", {})["title"] == CATALOGS["en"]["title"]
     with pytest.raises(CalibrationError, match=r"error\.translation"):
         read_translation('{"locale":"ru","strings":{"result.saved":"missing path"}}')
 
 
 def test_orca_argument_escapes_non_ascii_paths_and_separators() -> None:
-    assert (
-        orca_argument_list("orca-slicer.exe", r"C:\Мой стол;1\job.gcode")
-        == r'"orca-slicer.exe";"C:\\Мой стол;1\\job.gcode"'
-    )
+    executable = "orca-slicer.exe"
+    folder, filename = "Мой стол;1", "job.gcode"
+    path = rf"C:\{folder}\{filename}"
+    assert orca_argument_list(executable, path) == rf'"{executable}";"C:\\{folder}\\{filename}"'
 
 
 def test_preview_checks_delivery_and_ignores_window_procedure_result() -> None:
+    window, address = 12, 34
     send_message = Mock(return_value=1)
-    deliver_copydata(send_message, 12, 34)
+    deliver_copydata(send_message, window, address)
     # A null result pointer ignores the return from Orca's message handler.
-    send_message.assert_called_once_with(12, 0x004A, 0, 34, 0x0020, 2000, None)
+    send_message.assert_called_once_with(window, 0x004A, 0, address, 0x0020, 2000, None)
     send_message.return_value = 0
     with pytest.raises(RuntimeError, match="could not deliver"):
-        deliver_copydata(send_message, 12, 34)
+        deliver_copydata(send_message, window, address)
+
+
+RU_APP = "ru_RU"
+EN_APP = "en_US"
+RU_WEB = "ru-RU"
 
 
 @pytest.mark.parametrize(
     ("info", "language", "webview", "expected"),
     [
-        ({"language": "ru_RU"}, "en_US", "en-US", HostLocale("ru_RU", "auto")),
-        (RuntimeError("UI thread required"), "en_US", "ru-RU", HostLocale("en_US", "auto")),
-        (None, "ru_RU", "en-US", HostLocale("ru_RU", "auto")),
-        (None, None, "ru-RU", HostLocale("ru-RU", "auto.webview")),
+        ({"language": RU_APP}, EN_APP, "en-US", HostLocale(RU_APP, "auto")),
+        (RuntimeError("UI thread required"), EN_APP, RU_WEB, HostLocale(EN_APP, "auto")),
+        (None, RU_APP, "en-US", HostLocale(RU_APP, "auto")),
+        (None, None, RU_WEB, HostLocale(RU_WEB, "auto.webview")),
         (None, None, None, HostLocale("en", "auto.webview")),
     ],
     ids=["app-info", "unavailable", "legacy", "webview", "default"],
