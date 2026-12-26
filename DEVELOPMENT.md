@@ -59,6 +59,9 @@ Compare ports against the [K3D source](https://github.com/dmitry-sorkin/k3d-site
 | Check types | `uv run --frozen python tools/check_types.py` |
 | Check imports, translations and local links | `uv run --frozen python tools/check_project.py` |
 | Run all Python tests | `uv run --frozen pytest -q` |
+| Exercise the simulated Orca host | `uv run --frozen pytest -m orca` |
+| Check G-code rendering, motion limits, preview and export | `uv run --frozen pytest -m gcode` |
+| Check G-code with the simulated host | `uv run --frozen pytest -m "gcode and orca"` |
 | Test one component | `uv run --frozen pytest plugins/k3d-kalibrators/tests/test_pressure_advance.py` |
 | Measure wheel coverage | `uv run --frozen python tools/check_coverage.py` |
 | Check WebView assets | `npm run lint` |

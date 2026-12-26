@@ -46,6 +46,7 @@ M84
 EXPORTED = PROLOGUE + MODEL + EPILOGUE
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize("marker", [";LAYER_CHANGE", "; CHANGE_LAYER"])
 def test_pa_layer_summary_uses_the_tower_without_touching_machine_commands(marker: str) -> None:
     final_height = "0.600"
@@ -65,6 +66,7 @@ def test_pa_layer_summary_uses_the_tower_without_touching_machine_commands(marke
     assert end_commands in result
 
 
+@pytest.mark.gcode
 def test_preview_tags_match_the_sliced_plate() -> None:
     first_z, next_z, width = "0.200", "0.400", "0.420"
     outer, inner = "Outer wall", "Inner wall"
@@ -88,6 +90,7 @@ def test_preview_tags_match_the_sliced_plate() -> None:
     assert body in splice(bambu, body)
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize("ending", ["\n", ""], ids=["newline", "no-newline"])
 def test_splice_replaces_only_the_model_motion(ending: str) -> None:
     body = "T1 ; calibration body"
@@ -95,6 +98,7 @@ def test_splice_replaces_only_the_model_motion(ending: str) -> None:
     assert result == PROLOGUE + body + "\n" + EPILOGUE
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     "broken",
     [
@@ -121,6 +125,8 @@ CALIBRATION_BODY = "G1 X77 Y12 E3\n"
 INCOMPLETE = PROLOGUE + MODEL
 
 
+@pytest.mark.orca
+@pytest.mark.gcode
 @pytest.mark.usefixtures("host")
 @pytest.mark.parametrize(
     ("step", "pending", "source", "expected"),
@@ -154,6 +160,8 @@ def test_pipeline_only_consumes_prepared_body_at_post_processing(
         assert not path.exists()
 
 
+@pytest.mark.orca
+@pytest.mark.gcode
 @pytest.mark.usefixtures("host")
 @pytest.mark.parametrize("prefix", ["k3d_calibrators", "k3d_kalibrators"])
 def test_current_flow_body_takes_priority_over_newest_compatible_job(

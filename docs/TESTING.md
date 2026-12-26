@@ -40,6 +40,7 @@ Reuse the input even when its representation changes. For a computed result, kee
 ## Pytest
 
 - Import `k3d_kalibrators.*` from the assembled wheel. Use the [function-scoped `host` fixture](../conftest.py) for fresh Orca sessions and `tmp_path` for files.
+- Mark tests that use `host` directly or indirectly with `orca`. Use `gcode` for G-code rendering, motion limits, preview or export. [Combine markers](../DEVELOPMENT.md#run-individual-checks) as needed. Use [`pytestmark`](../plugins/k3d-kalibrators/tests/test_preview.py) for a whole module and decorators for individual tests.
 - Use `pytest.mark.parametrize` when inputs and expectations vary. Parametrize fixtures for [shared setup or implementations](../plugins/k3d-kalibrators/tests/test_towers.py). Use readable IDs and combine only meaningful cases.
 - Each test should pass alone and in any order. Keep a sequence together when it tests a state transition. Consider [Hypothesis](../tests/test_invariants.py) for numeric invariants.
 

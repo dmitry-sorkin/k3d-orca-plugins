@@ -16,7 +16,11 @@ from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from k3d_kalibrators.ui.router import CalibratorsPage
 from plugin_fixture import View
 
-pytestmark = pytest.mark.usefixtures("profile")
+pytestmark = [
+    pytest.mark.orca,
+    pytest.mark.gcode,
+    pytest.mark.usefixtures("profile"),
+]
 
 BED_TEMPERATURE_C = 60
 START = f"PRINT_START BED={BED_TEMPERATURE_C}\r\n".encode()

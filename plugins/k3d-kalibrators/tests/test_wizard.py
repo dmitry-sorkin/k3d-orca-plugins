@@ -20,7 +20,10 @@ from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from k3d_kalibrators.ui.router import CalibratorsPage
 from plugin_fixture import View
 
-pytestmark = pytest.mark.usefixtures("profile")
+pytestmark = [
+    pytest.mark.orca,
+    pytest.mark.usefixtures("profile"),
+]
 
 GENERATION = {"type": "generate", "webview_locale": "ru-RU", "overrides": {"bed_temperature_c": 60}}
 
@@ -134,6 +137,7 @@ def placeholder_height(path: Path) -> float:
     return max(float(v.attrib["z"]) for v in model.findall(".//{*}vertex"))
 
 
+@pytest.mark.gcode
 def test_pa_placeholder_and_body(prepared: Path, pa_view: View[PressureAdvancePage]) -> None:
     assert re.fullmatch(
         r"k3d_pa_[0-9.]+-[0-9.]+_d[0-9.]+(\.x)?(_(accel|flowrate|smoothing)_[0-9.]+-[0-9.]+)?\.3mf",

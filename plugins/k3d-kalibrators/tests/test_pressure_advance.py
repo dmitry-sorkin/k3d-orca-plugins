@@ -18,6 +18,7 @@ from tests.gcode import commands as gcode_commands
 from tests.tower_case import TowerCase, invalid_setting
 
 
+@pytest.mark.gcode
 def test_baseline_has_eleven_segments_and_four_slow_lengths(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -82,6 +83,7 @@ def test_speed_difference_is_at_least_20_mm_s(pa_values: Values) -> None:
     parameters.settings_and_bed(values)
 
 
+@pytest.mark.gcode
 def test_flow_goal_requires_20_speed_difference_and_reports_minimum_flow(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -98,6 +100,7 @@ def test_flow_goal_requires_20_speed_difference_and_reports_minimum_flow(
     pa.render(replace(settings, goal_start=required))
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     ("firmware", "command"),
     [
@@ -114,6 +117,7 @@ def test_firmware_commands(
     assert command in pa.render(replace(pa.settings, firmware=firmware))
 
 
+@pytest.mark.gcode
 def test_smoothing_requires_klipper(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -131,6 +135,7 @@ def test_smoothing_requires_klipper(
     assert rejected.value.field == "goal"
 
 
+@pytest.mark.gcode
 def test_acceleration_sweeps_the_four_faces_in_order(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -147,6 +152,7 @@ def test_acceleration_sweeps_the_four_faces_in_order(
     assert commands[: len(expected)] == expected
 
 
+@pytest.mark.gcode
 def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -180,6 +186,7 @@ def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(
     assert rejected.value.field == "flow_start_mm3_s"
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(("recovery_mm_s", "feedrate"), [(0, "1200.000"), (30, "1800.000")])
 def test_zero_deretraction_inherits_retract_speed(
     pa: TowerCase[tower.Settings],
@@ -198,6 +205,7 @@ def test_zero_deretraction_inherits_retract_speed(
     assert f"G1 E{length_mm:.5f} F{feedrate}" in gcode
 
 
+@pytest.mark.gcode
 def test_narrow_pa_sweep_is_distinct_at_firmware_precision(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -265,6 +273,7 @@ def test_purge_and_raft_fit_centered_bed(pa: TowerCase[tower.Settings]) -> None:
     )
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     ("changes", "field"),
     [
@@ -283,6 +292,7 @@ def test_rejects_out_of_bounds_tower(
     assert rejected.value.field == field
 
 
+@pytest.mark.gcode
 def test_rejects_rounded_zero_z(
     pa: TowerCase[tower.Settings],
 ) -> None:
@@ -309,6 +319,7 @@ def test_rejects_an_oversized_tower_before_building_its_paths(
     assert error.value.values["layers"] == 200_000
 
 
+@pytest.mark.gcode
 def test_body_leaves_machine_start_and_end_to_the_slicer(
     pa: TowerCase[tower.Settings],
 ) -> None:

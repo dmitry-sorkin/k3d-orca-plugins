@@ -36,6 +36,10 @@ testpaths = [
     "tests",
 ]
 addopts = "--strict-markers --strict-config"
+markers = [
+    "orca: runs with the simulated Orca host",
+    "gcode: checks G-code rendering, motion limits, preview or export",
+]
 pythonpath = [
     ".",
     "tools",

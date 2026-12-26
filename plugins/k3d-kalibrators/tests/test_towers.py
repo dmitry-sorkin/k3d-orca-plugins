@@ -10,6 +10,8 @@ from k3d_kalibrators.retraction.domain import calibration as retract
 from tests.gcode import assert_tool_selection
 from tests.tower_case import TowerCase
 
+pytestmark = pytest.mark.gcode
+
 Tower = TowerCase[pressure.Settings] | TowerCase[retract.Settings]
 
 

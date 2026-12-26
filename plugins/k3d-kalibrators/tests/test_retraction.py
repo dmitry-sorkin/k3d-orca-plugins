@@ -15,6 +15,7 @@ from k3d_kalibrators.retraction.ui.controller import CATALOGS
 from tests.tower_case import TowerCase, invalid_setting
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     ("hard_mode", "order"),
     [(False, [True, False, True, False]), (True, [True] * 4)],
@@ -41,6 +42,7 @@ def test_web_rafts_and_tower_order(
     assert retraction.render(settings).count("; CHANGE_LAYER") == 120
 
 
+@pytest.mark.gcode
 def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(
     retraction: TowerCase[tower.Settings],
 ) -> None:
@@ -81,6 +83,7 @@ def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(
     ]
 
 
+@pytest.mark.gcode
 def test_wide_wall_transition_is_a_travel(
     retraction: TowerCase[tower.Settings],
 ) -> None:
@@ -90,6 +93,7 @@ def test_wide_wall_transition_is_a_travel(
     assert re.search(r"^G1 .* E[\d.]+ F[\d.]+$", moves[1])
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     ("firmware", "command"),
     [
@@ -113,6 +117,7 @@ def test_constant_pressure_advance_emitted_once(
     assert retraction.render(settings).splitlines().count(f"{command}{pressure_advance}") == 1
 
 
+@pytest.mark.gcode
 def test_optional_pressure_advance(
     retraction: TowerCase[tower.Settings],
 ) -> None:
@@ -120,6 +125,7 @@ def test_optional_pressure_advance(
     assert "SET_PRESSURE_ADVANCE" not in retraction.render(settings)
 
 
+@pytest.mark.orca
 def test_profile_overrides(host: Mock) -> None:
     chosen_tool, mapped_tool = 0, 1
     speeds = [20, 30]
@@ -179,6 +185,7 @@ def test_tower_limits(
     assert rejected.value.field == field
 
 
+@pytest.mark.gcode
 def test_rejects_rounded_zero_z(
     retraction: TowerCase[tower.Settings],
 ) -> None:

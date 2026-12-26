@@ -39,7 +39,10 @@ class Catalog(View[CalibratorsPage]):
         return reply["payload"]
 
 
-pytestmark = pytest.mark.usefixtures("profile")
+pytestmark = [
+    pytest.mark.orca,
+    pytest.mark.usefixtures("profile"),
+]
 
 
 @pytest.fixture

@@ -18,7 +18,10 @@ from plugin_fixture import View
 
 from tests.gcode import assert_tool_selection
 
-pytestmark = pytest.mark.usefixtures("bundle")
+pytestmark = [
+    pytest.mark.orca,
+    pytest.mark.usefixtures("bundle"),
+]
 
 FlowView = View[MaxFlowratePage]
 RU = "ru-RU"
@@ -251,6 +254,7 @@ def test_invalid_job_never_opens(
         assert error["items"][0]["field"] == field
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     ("recovery", "feedrate"),
     [({}, 1200), ({DERETRACT_FIELD: 30}, 1800)],
@@ -277,6 +281,7 @@ def test_generation_opens_placeholder_and_preserves_retraction(
     opened.assert_called_once_with(placeholder)
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(("tool", "slot"), [(0, 2), (1, 1)])
 def test_generated_3mf_and_gcode_follow_the_remapped_tool(
     flow: FlowView,

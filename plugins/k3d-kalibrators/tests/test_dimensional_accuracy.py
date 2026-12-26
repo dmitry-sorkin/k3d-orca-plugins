@@ -105,6 +105,7 @@ def test_rejects_collapsed_dimensions(nominal: dict[str, float]) -> None:
         calc.correction_for_orca(correction, thin, 0)
 
 
+@pytest.mark.orca
 @pytest.mark.usefixtures("host")
 @pytest.mark.parametrize("action", ["plan", "apply", "verification"])
 def test_invalid_saved_correction_allows_editing_but_blocks_export(
@@ -331,6 +332,7 @@ def native_project(storage: Path, host: Mock) -> Path:
     return path
 
 
+@pytest.mark.orca
 def test_workflow_includes_history_baseline_offset_and_confirmed_copy(
     native_project: Path,
     storage: Path,

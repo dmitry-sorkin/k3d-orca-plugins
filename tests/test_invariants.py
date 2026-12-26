@@ -28,12 +28,14 @@ class Printer:
     filament_diameter_mm: float = 1.75
 
 
+@pytest.mark.gcode
 @given(speed=st.floats(0.01, 1000, allow_nan=False))
 def test_feedrate_round_trip(speed: float) -> None:
     assert feedrate_word(speed) == f"F{speed * 60:.3f}"
     assert commanded_speed_mm_s(speed) == pytest.approx(speed, abs=0.000501 / 60)
 
 
+@pytest.mark.gcode
 @given(
     x=st.integers(1, 200),
     y=st.integers(1, 200),
@@ -88,6 +90,7 @@ def test_bed_contains_inner_but_not_expanded_footprint(
     assert not bed.contains(bounds(rectangle.corners(), padding))
 
 
+@pytest.mark.gcode
 @pytest.mark.parametrize(
     "invalid",
     [
