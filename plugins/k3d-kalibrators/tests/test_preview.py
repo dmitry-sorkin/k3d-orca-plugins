@@ -10,14 +10,13 @@ from unittest.mock import Mock, patch
 
 import orca
 import pytest
-from k3d_kalibrators.common.calibrator import CalibrationOutput, ResultTable
-from k3d_kalibrators.common.forms import CalibrationInputs
-from k3d_kalibrators.common.placeholder import write_placeholder
 from k3d_kalibrators.max_flowrate.pipeline import MaxFlowratePipeline
-from k3d_kalibrators.pressure_advance.domain.calibration import Settings, make_plan
-from k3d_kalibrators.pressure_advance.gcode.renderer import render_body
 from k3d_kalibrators.pressure_advance.ui import controller as pa_controller
+from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from k3d_kalibrators.ui.router import CalibratorsPage
+from plugin_fixture import View
+
+pytestmark = pytest.mark.usefixtures("profile")
 
 ORIGINAL = (
     b"; EXECUTABLE_BLOCK_START\r\nPRINT_START BED=60\r\n;LAYER_CHANGE\r\n"
@@ -26,44 +25,39 @@ ORIGINAL = (
 
 
 def preference(**payload: Any) -> dict[str, Any]:
-    """A fresh controller must recover the saved choice without an active printer."""
-    reply = Mock()
-    pa_controller.PressureAdvanceController(reply).on_message(
-        {"type": "preview_preference", **payload},
-    )
-    return reply.call_args.args[0]
+    """Read or update the saved preview choice from a fresh page."""
+    return View(PressureAdvancePage()).send("preview_preference", **payload)
 
 
-class Preview:
-    def __init__(
-        self,
-        storage: Path,
-        host: Mock,
-        launch: Mock,
-        pa: CalibrationInputs[Settings],
-    ) -> None:
+class Preview(View[CalibratorsPage]):
+    def __init__(self, storage: Path, host: Mock, launch: Mock) -> None:
+        super().__init__(CalibratorsPage())
         self.launch = launch
         self.host = host
-        name = pa_controller.pa_model_name(pa.settings)
-        path = write_placeholder(storage, name, (50, 50, 150, 150))
-        obj = SimpleNamespace(name=name, input_file=str(path), instance_count=lambda: 1)
+        route = self.send("open", key="pressure-advance")
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(pa_controller, "open_in_current_orca"),
+        ):
+            result = self.send(
+                "route_message",
+                route_id=route["route_id"],
+                payload={"type": "generate", "overrides": {"bed_temperature_c": 60}},
+            )["payload"]
+        assert result["type"] == "wizard_done"
+        path = Path(result["path"])
+        obj = SimpleNamespace(name=path.name, input_file=str(path), instance_count=lambda: 1)
+        host.reset_mock()
         host.app_info.return_value = {"mode": "editor", "version": "2.5.3"}
         host.model.return_value.id.return_value = 7
         host.model.return_value.objects.return_value = [obj]
-        host.preset_bundle.return_value.full_config_value.return_value = ["K3D Kalibrators"]
         self.body = storage / pa_controller.BODY_NAME
-        self.tower_body = render_body(pa.settings, make_plan(pa.settings, pa.bed), tool_index=0)
-        self.body.write_text(self.tower_body, encoding="utf-8")
+        self.tower_body = self.body.read_bytes()
         self.source = storage.parent / "Metadata" / f".{os.getpid()}.0.gcode"
         self.source.parent.mkdir()
         self.source.write_bytes(ORIGINAL)
         self.finished = SimpleNamespace(id="7", code="ok", msg=str(self.source))
         self.complete = SimpleNamespace(id="7", code="ok", msg="")
-        page = CalibratorsPage()
-        self.route = Mock()
-        page.active_route = self.route
-        page.routes["pressure-advance"] = self.route
-        self.page = page
 
     def slice(self) -> None:
         self.page.on_lifecycle_event(orca.LifecycleEvent.GCodeExportFinished, self.finished)
@@ -82,14 +76,13 @@ def job(
     storage: Path,
     host: Mock,
     monkeypatch: pytest.MonkeyPatch,
-    pa: CalibrationInputs[Settings],
     request: pytest.FixtureRequest,
 ) -> Preview:
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(sys, "executable", str(storage.parent / "OrcaSlicer"))
     launch = Mock()
     monkeypatch.setattr("subprocess.Popen", launch)
-    job = Preview(storage, host, launch, pa)
+    job = Preview(storage, host, launch)
     if getattr(request, "param", True):
         preference(enabled=True)
     return job
@@ -104,7 +97,7 @@ def test_default_skips_slice_access_and_still_exports_calibrated_layers(job: Pre
     job.launch.assert_not_called()
     job.host.ui.push_notification.assert_not_called()
     assert not (job.body.parent / "pa-preview").exists()
-    assert job.body.read_text(encoding="utf-8") == job.tower_body
+    assert job.body.read_bytes() == job.tower_body
     result = job.export()
     assert result.count(b";LAYER_CHANGE") == 165
     assert result.count(b"SET_PRESSURE_ADVANCE ADVANCE=") == 11
@@ -133,6 +126,7 @@ def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(
     job: Preview,
     orca_data_dir: Path,
 ) -> None:
+    replies = len(job.messages)
     with ThreadPoolExecutor(1) as worker:
         worker.submit(
             job.page.on_lifecycle_event,
@@ -140,7 +134,7 @@ def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(
             job.finished,
         ).result()
     job.host.model.assert_not_called()
-    job.route.controller.on_lifecycle_event.assert_not_called()
+    assert len(job.messages) == replies
     job.launch.assert_not_called()
     job.page.on_lifecycle_event(orca.LifecycleEvent.SlicingJobComplete, job.complete)
     job.page.on_lifecycle_event(orca.LifecycleEvent.SlicingJobComplete, job.complete)
@@ -159,7 +153,7 @@ def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(
     assert b"PRINT_END\r\n" in preview
     assert b"G1 X123\r\n" not in preview
     assert job.source.read_bytes() == ORIGINAL
-    assert job.body.read_text(encoding="utf-8") == job.tower_body
+    assert job.body.read_bytes() == job.tower_body
 
     assert job.export() == preview
 
@@ -177,7 +171,7 @@ def test_single_instance_warns_and_keeps_the_prepared_job(
         pa_controller.CATALOGS["en"]["preview.single_instance"],
     )
     assert job.source.read_bytes() == ORIGINAL
-    assert job.body.exists()
+    assert job.body.read_bytes() == job.tower_body
 
 
 def test_reslice_leaves_the_open_viewer_intact_until_it_exits(job: Preview) -> None:
@@ -231,29 +225,6 @@ def test_preview_discards_unrelated_slices(job: Preview) -> None:
     assert job.body.exists()
 
 
-def test_no_automatic_placement_shows_the_3mf_path_and_keeps_preparation(
-    job: Preview,
-    pa: CalibrationInputs[Settings],
-) -> None:
-    reply = Mock()
-    controller = pa_controller.PressureAdvanceController(reply)
-    controller.footprint = (50, 50, 150, 150)
-    controller.placeholder_height_mm = 33.0
-    controller.model_name = pa_controller.pa_model_name(pa.settings)
-    job.host.model.return_value.objects = list
-    with (
-        patch.object(sys, "platform", "win32"),
-        patch.object(pa_controller, "open_in_current_orca", side_effect=RuntimeError),
-    ):
-        controller.publish_job(
-            CalibrationOutput(job.tower_body, "pa", ResultTable((), ())),
-            controller.catalogs["en"],
-        )
-    message = reply.call_args.args[0]
-    assert str(job.body.parent / controller.model_name) in message["message"]
-    assert job.body.read_text(encoding="utf-8") == job.tower_body
-
-
 @pytest.mark.parametrize("source", [ORIGINAL, b"G28\n"], ids=["denied", "missing-markers"])
 def test_preview_failures_keep_the_slice_and_pending_job(job: Preview, source: bytes) -> None:
     job.source.write_bytes(source)
@@ -262,4 +233,4 @@ def test_preview_failures_keep_the_slice_and_pending_job(job: Preview, source: b
     assert job.launch.call_count == int(source == ORIGINAL)
     job.host.ui.push_notification.assert_called_once()
     assert job.source.read_bytes() == source
-    assert job.body.read_text(encoding="utf-8") == job.tower_body
+    assert job.body.read_bytes() == job.tower_body

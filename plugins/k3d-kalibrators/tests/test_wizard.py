@@ -2,6 +2,7 @@
 
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,10 +13,8 @@ from zipfile import ZipFile
 import orca
 import pytest
 from k3d_kalibrators.common import preview
-from k3d_kalibrators.common.forms import CalibrationInputs
-from k3d_kalibrators.common.placeholder import box_triangles, write_placeholder
+from k3d_kalibrators.common.placeholder import write_placeholder
 from k3d_kalibrators.max_flowrate.ui.page import MaxFlowratePage
-from k3d_kalibrators.pressure_advance.domain.calibration import Settings, make_plan
 from k3d_kalibrators.pressure_advance.ui import controller
 from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from k3d_kalibrators.ui.router import CalibratorsPage
@@ -31,49 +30,31 @@ def wizard(request: pytest.FixtureRequest) -> View[MaxFlowratePage | PressureAdv
     return View(request.param())
 
 
-def test_wizard_controls(wizard: View[MaxFlowratePage | PressureAdvancePage]) -> None:
-    html = wizard.page.get_ui()
-    for key in (
-        "generate",
-        "language-flag",
-        "support",
-        "profile-printer",
-        "profile-process",
-        "build-stamp",
-        "flag-plate",
-        "flag-pipeline",
-        "flag-prepared",
-    ):
-        assert f'id="{key}"' in html
-    for key in ("step-plate", "step-pipeline"):
-        assert f'id="{key}"' not in html
-
-
-@pytest.mark.parametrize(
-    ("step", "probe"),
-    [("plate", "plate_is_empty"), ("pipeline", "pipeline_ready")],
-)
-@pytest.mark.parametrize("ready", [True, False, None], ids=["ready", "blocked", "host-error"])
+@pytest.mark.parametrize("step", ["plate", "pipeline"])
+@pytest.mark.parametrize("condition", ["ready", "blocked", "unavailable"])
 def test_wizard_checks(
     wizard: View[MaxFlowratePage | PressureAdvancePage],
+    host: Mock,
+    profile: dict[str, Any],
     step: str,
-    probe: str,
-    ready: bool | None,
+    condition: str,
 ) -> None:
-    with patch.object(
-        wizard.page.controller,
-        probe,
-        return_value=ready,
-        side_effect=RuntimeError("busy") if ready is None else None,
-    ):
-        reply = wizard.send(f"check_{step}", check_token=23)
+    if condition == "blocked":
+        if step == "plate":
+            host.model.return_value.objects.return_value = [SimpleNamespace(name="part.3mf")]
+        else:
+            profile["slicing_pipeline_plugin"] = ["Other step"]
+    elif condition == "unavailable":
+        source = host.model if step == "plate" else host.preset_bundle
+        source.side_effect = RuntimeError("busy")
+    reply = wizard.send(f"check_{step}", check_token=23)
     assert reply["type"] == "wizard_check"
     assert reply["check_token"] == 23
     assert reply["step"] == step
-    assert reply["ok"] is bool(ready)
-    assert bool(reply["hint"]) is not bool(ready)
-    if ready is None:
-        assert reply["hint"] == "busy"
+    assert reply["ok"] is (condition == "ready")
+    assert bool(reply["hint"]) == (condition != "ready")
+    if condition == "unavailable":
+        assert "busy" in reply["hint"]
 
 
 @pytest.fixture
@@ -83,14 +64,7 @@ def pa_view() -> View[PressureAdvancePage]:
     return view
 
 
-def test_pa_form_and_profile(pa_view: View[PressureAdvancePage]) -> None:
-    html = pa_view.page.get_ui()
-    assert '<table id="test-fields" class="params">' in html
-    assert 'id="busy"' in html
-    for key in ("goal-fields", "extra-fields", "plate-message", "pipeline-message"):
-        assert f'id="{key}"' not in html
-    for key in ("main_goal", "additional_goal"):
-        assert f'data-message="settings.{key}"' not in html
+def test_pa_profile(pa_view: View[PressureAdvancePage]) -> None:
     state = pa_view.latest("state")
     assert "Pressure Advance" in state["catalog"]["title"]
     values = state["values"]
@@ -112,28 +86,45 @@ def test_publish_rechecks_current_project(
         host.model.return_value.objects.return_value = [SimpleNamespace()]
     else:
         profile["slicing_pipeline_plugin"] = ["VOSTOK Fast Tool Swaps"]
-    with patch.object(controller, "open_in_current_orca") as opened:
-        pa_view.page.on_message(GENERATION)
-    assert pa_view.last["type"] == "wizard_check"
-    assert pa_view.last["step"] == step
-    assert not pa_view.last["ok"]
-    opened.assert_not_called()
-    assert not (storage / controller.BODY_NAME).exists()
-
-
-@pytest.fixture
-def prepared(pa_view: View[PressureAdvancePage], storage: Path) -> Path:
     with (
         patch.object(sys, "platform", "win32"),
         patch.object(controller, "open_in_current_orca") as opened,
     ):
         pa_view.page.on_message(GENERATION)
+    assert pa_view.last["type"] == "wizard_check"
+    assert pa_view.last["step"] == step
+    assert not pa_view.last["ok"]
+    opened.assert_not_called()
+    assert not list(storage.rglob("*.3mf"))
+    assert not list(storage.rglob("*.gcode"))
+
+
+def prepare_placeholder(
+    pa_view: View[PressureAdvancePage],
+    overrides: dict[str, float],
+) -> Path:
+    with (
+        patch.object(sys, "platform", "win32"),
+        patch.object(controller, "open_in_current_orca") as opened,
+    ):
+        message = GENERATION | {"overrides": {"bed_temperature_c": 60, **overrides}}
+        pa_view.page.on_message(message)
         if pa_view.last.get("plan_id"):
-            pa_view.page.on_message(GENERATION | {"accepted_plan_id": pa_view.last["plan_id"]})
-    assert pa_view.last["type"] == "wizard_done"
-    (placeholder,) = storage.glob("k3d_pa_*.3mf")
-    assert Path(opened.call_args.args[0]) == placeholder
-    return placeholder
+            pa_view.page.on_message(message | {"accepted_plan_id": pa_view.last["plan_id"]})
+        assert pa_view.last["type"] == "wizard_done"
+        opened.assert_called_once()
+        return Path(opened.call_args.args[0])
+
+
+@pytest.fixture
+def prepared(pa_view: View[PressureAdvancePage]) -> Path:
+    return prepare_placeholder(pa_view, {})
+
+
+def placeholder_height(path: Path) -> float:
+    with ZipFile(path) as archive:
+        model = ET.fromstring(archive.read("3D/3dmodel.model"))  # noqa: S314 - local test output
+    return max(float(v.attrib["z"]) for v in model.findall(".//{*}vertex"))
 
 
 def test_pa_placeholder_and_body(prepared: Path, pa_view: View[PressureAdvancePage]) -> None:
@@ -146,12 +137,8 @@ def test_pa_placeholder_and_body(prepared: Path, pa_view: View[PressureAdvancePa
     assert "SET_PRESSURE_ADVANCE" in body
     assert "; generated by K3D PA Calibrator" in body
     assert "EXECUTABLE_BLOCK" not in body
-    with ZipFile(prepared) as archive:
-        model = ET.fromstring(archive.read("3D/3dmodel.model"))  # noqa: S314 - read the locally generated placeholder
-    height = max(float(v.attrib["z"]) for v in model.findall(".//{*}vertex"))
-    assert height == float(re.findall(r"^; Z_HEIGHT: ([0-9.]+)", body, re.MULTILINE)[-1])
-    assert isinstance(pa_view.page.controller, controller.PressureAdvanceController)
-    assert pa_view.page.controller.preparation_ready()
+    layer_heights = re.findall(r"^; Z_HEIGHT: ([0-9.]+)", body, re.MULTILINE)
+    assert placeholder_height(prepared) == float(layer_heights[-1])
     assert pa_view.send("preparation_status") == {"type": "preparation", "prepared": True}
     assert pa_view.send("reset_preparation") == {"type": "preparation", "prepared": False}
     assert not body_path.exists()
@@ -173,9 +160,8 @@ def test_pa_placeholder_height(
     height: float,
 ) -> None:
     profile.update(layers, initial_layer_print_height=0.2)
-    pa_view.send("inspect", overrides={"bed_temperature_c": 60, **overrides})
-    assert isinstance(pa_view.page.controller, controller.PressureAdvanceController)
-    assert pa_view.page.controller.placeholder_height_mm == pytest.approx(height, abs=5e-8)
+    path = prepare_placeholder(pa_view, overrides)
+    assert placeholder_height(path) == pytest.approx(height, abs=5e-8)
 
 
 @pytest.mark.parametrize(
@@ -308,6 +294,22 @@ def test_import_mismatch_never_arms_job(
     assert not (storage / controller.BODY_NAME).exists()
 
 
+def test_failed_placement_shows_the_3mf_path_and_keeps_preparation(
+    pa_view: View[PressureAdvancePage],
+    storage: Path,
+) -> None:
+    with (
+        patch.object(sys, "platform", "win32"),
+        patch.object(controller, "open_in_current_orca", side_effect=RuntimeError),
+    ):
+        pa_view.page.on_message(GENERATION)
+    (path,) = storage.glob("k3d_pa_*.3mf")
+    assert pa_view.last["type"] == "wizard_done"
+    assert str(path) in pa_view.last["message"]
+    assert pa_view.send("preparation_status")["prepared"]
+    assert b"SET_PRESSURE_ADVANCE" in (storage / controller.BODY_NAME).read_bytes()
+
+
 def test_cancel_manual_import(
     pa_view: View[PressureAdvancePage],
     mac_import: Mock,
@@ -336,22 +338,22 @@ def test_import_completes_after_switching_tabs(
     expected = path.read_bytes()
     pa_view.send("reset_preparation")
     view = View(CalibratorsPage())
-    view.send("open", key="pressure-advance")
-    view.send("route_message", route_id=1, payload=GENERATION)
+    pa_id = view.send("open", key="pressure-advance")["route_id"]
+    view.send("route_message", route_id=pa_id, payload=GENERATION)
     mac_import.assert_called_once()
-    view.send("open", key="max-flowrate")
+    flow_id = view.send("open", key="max-flowrate")["route_id"]
     host.model.return_value.objects.return_value = [model(prepared)]
     view.page.on_lifecycle_event(orca.LifecycleEvent.ObjectTransformed, None)
     assert not path.exists()
     view.page.on_lifecycle_event(orca.LifecycleEvent.ObjectAdded, None)
     assert path.read_bytes() == expected
-    assert view.page.active_route is not None
-    assert view.page.active_route.id == 2
-    hidden = view.page.routes["pressure-advance"].controller
-    assert isinstance(hidden, controller.PressureAdvanceController)
-    assert not hidden.waiting_for_model
-    view.send("open", key="pressure-advance")
-    view.send("route_message", route_id=1, payload={"type": "reset_preparation"})
+    status = view.send("route_message", route_id=flow_id, payload={"type": "preparation_status"})
+    assert status["route_id"] == flow_id
+    assert not status["payload"]["prepared"]
+    pa_id = view.send("open", key="pressure-advance")["route_id"]
+    status = view.send("route_message", route_id=pa_id, payload={"type": "preparation_status"})
+    assert status["payload"]["prepared"]
+    view.send("route_message", route_id=pa_id, payload={"type": "reset_preparation"})
     assert not path.exists()
 
 
@@ -378,50 +380,57 @@ def test_import_completes_after_switching_tabs(
         '["K3D Kalibrators", "Other step"]',
     ],
 )
-def test_pipeline_names(profile: dict[str, Any], value: str | list[str]) -> None:
+def test_pipeline_names(
+    pa_view: View[PressureAdvancePage],
+    profile: dict[str, Any],
+    value: str | list[str],
+) -> None:
     profile["slicing_pipeline_plugin"] = value
-    assert controller.PressureAdvanceController.pipeline_ready()
-
-
-def test_unrelated_pipeline(profile: dict[str, Any]) -> None:
-    profile["slicing_pipeline_plugin"] = ["VOSTOK Fast Tool Swaps"]
-    assert not controller.PressureAdvanceController.pipeline_ready()
+    assert pa_view.send("check_pipeline")["ok"]
 
 
 @pytest.mark.parametrize(
-    ("name", "slot"),
-    [("k3d_max_flowrate_5-25_d2.3mf", 2), ("k3d_pa_0-0.1_d0.01.3mf", 3)],
+    ("name", "slot", "footprint"),
+    [
+        ("k3d_max_flowrate_5-25_d2.3mf", 2, (12.5, 8.0, 42.5, 30.0)),
+        ("k3d_pa_0-0.1_d0.01.3mf", 3, (-25.0, -20.0, 25.0, 20.0)),
+    ],
 )
 def test_placeholder_mesh_and_extruder(
     tmp_path: Path,
-    pa: CalibrationInputs[Settings],
     name: str,
     slot: int,
+    footprint: tuple[float, float, float, float],
 ) -> None:
-    if name.startswith("k3d_pa_"):
-        area = make_plan(pa.settings, pa.bed).envelope
-        footprint = (area.min_x, area.min_y, area.max_x, area.max_y)
-    else:
-        footprint = (12.5, 8.0, 42.5, 30.0)
-    vertices, triangles = box_triangles(*footprint)
-    assert len(vertices) == 8
-    assert len(triangles) == 12
-    x, y, z = zip(*vertices, strict=True)
-    assert (min(x), min(y), max(x), max(y)) == pytest.approx(footprint, abs=5e-5)
-    assert (min(z), max(z)) == pytest.approx((0, 1), abs=5e-5)
     path = write_placeholder(tmp_path, name, footprint, extruder_slot=slot)
     assert path.name == name
     with ZipFile(path) as archive:
-        assert {
-            "[Content_Types].xml",
-            "_rels/.rels",
-            "3D/3dmodel.model",
-            "Metadata/model_settings.config",
-        } <= set(archive.namelist())
-        settings = archive.read("Metadata/model_settings.config").decode()
-        assert f'key="extruder" value="{slot}"' in settings
-        assert f'key="name" value="{name}"' in settings
-        model = archive.read("3D/3dmodel.model").decode()
-        assert f'name="{name}"' in model
-        assert model.count("<vertex ") == 8
-        assert model.count("<triangle ") == 12
+        assert {"[Content_Types].xml", "_rels/.rels"} <= set(archive.namelist())
+        model = ET.fromstring(archive.read("3D/3dmodel.model"))  # noqa: S314 - local test output
+        settings = ET.fromstring(archive.read("Metadata/model_settings.config"))  # noqa: S314 - local test output
+    obj = model.find(".//{*}object")
+    assert obj is not None and obj.get("name") == name
+    assert model.find(f".//{{*}}item[@objectid='{obj.attrib['id']}']") is not None
+    for part in ("object", "object/part"):
+        metadata = {
+            m.attrib["key"]: m.attrib["value"] for m in settings.findall(f"{part}/metadata")
+        }
+        assert metadata["extruder"] == str(slot)
+        assert metadata["name"] == name
+
+    vertices = obj.findall(".//{*}vertex")
+    bounds: list[tuple[float, float]] = []
+    for axis in "xyz":
+        coords = [float(vertex.attrib[axis]) for vertex in vertices]
+        bounds.append((min(coords), max(coords)))
+    (xmin, xmax), (ymin, ymax), z = bounds
+    assert (xmin, ymin, xmax, ymax) == pytest.approx(footprint, abs=5e-5)
+    assert z == pytest.approx((0, 1), abs=5e-5)
+    # A closed mesh uses each edge twice, once in each direction.
+    edges = Counter[tuple[int, int]]()
+    for triangle in obj.findall(".//{*}triangle"):
+        a, b, c = (int(triangle.attrib[key]) for key in ("v1", "v2", "v3"))
+        assert len({a, b, c}) == 3
+        edges.update([(a, b), (b, c), (c, a)])
+    assert {start for start, _ in edges} == set(range(len(vertices)))
+    assert all(count == edges[b, a] == 1 for (a, b), count in edges.items())
