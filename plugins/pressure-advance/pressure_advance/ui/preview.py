@@ -12,8 +12,8 @@ import orca
 
 from ...common.locale import built_in_language, host_locale
 from ...common.preview import open_in_separate_preview
-from ...max_flowrate.gcode.slicer import splice
-from ...max_flowrate.pipeline import MaxFlowratePipeline, find_pending_body
+from ...common.slicer import splice
+from ...common.pipeline import CalibrationPipeline, find_pending_body
 from .controller import AUTO_PREVIEW_FLAG, BODY_NAME, CATALOGS, SESSION, PressureAdvanceController
 
 
@@ -65,7 +65,7 @@ class PressureAdvancePreview:
             try:
                 self._preview(*result)
             except (OSError, RuntimeError, ValueError) as error:
-                MaxFlowratePipeline.log(f"PA preview failed: {error}")
+                CalibrationPipeline.log(f"PA preview failed: {error}")
                 self._warn("preview.failed")
 
     def _preview(self, model_id: str, source: Path) -> None:

@@ -491,7 +491,7 @@ class PressureAdvanceTests(unittest.TestCase):
                     slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
                                             Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")),
                     ExecutionResult=SimpleNamespace(success=lambda *a, **k: "success"))
-                with patch.object(self.controller_module, "orca", fake):
+                with patch.object(self.controller_module.orca, "host", fake.host, create=True):
                     self.assertTrue(controller.pipeline_ready())
         other = SimpleNamespace(
             host=SimpleNamespace(preset_bundle=lambda: SimpleNamespace(
@@ -499,7 +499,7 @@ class PressureAdvanceTests(unittest.TestCase):
             slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object,
                                     Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess")),
             ExecutionResult=SimpleNamespace(success=lambda *a, **k: "success"))
-        with patch.object(self.controller_module, "orca", other):
+        with patch.object(self.controller_module.orca, "host", other.host, create=True):
             self.assertFalse(controller.pipeline_ready())
 
     def test_placeholder_is_a_closed_one_millimetre_box(self):

@@ -12,14 +12,16 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PLUGIN_ROOT))
-
-from max_flowrate.gcode.slicer import (  # noqa: E402 - path must be set first
-    EXECUTABLE_END, EXECUTABLE_START, SliceMarkersMissing, splice,
-)
-sys.path.insert(0, str(PLUGIN_ROOT.parent / "common"))
-from k3d_common.placeholder import box_triangles, write_placeholder  # noqa: E402
-from max_flowrate.gcode.model import model_name  # noqa: E402
+with tempfile.TemporaryDirectory() as test_root, patch.dict(sys.modules, {"orca": SimpleNamespace(
+    base=object, plugin=lambda cls: cls, pages=SimpleNamespace(PagesPluginCapabilityBase=object),
+    slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object),
+)}), patch.object(sys, "path", [test_root, *sys.path]):
+    builder = runpy.run_path(str(PLUGIN_ROOT.parents[1] / "tools/build_wheel.py"))["build"]
+    with ZipFile(builder(PLUGIN_ROOT.parent / "k3d-kalibrators", Path(test_root))) as archive:
+        archive.extractall(test_root)
+    from k3d_kalibrators.common.slicer import EXECUTABLE_END, EXECUTABLE_START, SliceMarkersMissing, splice
+    from k3d_kalibrators.common.placeholder import box_triangles, write_placeholder
+    from k3d_kalibrators.max_flowrate.gcode.model import model_name
 
 EXPORTED = f"""\
 ; HEADER_BLOCK_START

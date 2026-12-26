@@ -8,6 +8,7 @@ import webbrowser
 
 import orca
 
+from ...common.wizard import WizardController
 from ...common.assets import CalculatorView
 from ...common.calibrator import CalibrationController, CalibrationOutput, ResultTable
 from ...common.errors import CalibrationError
@@ -20,22 +21,13 @@ from ...common.placeholder import write_placeholder
 from ..gcode.model import model_name
 from ..gcode.renderer import render_body
 from ..parameters import FIELDS, settings_and_bed
-from ..pipeline import pending_path
+from ..pipeline import pending_path, PENDING_NAME
 from .localization import CATALOGS
 from .save_dialog import open_text_file, save_png_file, save_text_file
 from .session import SESSION, MaxFlowrateSession
 
 VIEW = CalculatorView(Path(__file__).with_name("assets"))
 """Wizard page shipped by this calibrator instead of the shared form."""
-
-PIPELINE_KEY = "slicing_pipeline_plugin"
-"""Print setting that lists the slicing-pipeline capabilities to run."""
-
-CAPABILITY_NAME = "K3D Kalibrators"
-"""The name this plugin registers for its post-processing step."""
-
-LEGACY_NAMES = (CAPABILITY_NAME, "K3D Calibrators", "K3D Max Flowrate")
-"""Names accepted in the pipeline setting: the current one and the old one."""
 
 SUPPORT_URLS = {
     "boosty": "https://boosty.to/dmitrysorkin/donate",
@@ -45,10 +37,11 @@ SUPPORT_URLS = {
 """Allow-listed project support pages the wizard may open."""
 
 
-class MaxFlowrateController(CalibrationController):
+class MaxFlowrateController(WizardController):
     """Guide the user through the five preparation steps of the flow test."""
 
     methodology_url = "https://k3d.tech/calibrations/max_flowrate/"
+    body_name = PENDING_NAME
     fields = FIELDS
     catalogs = CATALOGS
     guidance_field = "flow_step_mm3_s"
@@ -76,53 +69,6 @@ class MaxFlowrateController(CalibrationController):
     # --- preparation checks -------------------------------------------------
 
     @staticmethod
-    def pipeline_ready() -> bool:
-        """Tell whether this plugin's step is selected in the slicing pipeline.
-
-        The setting can only be edited from a Script worker, so the page may
-        check it but never change it.
-        """
-        raw = orca.host.preset_bundle().full_config_value(PIPELINE_KEY)
-        # Orca stores a text list: either a Python list of entries or one string
-        # with separators. A saved preset may also keep the manifest form
-        # "wheel;;Capability name", so compare the part after the last ";".
-        if isinstance(raw, str):
-            text = raw.strip()
-            entries = None
-            if text.startswith("[") and text.endswith("]"):
-                try:
-                    import json
-                    parsed = json.loads(text)
-                    if isinstance(parsed, list):
-                        entries = [str(item) for item in parsed]
-                except Exception:  # noqa: BLE001 - fall back to the separator split
-                    entries = None
-            if entries is None:
-                entries = [part for part in text.replace(",", ";").split(";") if part.strip()]
-        elif isinstance(raw, (list, tuple)):
-            entries = [str(item) for item in raw]
-        else:
-            entries = [] if raw is None else [str(raw)]
-        Path(orca.host.plugin.storage()).mkdir(parents=True, exist_ok=True)
-        try:
-            with (Path(orca.host.plugin.storage()) / "pipeline_probe.txt").open("w", encoding="utf-8") as stream:
-                stream.write(f"raw={raw!r}\nentries={entries!r}\n")
-        except OSError:
-            pass
-        wanted = {name.casefold() for name in LEGACY_NAMES}
-        # A saved setting may also carry a manifest entry or a plugin id, so a
-        # bare mention of either name counts as selected.
-        mentions = ("k3d calibrators", "k3d kalibrators", "max flowrate")
-        if isinstance(raw, str) and any(hint in raw.casefold() for hint in mentions):
-            return True
-        for entry in entries:
-            cleaned = str(entry).strip().strip('"').strip("'").strip()
-            name = cleaned.split(";;")[-1].strip().strip('"').strip("'").strip().casefold()
-            if name in wanted or any(hint in name for hint in mentions):
-                return True
-        return False
-
-    @staticmethod
     def plate_has_only_placeholder() -> bool:
         """Tell whether the project contains only our own calibration frame."""
         try:
@@ -133,10 +79,26 @@ class MaxFlowrateController(CalibrationController):
             str(getattr(item, "name", "")).startswith("k3d_max_flowrate_") for item in objects
         )
 
-    @staticmethod
-    def plate_is_empty() -> bool:
-        """Tell whether the project has no model that would be replaced."""
-        return not orca.host.model().objects()
+    def report_preparation(self, message: dict[str, Any]) -> None:
+        try:
+            empty = self.plate_is_empty()
+            own_only = self.plate_has_only_placeholder()
+        except Exception:  # noqa: BLE001 - the host may be between projects
+            empty = False
+            own_only = False
+        try:
+            ready = self.pipeline_ready()
+        except Exception:  # noqa: BLE001 - presets may still be loading
+            ready = False
+        self.post_message({
+            "type": "preparation_state",
+            "prepared": self.preparation_ready(),
+            "plate": empty,
+            "plate_own_only": own_only,
+            "pipeline": ready,
+            "poll": bool(message.get("poll")),
+        })
+
 
     def on_message(self, message: Any) -> None:
         """Answer the wizard checks, then defer everything else to the base."""
@@ -151,24 +113,7 @@ class MaxFlowrateController(CalibrationController):
                 self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
                 return
             if kind == "preparation_state":
-                try:
-                    empty = self.plate_is_empty()
-                    own_only = self.plate_has_only_placeholder()
-                except Exception:  # noqa: BLE001 - the host may be between projects
-                    empty = False
-                    own_only = False
-                try:
-                    ready = self.pipeline_ready()
-                except Exception:  # noqa: BLE001 - presets may still be loading
-                    ready = False
-                self.post_message({
-                    "type": "preparation_state",
-                    "prepared": self.preparation_ready(),
-                    "plate": empty,
-                    "plate_own_only": own_only,
-                    "pipeline": ready,
-                    "poll": bool(message.get("poll")),
-                })
+                self.report_preparation(message)
                 return
             if kind == "reset_preparation":
                 self.reset_preparation()
@@ -187,20 +132,6 @@ class MaxFlowrateController(CalibrationController):
                 self.open_support(message.get("site"))
                 return
         super().on_message(message)
-
-    @staticmethod
-    def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
-        """Use short field-prefixed messages for numeric wizard input errors."""
-        if error.key == "error.range":
-            field = catalog.get(f"field.{error.field}", error.field or "")
-            if error.values.get("format"):
-                message = format_message(catalog, "error.field_format", field=field)
-            else:
-                message = format_message(catalog, "error.field_range", field=field,
-                                         minimum=error.values.get("minimum", ""),
-                                         maximum=error.values.get("maximum", ""))
-            return {"field": error.field, "message": message}
-        return CalibrationController.localized_error(error, catalog)
 
     def open_support(self, site: object) -> None:
         """Open one of the fixed project-support pages in the system browser."""
@@ -293,99 +224,6 @@ class MaxFlowrateController(CalibrationController):
             pass
         super().on_lifecycle_event(event, context)
 
-    @staticmethod
-    def prepared_bodies() -> list[Path]:
-        """List prepared flow bodies in this and earlier plugin storage folders."""
-        own = pending_path()
-        folder = own.parent
-        try:
-            found = {path for path in folder.parent.glob(f"*/{own.name}") if path.is_file()}
-        except OSError:
-            found = set()
-        if own.is_file():
-            found.add(own)
-        return sorted(found)
-
-    @classmethod
-    def preparation_ready(cls) -> bool:
-        """Tell whether a calibration body is waiting for the next slice."""
-        return bool(cls.prepared_bodies())
-
-    @classmethod
-    def reset_preparation(cls) -> None:
-        """Disarm the next slice by removing every prepared flow body."""
-        for path in cls.prepared_bodies():
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    def logged_reply(self, post: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
-        """Return a callback that logs the reply type and then sends it."""
-        def send(message: dict[str, Any]) -> None:
-            try:
-                if isinstance(message, dict) and message.get("poll"):
-                    post(message)
-                    return
-                kind = message.get("type") if isinstance(message, dict) else type(message).__name__
-                detail = ""
-                if isinstance(message, dict) and message.get("type") == "errors":
-                    detail = " " + "; ".join(str(item.get("message")) for item in message.get("items", []))
-                elif isinstance(message, dict) and message.get("type") == "status":
-                    detail = " " + str(message.get("message"))
-                self.log_action(f"-> {kind}{detail}")
-            except Exception:  # noqa: BLE001 - diagnostics must never break a reply
-                pass
-            post(message)
-
-        return send
-
-    @staticmethod
-    def log_action(action: str) -> None:
-        """Append one line per incoming wizard action, for diagnosing silence."""
-        try:
-            directory = Path(orca.host.plugin.storage())
-            directory.mkdir(parents=True, exist_ok=True)
-            with (directory / "wizard_log.txt").open("a", encoding="utf-8") as stream:
-                stream.write(f"{action}\n")
-        except Exception:  # noqa: BLE001 - logging must never break the page
-            return
-
-    def answer_check(self, action: str, token: object = None) -> None:
-        """Report one preparation check with its error text and a hint."""
-        catalog = self.session.form_state.get("catalog", self.catalogs["en"])
-        extra = {"check_token": token} if token is not None else {}
-        if action == "check_plate":
-            try:
-                empty = self.plate_is_empty()
-                own_only = self.plate_has_only_placeholder()
-            except Exception as error:  # noqa: BLE001 - the host may be between projects
-                self.post_message({"type": "wizard_check", "step": "plate", "ok": False,
-                                   "message": format_message(catalog, "wizard.plate.error"),
-                                   "hint": str(error) or type(error).__name__, **extra})
-                return
-            self.post_message({
-                "type": "wizard_check", "step": "plate", "ok": empty,
-                "plate_own_only": own_only,
-                "message": format_message(catalog, "wizard.plate.ok" if empty else "wizard.plate.error"),
-                "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
-                **extra,
-            })
-            return
-        try:
-            ready = self.pipeline_ready()
-        except Exception as error:  # noqa: BLE001 - presets may still be loading
-            self.post_message({"type": "wizard_check", "step": "pipeline", "ok": False,
-                               "message": format_message(catalog, "wizard.pipeline.error"),
-                               "hint": str(error) or type(error).__name__, **extra})
-            return
-        self.post_message({
-            "type": "wizard_check", "step": "pipeline", "ok": ready,
-            "message": format_message(catalog, "wizard.pipeline.ok" if ready else "wizard.pipeline.error"),
-            "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
-            **extra,
-        })
-
     # --- calculation and publishing -----------------------------------------
 
     def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
@@ -432,37 +270,6 @@ class MaxFlowrateController(CalibrationController):
         return render_body(settings, plan, klipper_object_definition=klipper_object_definition,
                            workspace=workspace, tool_index=snapshot.tool_index,
                            tool_count=snapshot.tool_count)
-
-    def confirm_ready(self, catalog: dict[str, str]) -> bool:
-        """Re-check the plate and the pipeline right before publishing.
-
-        The wizard checks both while the user walks through it, but the project
-        or the print setting can change afterwards, so generation verifies them
-        again and reports the failing block instead of arming a job.
-        """
-        try:
-            empty = self.plate_is_empty()
-        except Exception:  # noqa: BLE001 - the host may be between projects
-            empty = False
-        if not empty:
-            self.post_message({
-                "type": "wizard_check", "step": "plate", "ok": False,
-                "message": format_message(catalog, "wizard.plate.occupied"),
-                "hint": format_message(catalog, "wizard.plate.hint"),
-            })
-            return False
-        try:
-            ready = self.pipeline_ready()
-        except Exception:  # noqa: BLE001 - presets may still be loading
-            ready = False
-        if not ready:
-            self.post_message({
-                "type": "wizard_check", "step": "pipeline", "ok": False,
-                "message": format_message(catalog, "wizard.pipeline.changed"),
-                "hint": format_message(catalog, "wizard.pipeline.hint"),
-            })
-            return False
-        return True
 
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
         """Arm the next slice, then put the placeholder model on the plate.
