@@ -16,7 +16,7 @@ from tools.plugin_fixture import installed_plugin
 class RetractionTests(unittest.TestCase):
     @classmethod
     @override
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.enterClassContext(installed_plugin())
         cls.domain = importlib.import_module("k3d_kalibrators.retraction.domain.calibration")
         cls.renderer = importlib.import_module("k3d_kalibrators.retraction.gcode.renderer")
@@ -43,11 +43,11 @@ class RetractionTests(unittest.TestCase):
         inputs = cls.parameters.settings_and_bed(values)
         cls.settings, cls.bed = inputs.settings, inputs.bed
 
-    def render(self, settings: Any):
+    def render(self, settings: Any) -> str:
         plan = self.domain.make_plan(settings, self.bed)
         return self.renderer.generate_gcode(settings, plan, tool_index=0, filament_index=0)
 
-    def test_matches_the_web_rafts_and_tower_order_for_both_modes(self):
+    def test_matches_the_web_rafts_and_tower_order_for_both_modes(self) -> None:
         normal = self.settings
         hard = replace(normal, hard_mode=True)
         for settings, order in (
@@ -83,7 +83,7 @@ class RetractionTests(unittest.TestCase):
                 self.assertEqual(walls[-1].z_mm, 30)
                 self.assertEqual(self.render(settings).count("; CHANGE_LAYER"), 120)
 
-    def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(self):
+    def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(self) -> None:
         settings = replace(
             self.settings,
             relative_extrusion=True,
@@ -124,7 +124,7 @@ class RetractionTests(unittest.TestCase):
             ],
         )
 
-    def test_gcode_flow_adjusts_only_deposition_in_both_extrusion_modes(self):
+    def test_gcode_flow_adjusts_only_deposition_in_both_extrusion_modes(self) -> None:
         for relative in (True, False):
             with self.subTest(relative_extrusion=relative):
                 settings = replace(self.settings, relative_extrusion=relative)
@@ -145,13 +145,13 @@ class RetractionTests(unittest.TestCase):
                 reduced = float(re.findall(deposited_prefix, low_flow, re.MULTILINE)[0])
                 self.assertAlmostEqual(reduced / baseline, 0.8, places=5)
 
-    def test_wide_wall_transition_is_a_travel(self):
+    def test_wide_wall_transition_is_a_travel(self) -> None:
         settings = replace(self.settings, outer_wall_line_width_mm=1.5)
         moves = self.render(settings).split("; FEATURE: Outer wall\n", 1)[1].splitlines()
         self.assertRegex(moves[0], r"^G1 X[\d.]+ Y[\d.]+ F[\d.]+$")
         self.assertRegex(moves[1], r"^G1 .* E[\d.]+ F[\d.]+$")
 
-    def test_optional_constant_pressure_advance_and_profile_overrides(self):
+    def test_optional_constant_pressure_advance_and_profile_overrides(self) -> None:
         settings = replace(self.settings, start_gcode="G28\n$LA", pressure_advance=0.05)
         for firmware, command in (
             ("klipper", "SET_PRESSURE_ADVANCE ADVANCE=0.05"),
@@ -204,7 +204,7 @@ class RetractionTests(unittest.TestCase):
         self.assertEqual(chosen.tool_index, 0)
         self.assertEqual(chosen.values["retract_speed_top_mm_s"], (20, "retraction_speed"))
 
-    def test_limits_and_translation_coverage(self):
+    def test_limits_and_translation_coverage(self) -> None:
         for changes, field in (
             ({"z_offset_mm": -0.25}, "z_offset_mm"),
             ({"layer_height_mm": 0.31}, "layer_height_mm"),
@@ -224,7 +224,7 @@ class RetractionTests(unittest.TestCase):
                 self.assertIn("field." + field.key, catalog)
                 self.assertIn("help." + field.key, catalog)
 
-    def test_rejects_an_oversized_tower_before_building_rafts(self):
+    def test_rejects_an_oversized_tower_before_building_rafts(self) -> None:
         settings = replace(
             self.settings,
             layer_height_mm=0.05,
@@ -238,7 +238,7 @@ class RetractionTests(unittest.TestCase):
             zigzag.assert_not_called()
         self.assertEqual(error.exception.values["layers"], 40_000)
 
-    def test_multi_tool_printer_selects_the_test_tool(self):
+    def test_multi_tool_printer_selects_the_test_tool(self) -> None:
         plan = self.domain.make_plan(self.settings, self.bed)
         self.assertNotIn("Select the calibration tool", self.render(self.settings))
         gcode = self.renderer.generate_gcode(

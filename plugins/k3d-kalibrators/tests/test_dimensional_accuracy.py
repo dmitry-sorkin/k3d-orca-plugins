@@ -20,13 +20,13 @@ from tools.plugin_fixture import installed_plugin
 class AccuracyTests(TestCase):
     @classmethod
     @override
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.enterClassContext(installed_plugin())
         cls.calc = import_module("k3d_kalibrators.accuracy.calculation")
         cls.project = import_module("k3d_kalibrators.accuracy.integration.project")
         cls.controller = import_module("k3d_kalibrators.accuracy.ui.controller")
 
-    def test_contour_cancels_in_depth_and_beam_width_uses_the_other_axis(self):
+    def test_contour_cancels_in_depth_and_beam_width_uses_the_other_axis(self) -> None:
         readings = {}
         for row in self.calc.DIMENSIONS:
             scale = {"x": 0.98, "y": 1.02}[row.axis]
@@ -46,7 +46,7 @@ class AccuracyTests(TestCase):
                     0,
                 )
 
-    def test_zero_contour_removes_existing_orca_offset(self):
+    def test_zero_contour_removes_existing_orca_offset(self) -> None:
         baseline = -0.007
         readings = {
             row.code: row.nominal_mm + (2 * baseline if row.kind != "depth" else 0)
@@ -63,7 +63,7 @@ class AccuracyTests(TestCase):
                 for row in self.calc.DIMENSIONS:
                     self.assertAlmostEqual(predicted[row.code], row.nominal_mm)
 
-    def test_workbook_example_distinguishes_contour_delta_from_final_orca_value(self):
+    def test_workbook_example_distinguishes_contour_delta_from_final_orca_value(self) -> None:
         values = (14.99, 14.96, 29.99, 99.77, 144.67, 14.94, 14.95, 29.96, 99.9, 144.9)
         readings = {
             row.code: value for row, value in zip(self.calc.DIMENSIONS, values, strict=True)
@@ -95,7 +95,7 @@ class AccuracyTests(TestCase):
         self.assertEqual(orca.rounded_for_orca(), self.calc.Correction(1.0018, 1.0011, 0.0))
         self.assertEqual(sheet.rounded_for_orca().contour_mm, 0.007)
 
-    def test_rejects_collapsed_and_unrepresentable_dimensions(self):
+    def test_rejects_collapsed_and_unrepresentable_dimensions(self) -> None:
         nominal = {row.code: row.nominal_mm for row in self.calc.DIMENSIONS}
         with self.assertRaisesRegex(self.calc.CalibrationError, "error.correction_dimension"):
             self.calc.calculate(nominal | {"XLL": 10}, "absolute", True)
@@ -111,7 +111,7 @@ class AccuracyTests(TestCase):
         with self.assertRaisesRegex(self.calc.CalibrationError, "error.correction_dimension"):
             self.calc.correction_for_orca(correction, thin, 0)
 
-    def test_old_invalid_correction_keeps_measurements_editable_and_blocks_export(self):
+    def test_old_invalid_correction_keeps_measurements_editable_and_blocks_export(self) -> None:
         with TemporaryDirectory() as folder:
             storage = self.controller.AccuracyStorage(folder)
             nominal = {row.code: row.nominal_mm for row in self.calc.DIMENSIONS}
@@ -147,7 +147,7 @@ class AccuracyTests(TestCase):
             self.assertEqual(storage.run(key), run)
 
     @staticmethod
-    def write_project(path: Path, test_model: bool = False):
+    def write_project(path: Path, test_model: bool = False) -> None:
         """Construct an Orca-shaped archive with one test or three print instances."""
         transforms = ['<item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 100 15"/>']
         name = "k3d_accuracy_test_v8.stl" if test_model else "cube.stl"
@@ -193,7 +193,7 @@ class AccuracyTests(TestCase):
             )
             archive.writestr("Metadata/plate_1.gcode", "stale")
 
-    def test_active_plate_compensation_preserves_centers_and_skips_shared_objects(self):
+    def test_active_plate_compensation_preserves_centers_and_skips_shared_objects(self) -> None:
         with TemporaryDirectory() as temporary:
             folder = Path(temporary)
             original, target = folder / "original.3mf", folder / "corrected.3mf"
@@ -218,7 +218,7 @@ class AccuracyTests(TestCase):
             repeated = copy.plan(0, {1}, correction, {"entries": changes}).changes
             self.assertTrue(self.project.same_scale(repeated[0]["scale"], change["scale"]))
 
-    def test_receipt_survives_rename_and_rebased_object_number(self):
+    def test_receipt_survives_rename_and_rebased_object_number(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
             original, target, renamed = (
@@ -253,7 +253,7 @@ class AccuracyTests(TestCase):
             self.assertEqual(change["object_id"], "3")
             self.assertTrue(self.project.same_scale(change["current_scale"], change["scale"]))
 
-    def test_corrected_bounds_and_contour_stay_inside_plate(self):
+    def test_corrected_bounds_and_contour_stay_inside_plate(self) -> None:
         with TemporaryDirectory() as folder:
             path = Path(folder) / "edge.3mf"
             vertices = "".join(
@@ -294,7 +294,7 @@ class AccuracyTests(TestCase):
                     self.assertFalse(changes)
                     self.assertEqual(skipped[0]["reason"], "workspace")
 
-    def test_workflow_includes_history_baseline_offset_and_confirmed_copy(self):
+    def test_workflow_includes_history_baseline_offset_and_confirmed_copy(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
             native_project = root / "native.3mf"

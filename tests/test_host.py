@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("plugin")
+
 
 @pytest.mark.parametrize(
     "encoding",
@@ -15,7 +17,7 @@ import pytest
         "cp1251",
     ],
 )
-def test_open_spreadsheet_uses_export_encoding(plugin: None, tmp_path: Path, encoding: str) -> None:
+def test_open_spreadsheet_uses_export_encoding(tmp_path: Path, encoding: str) -> None:
     from k3d_kalibrators.max_flowrate.ui import save_dialog
 
     csv = tmp_path / "data.csv"
@@ -26,7 +28,7 @@ def test_open_spreadsheet_uses_export_encoding(plugin: None, tmp_path: Path, enc
         assert result == save_dialog.TextFile(str(csv), contents)
 
 
-def test_dialog_cancellation_and_file_formats(plugin: None, tmp_path: Path) -> None:
+def test_dialog_cancellation_and_file_formats(tmp_path: Path) -> None:
     from k3d_kalibrators.max_flowrate.ui import save_dialog
 
     with patch.object(save_dialog, "_file_path", return_value=None):
@@ -42,7 +44,6 @@ def test_dialog_cancellation_and_file_formats(plugin: None, tmp_path: Path) -> N
 
 
 def test_preview_uses_its_own_profile(
-    plugin: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -72,7 +73,7 @@ def test_preview_uses_its_own_profile(
         preview.open_in_separate_preview(job, data)
 
 
-def test_unique_jobs_and_wall_limit(plugin: None, tmp_path: Path) -> None:
+def test_unique_jobs_and_wall_limit(tmp_path: Path) -> None:
     from k3d_kalibrators.common.errors import CalibrationError
     from k3d_kalibrators.common.jobs import require_tower_budget, save_job
 
@@ -85,7 +86,7 @@ def test_unique_jobs_and_wall_limit(plugin: None, tmp_path: Path) -> None:
     assert all(path.read_bytes() == b"G1 X1\n" for path in jobs)
 
 
-def test_profile_poll_handles_unavailable_host(plugin: None) -> None:
+def test_profile_poll_handles_unavailable_host() -> None:
     from unittest.mock import Mock
 
     from k3d_kalibrators.max_flowrate.ui.controller import MaxFlowrateController
@@ -112,7 +113,6 @@ def test_profile_poll_handles_unavailable_host(plugin: None) -> None:
 
 
 def test_platform_preview_commands(
-    plugin: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -138,7 +138,6 @@ def test_platform_preview_commands(
 
 
 def test_profile_refresh_does_not_rewrite_language_preferences(
-    plugin: None,
     tmp_path: Path,
 ) -> None:
     from k3d_kalibrators.common.preferences import TranslationPreferences
@@ -153,7 +152,7 @@ def test_profile_refresh_does_not_rewrite_language_preferences(
         save.assert_called_once_with({"language": "ru", "custom": {}})
 
 
-def test_profile_switch_rejects_a_missing_tool_before_falling_back(plugin: None) -> None:
+def test_profile_switch_rejects_a_missing_tool_before_falling_back() -> None:
     from types import SimpleNamespace
     from unittest.mock import Mock
 

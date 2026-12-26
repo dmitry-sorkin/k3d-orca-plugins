@@ -7,6 +7,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+pytestmark = pytest.mark.usefixtures("plugin")
+
 
 @dataclass(frozen=True)
 class Printer:
@@ -15,7 +17,7 @@ class Printer:
 
 
 @given(speed=st.floats(0.01, 1000, allow_nan=False))
-def test_feedrate_round_trip(plugin: None, speed: float) -> None:
+def test_feedrate_round_trip(speed: float) -> None:
     from k3d_kalibrators.common.motion import commanded_speed_mm_s, feedrate_word
 
     assert feedrate_word(speed) == f"F{speed * 60:.3f}"
@@ -29,7 +31,6 @@ def test_feedrate_round_trip(plugin: None, speed: float) -> None:
     relative=st.booleans(),
 )
 def test_deposition_conserves_volume(
-    plugin: None,
     x: int,
     y: int,
     flow: int,
@@ -53,7 +54,6 @@ def test_deposition_conserves_volume(
 
 @given(low=st.integers(0, 1000), high=st.integers(0, 1000), count=st.integers(2, 80))
 def test_pressure_steps_include_sorted_endpoints(
-    plugin: None,
     low: int,
     high: int,
     count: int,
@@ -68,7 +68,6 @@ def test_pressure_steps_include_sorted_endpoints(
 
 @given(width=st.integers(10, 500), depth=st.integers(10, 500), padding=st.integers(1, 4))
 def test_bed_contains_inner_but_not_expanded_footprint(
-    plugin: None,
     width: int,
     depth: int,
     padding: int,
@@ -89,7 +88,7 @@ def test_bed_contains_inner_but_not_expanded_footprint(
         float("nan"),
     ],
 )
-def test_bad_moves_never_advance_the_writer(plugin: None, invalid: float) -> None:
+def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
     from k3d_kalibrators.common.errors import CalibrationError
     from k3d_kalibrators.common.extrusion import Bead
     from k3d_kalibrators.common.motion import MotionWriter
@@ -136,7 +135,7 @@ def test_bad_moves_never_advance_the_writer(plugin: None, invalid: float) -> Non
         ],
     ],
 )
-def test_bad_bed_boundaries(plugin: None, points: list[list[float]]) -> None:
+def test_bad_bed_boundaries(points: list[list[float]]) -> None:
     from k3d_kalibrators.common.forms import polygon
 
     with pytest.raises(ValueError):
@@ -157,7 +156,6 @@ def test_bad_bed_boundaries(plugin: None, points: list[list[float]]) -> None:
     ],
 )
 def test_form_rejects_malformed_input(
-    plugin: None,
     key: str,
     kind: str,
     value: str | int | list[list[int]] | None,
@@ -170,7 +168,7 @@ def test_form_rejects_malformed_input(
     assert failure.value.field == key
 
 
-def test_collision_ranges_are_clipped_or_rejected(plugin: None) -> None:
+def test_collision_ranges_are_clipped_or_rejected() -> None:
     from k3d_kalibrators.common.errors import CalibrationError
     from k3d_kalibrators.common.geometry import Bed, Rectangle
     from k3d_kalibrators.common.orca_workspace import collision_volumes, workspace_from_config
@@ -192,7 +190,7 @@ def test_collision_ranges_are_clipped_or_rejected(plugin: None) -> None:
         )
 
 
-def test_receipts_require_unambiguous_position_and_valid_scale(plugin: None) -> None:
+def test_receipts_require_unambiguous_position_and_valid_scale() -> None:
     from k3d_kalibrators.accuracy.calculation import Correction
     from k3d_kalibrators.accuracy.integration.project import (
         ProjectError,

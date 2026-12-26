@@ -23,7 +23,7 @@ from tools.plugin_fixture import installed_plugin
 class PressureAdvanceTests(unittest.TestCase):
     @classmethod
     @override
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.enterClassContext(installed_plugin())
         cls.tower = importlib.import_module("k3d_kalibrators.pressure_advance.domain.calibration")
         cls.renderer = importlib.import_module("k3d_kalibrators.pressure_advance.gcode.renderer")
@@ -56,11 +56,11 @@ class PressureAdvanceTests(unittest.TestCase):
         cls.settings, cls.bed = inputs.settings, inputs.bed
         cls.values = values
 
-    def render(self, settings: Any):
+    def render(self, settings: Any) -> str:
         plan = self.tower.make_plan(settings, self.bed)
         return self.renderer.generate_gcode(settings, plan, tool_index=0, filament_index=0)
 
-    def test_baseline_has_eleven_segments_and_four_slow_lengths(self):
+    def test_baseline_has_eleven_segments_and_four_slow_lengths(self) -> None:
         plan = self.tower.make_plan(self.settings, self.bed)
         self.assertEqual(plan.center, (110, 110))
         self.assertEqual(plan.layers_per_segment, 15)
@@ -89,7 +89,7 @@ class PressureAdvanceTests(unittest.TestCase):
         )
         self.assertIn("; FEATURE: Outer wall", gcode)
 
-    def test_pa_step_defines_segment_count_and_perimeters_stay_fixed(self):
+    def test_pa_step_defines_segment_count_and_perimeters_stay_fixed(self) -> None:
         self.assertEqual(self.settings.segment_count, 11)
         self.assertEqual(self.settings.perimeter_count, 2)
         values = dict(self.values)
@@ -110,7 +110,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(rejected.exception.key, "error.pa_min_segments")
         self.assertEqual(rejected.exception.field, "pa_step")
 
-    def test_pa_step_fields_use_profile_acceleration_and_keep_both_speeds(self):
+    def test_pa_step_fields_use_profile_acceleration_and_keep_both_speeds(self) -> None:
         fields = {field.key: field for field in self.parameters.FIELDS}
         self.assertNotIn("segment_count", fields)
         self.assertNotIn("perimeter_count", fields)
@@ -127,7 +127,7 @@ class PressureAdvanceTests(unittest.TestCase):
         for key in ("smooth_start_s", "acceleration_start_mm_s2", "flow_start_mm3_s"):
             self.assertGreater(keys.index(key), keys.index("goal"))
 
-    def test_speed_difference_is_at_least_20_mm_s(self):
+    def test_speed_difference_is_at_least_20_mm_s(self) -> None:
         values = dict(self.values)
         values["slow_speed_mm_s"] = 81
         values["fast_speed_mm_s"] = 100
@@ -139,7 +139,7 @@ class PressureAdvanceTests(unittest.TestCase):
         values["slow_speed_mm_s"] = 80
         self.parameters.settings_and_bed(values)
 
-    def test_flow_goal_requires_20_speed_difference_and_reports_minimum_flow(self):
+    def test_flow_goal_requires_20_speed_difference_and_reports_minimum_flow(self) -> None:
         settings = replace(self.settings, goal=self.tower.Goal.FLOW, goal_start=5, goal_end=20)
         with self.assertRaises(self.error) as rejected:
             self.tower.make_plan(settings, self.bed)
@@ -150,7 +150,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertGreater(required, 5)
         self.render(replace(settings, goal_start=required))
 
-    def test_commands_for_three_firmwares_and_smoothing_limit(self):
+    def test_commands_for_three_firmwares_and_smoothing_limit(self) -> None:
         for firmware, command in (
             ("marlin", "M900 K0.1"),
             ("klipper", "SET_PRESSURE_ADVANCE ADVANCE=0.1"),
@@ -178,7 +178,7 @@ class PressureAdvanceTests(unittest.TestCase):
             self.render(replace(smoothing, firmware="marlin"))
         self.assertEqual(rejected.exception.field, "goal")
 
-    def test_acceleration_sweeps_the_four_faces_in_order(self):
+    def test_acceleration_sweeps_the_four_faces_in_order(self) -> None:
         settings = replace(
             self.settings,
             goal=self.tower.Goal.ACCELERATION,
@@ -198,7 +198,7 @@ class PressureAdvanceTests(unittest.TestCase):
             ],
         )
 
-    def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(self):
+    def test_flow_uses_rounded_feed_rates_and_deposition_multiplier(self) -> None:
         settings = replace(
             self.settings,
             goal=self.tower.Goal.FLOW,
@@ -221,7 +221,7 @@ class PressureAdvanceTests(unittest.TestCase):
             self.render(replace(settings, goal_start=2))
         self.assertEqual(rejected.exception.field, "flow_start_mm3_s")
 
-    def test_flow_multiplier_preserves_retraction_in_both_extrusion_modes(self):
+    def test_flow_multiplier_preserves_retraction_in_both_extrusion_modes(self) -> None:
         for relative in (True, False):
             with self.subTest(relative=relative):
                 settings = replace(
@@ -250,7 +250,7 @@ class PressureAdvanceTests(unittest.TestCase):
                     places=5,
                 )
 
-    def test_deretraction_follows_the_final_retract_speed_only_at_zero(self):
+    def test_deretraction_follows_the_final_retract_speed_only_at_zero(self) -> None:
         settings = replace(
             self.settings,
             retract_length_mm=1,
@@ -263,7 +263,7 @@ class PressureAdvanceTests(unittest.TestCase):
                 self.assertIn("G1 E-1.00000 F1200.000", gcode)
                 self.assertIn(f"G1 E1.00000 F{feedrate}", gcode)
 
-    def test_narrow_pa_sweep_is_distinct_at_firmware_precision(self):
+    def test_narrow_pa_sweep_is_distinct_at_firmware_precision(self) -> None:
         settings = replace(self.settings, firmware="marlin", pa_start=0.002, pa_end=0.003)
         commands = [
             line for line in self.render(settings).splitlines() if line.startswith("M900 K")
@@ -276,7 +276,7 @@ class PressureAdvanceTests(unittest.TestCase):
         constant = self.tower.make_plan(replace(settings, pa_end=0.002), self.bed)
         self.assertEqual({segment.coefficient for segment in constant.segments}, {0.002})
 
-    def test_estimates_speed_on_fast_portions_and_limits_flow_derived_speed(self):
+    def test_estimates_speed_on_fast_portions_and_limits_flow_derived_speed(self) -> None:
         short_tower = replace(
             self.settings,
             tower_width_mm=20,
@@ -303,7 +303,7 @@ class PressureAdvanceTests(unittest.TestCase):
                 self.bed,
             )
 
-    def test_fit_checks_purge_raft_z_and_tower_height(self):
+    def test_fit_checks_purge_raft_z_and_tower_height(self) -> None:
         centered_bed = type(self.bed)(
             tuple((105 * cos(index * pi / 16), 105 * sin(index * pi / 16)) for index in range(32)),
         )
@@ -330,7 +330,7 @@ class PressureAdvanceTests(unittest.TestCase):
         with self.assertRaisesRegex(self.error, "error.motion_zero_z"):
             self.render(replace(self.settings, z_offset_mm=-0.1999))
 
-    def test_rejects_an_oversized_tower_before_building_its_paths(self):
+    def test_rejects_an_oversized_tower_before_building_its_paths(self) -> None:
         settings = replace(
             self.settings,
             nozzle_diameter_mm=0.1,
@@ -346,7 +346,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(error.exception.field, "pa_step")
         self.assertEqual(error.exception.values["layers"], 200_000)
 
-    def test_multi_tool_printer_selects_the_test_tool(self):
+    def test_multi_tool_printer_selects_the_test_tool(self) -> None:
         plan = self.tower.make_plan(self.settings, self.bed)
         self.assertNotIn("Select the calibration tool", self.render(self.settings))
         gcode = self.renderer.generate_gcode(
@@ -359,7 +359,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertIn("T1 ; Select the calibration tool", gcode)
         self.assertLess(gcode.index("T1 ;"), gcode.index("G21 ; Use millimeters"))
 
-    def test_body_leaves_machine_start_and_end_to_the_slicer(self):
+    def test_body_leaves_machine_start_and_end_to_the_slicer(self) -> None:
         plan = self.tower.make_plan(self.settings, self.bed)
         body = self.renderer.render_body(self.settings, plan, tool_index=0)
         self.assertNotIn("G28", body)
@@ -373,7 +373,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertIn("M104 S0", full)
         self.assertGreater(full.index("G28"), body.index("; generated by K3D PA Calibrator"))
 
-    def _prepare_preview(self, *, enabled: bool = True):
+    def _prepare_preview(self, *, enabled: bool = True) -> None:
         self.events = SimpleNamespace(
             SliceStarted=1,
             GCodeExportStarted=2,
@@ -432,18 +432,18 @@ class PressureAdvanceTests(unittest.TestCase):
         if enabled:
             self._preference(enabled=True)
 
-    def _preference(self, **payload: Any):
+    def _preference(self, **payload: Any) -> dict[str, Any]:
         # A fresh controller must recover the saved choice without an active printer.
         reply = Mock()
         controller = self.controller_module.PressureAdvanceController(reply)
         controller.on_message({"type": "preview_preference", **payload})
         return reply.call_args.args[0]
 
-    def _slice(self):
+    def _slice(self) -> None:
         self.observe(self.events.GCodeExportFinished, self.finished)
         self.observe(self.events.SlicingJobComplete, self.complete)
 
-    def test_default_skips_slice_access_and_still_exports_calibrated_layers(self):
+    def test_default_skips_slice_access_and_still_exports_calibrated_layers(self) -> None:
         self._prepare_preview(enabled=False)
         self.assertFalse(self._preference()["enabled"])
         self.assertFalse(self._preference(enabled="true")["enabled"])
@@ -465,7 +465,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertIn(b"PRINT_END\r\n", result)
         self.assertFalse(self.body.exists())
 
-    def test_preview_preference_survives_reload_and_can_be_disabled_before_completion(self):
+    def test_preview_preference_survives_reload_and_can_be_disabled_before_completion(self) -> None:
         self._prepare_preview()
         self.assertTrue(self._preference()["enabled"])
         with patch.object(Path, "unlink", side_effect=PermissionError):
@@ -480,7 +480,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.launch.assert_not_called()
         self.assertTrue(self.body.exists())
 
-    def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(self):
+    def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(self) -> None:
         self._prepare_preview()
         with ThreadPoolExecutor(1) as worker:
             worker.submit(self.observe, self.events.GCodeExportFinished, self.finished).result()
@@ -513,17 +513,18 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(exported.read_bytes(), preview)
         self.assertFalse(self.body.exists())
 
-    def test_preview_requires_multiple_instances_enabled(self):
+    def test_preview_requires_multiple_instances_enabled(self) -> None:
         self._prepare_preview()
         (self.data_dir / "OrcaSlicer.conf").write_text(
-            '{"single_instance": true}', encoding="utf-8"
+            '{"single_instance": true}',
+            encoding="utf-8",
         )
         self._slice()
         self.launch.assert_not_called()
         self.host.ui.push_notification.assert_called_once()
         self.assertTrue(self.body.exists())
 
-    def test_reslice_leaves_the_open_viewer_intact_until_it_exits(self):
+    def test_reslice_leaves_the_open_viewer_intact_until_it_exits(self) -> None:
         self._prepare_preview()
         self._slice()
         preview = Path(self.launch.call_args.args[0][-1])
@@ -539,7 +540,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertIn(b"BED=70", preview.read_bytes())
         self.assertTrue(self.body.exists())
 
-    def test_preview_discards_cancelled_stale_and_unrelated_slices(self):
+    def test_preview_discards_cancelled_stale_and_unrelated_slices(self) -> None:
         self._prepare_preview()
         for result in (SimpleNamespace(code="warn"), SimpleNamespace(code="ok", id="8")):
             self.observe(self.events.GCodeExportFinished, self.finished)
@@ -564,7 +565,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.launch.assert_not_called()
         self.assertTrue(self.body.exists())
 
-    def test_no_automatic_placement_shows_the_3mf_path_and_keeps_preparation(self):
+    def test_no_automatic_placement_shows_the_3mf_path_and_keeps_preparation(self) -> None:
         self._prepare_preview()
         reply = Mock()
         controller = self.controller_module.PressureAdvanceController(reply)
@@ -582,7 +583,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertIn(str(self.body.parent / controller.model_name), message["message"])
         self.assertEqual(self.body.read_text(encoding="utf-8"), self.tower_body)
 
-    def test_denied_launch_preserves_the_slice_and_pending_test(self):
+    def test_denied_launch_preserves_the_slice_and_pending_test(self) -> None:
         self._prepare_preview()
         self.launch.side_effect = PermissionError("denied")
         self._slice()
@@ -590,7 +591,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), self.original)
         self.assertEqual(self.body.read_text(encoding="utf-8"), self.tower_body)
 
-    def test_missing_markers_warn_without_touching_the_slice_or_pending_test(self):
+    def test_missing_markers_warn_without_touching_the_slice_or_pending_test(self) -> None:
         self._prepare_preview()
         self.source.write_bytes(b"G28\n")
         self._slice()
@@ -599,7 +600,7 @@ class PressureAdvanceTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), b"G28\n")
         self.assertEqual(self.body.read_text(encoding="utf-8"), self.tower_body)
 
-    def test_placeholder_name_follows_the_settings(self):
+    def test_placeholder_name_follows_the_settings(self) -> None:
         name = self.controller_module.pa_model_name
         goal = self.controller_module.Goal
         plain = replace(self.settings, goal=goal.NONE, goal_start=None, goal_end=None)
@@ -611,7 +612,7 @@ class PressureAdvanceTests(unittest.TestCase):
         smoothing = replace(plain, goal=goal.SMOOTH_TIME, goal_start=0.02, goal_end=0.05)
         self.assertEqual(name(smoothing), "k3d_pa_0-0.1_d0.01_smoothing_0.02-0.05.3mf")
 
-    def test_pipeline_check_accepts_every_setting_shape(self):
+    def test_pipeline_check_accepts_every_setting_shape(self) -> None:
         controller = self.controller_module.PressureAdvanceController(Mock())
         host = Mock()
         setting = host.preset_bundle.return_value.full_config_value
@@ -643,7 +644,7 @@ class PressureAdvanceTests(unittest.TestCase):
         with patch.object(self.controller_module.orca, "host", host, create=True):
             self.assertFalse(controller.pipeline_ready())
 
-    def test_placeholder_is_a_closed_one_millimetre_box(self):
+    def test_placeholder_is_a_closed_one_millimetre_box(self) -> None:
         placeholder = self.placeholder
         plan = self.tower.make_plan(self.settings, self.bed)
         footprint = (

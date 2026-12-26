@@ -19,15 +19,15 @@ from tools.build_wheel import PLUGIN, build
 
 
 class PagesBase:
-    def __init__(self):
+    def __init__(self) -> None:
         self.messages: list[dict[str, Any]] = []
 
-    def post_message(self, message: dict[str, Any]):
+    def post_message(self, message: dict[str, Any]) -> None:
         self.messages.append(message)
 
 
 class CollectionTests(unittest.TestCase):
-    def test_wheel_registers_only_pages_and_routes_messages_in_the_pages_callback(self):
+    def test_wheel_registers_only_pages_and_routes_messages_in_the_pages_callback(self) -> None:  # noqa: PLR0915 - track one Orca registration through the full catalog lifecycle
         project_version = tomllib.loads((PLUGIN / "pyproject.toml").read_text(encoding="utf-8"))[
             "project"
         ]["version"]
@@ -62,7 +62,7 @@ class CollectionTests(unittest.TestCase):
             registered_capabilities: list[type[Any]] = []
             storage = Mock(return_value=directory)
 
-            def register_plugin(entrypoint: Any):
+            def register_plugin(entrypoint: type[Any]) -> type[Any]:
                 plugin_classes.append(entrypoint)
                 return entrypoint
 
@@ -379,7 +379,7 @@ class CollectionTests(unittest.TestCase):
                 # ObjectAdded may arm the original plan, once.
                 preview = importlib.import_module("k3d_kalibrators.common.preview")
 
-                def model(path: Path = placeholder, slot: int = 1):
+                def model(path: Path = placeholder, slot: int = 1) -> SimpleNamespace:
                     return SimpleNamespace(
                         name=path.name,
                         input_file=str(path),
@@ -766,7 +766,7 @@ class CollectionTests(unittest.TestCase):
                 self.assertIsNone(flow_page.messages[-1]["error"])
                 flow_page.on_message(
                     live_edit
-                    | {"key": "bed_polygon", "value": "0x0,220x0,220x220,0x220", "edit_id": 5}
+                    | {"key": "bed_polygon", "value": "0x0,220x0,220x220,0x220", "edit_id": 5},
                 )
                 self.assertIsNone(flow_page.messages[-1]["error"])
                 flow_page.on_message(
@@ -775,7 +775,7 @@ class CollectionTests(unittest.TestCase):
                         "key": "bed_exclusions",
                         "value": '["10x10","20x10","20x20","10x20"]',
                         "edit_id": 6,
-                    }
+                    },
                 )
                 self.assertIsNone(flow_page.messages[-1]["error"])
 
@@ -980,7 +980,7 @@ class CollectionTests(unittest.TestCase):
                     },
                 )
 
-                def export_marked_project(path: Path):
+                def export_marked_project(path: Path) -> None:
                     with ZipFile(path, "w") as archive:
                         archive.writestr(
                             "3D/3dmodel.model",

@@ -119,15 +119,7 @@ unfixable = [
 split-on-trailing-comma = true
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = [
-    "S101",     # Pytest uses assert for failure introspection.
-    "ANN",      # Allow inferred types in test cases and fixtures.
-    "ARG",      # Some fixtures initialize state through side effects.
-    "C901",     # Integration scenarios exercise multiple paths.
-    "PLR0911",  # Test doubles model multiple return paths.
-    "PLR0912",  # Scenarios check multiple branches of the same workflow.
-    "PLR0915",  # Keep the steps of a single end-to-end scenario together.
-]
+"**/tests/**" = ["S101"]  # Pytest uses assert for failure introspection.
 "tools/*.py" = ["T201"]  # Command-line tools print status and result paths.
 "**/*.pyi" = ["ARG"]  # Stubs declare parameters without implementations.
 
