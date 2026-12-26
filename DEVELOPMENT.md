@@ -155,7 +155,7 @@ uv build --wheel --python 3.11 --out-dir build/wheels/isolated plugins/k3d-kalib
 uv run --frozen python tools/verify_wheel.py build/wheels/isolated
 ~~~
 
-The root project is a development environment only. The build timestamp is independent of `project.version`.
+The root project supplies the build tools. CI skips the development dependencies for packaging and publishing. The installed plugin has no third-party runtime dependencies. The build timestamp is independent of `project.version`.
 
 ## CI and releases
 
@@ -164,7 +164,7 @@ Pull requests, pushes to main, version tags and manual runs use two parallel Ubu
 - **Python, WebView and documentation** runs both hook stages, Chromium, pdoc and `npm audit`. The hooks include pytest with coverage, simulated Orca behavior and type checks for Linux, macOS and Windows.
 - **Wheel, installer and workflow checks** verifies the portable `py3-none-any` wheel, loads it on Python 3.10 with a simulated host and checks the isolated build. It also tests the PowerShell installer in a temporary profile and runs PSScriptAnalyzer, actionlint and zizmor.
 
-After both jobs pass, the upstream [workflow](.github/workflows/release-plugin.yml) can publish a release. The [publisher](tools/publish_release.py) downloads the same Ubuntu artifact tested on Python 3.10, verifies it again and attaches it to the release. All platforms use that one wheel.
+The [workflow](.github/workflows/release-plugin.yml) checks the filename, the pure Python flag and the compatibility tag inside the wheel. Once both jobs pass, the upstream repository can publish that same wheel for all platforms. The [publisher](tools/publish_release.py) verifies the downloaded artifact again before attaching it to a release.
 
 | Event | Result |
 | --- | --- |

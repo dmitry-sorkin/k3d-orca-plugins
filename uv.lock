@@ -474,6 +474,11 @@ wheels = [
 name = "k3d-development"
 version = "0"
 source = { virtual = "." }
+dependencies = [
+    { name = "hatchling" },
+    { name = "packaging" },
+    { name = "typing-extensions" },
+]
 
 [package.dev-dependencies]
 audit = [
@@ -482,36 +487,35 @@ audit = [
 dev = [
     { name = "complexipy" },
     { name = "coverage" },
-    { name = "hatchling" },
     { name = "hypothesis" },
     { name = "import-linter" },
-    { name = "packaging" },
     { name = "pdoc" },
     { name = "prek" },
     { name = "pyrefly" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "typing-extensions" },
     { name = "typos" },
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "hatchling", specifier = ">=1.27" },
+    { name = "packaging" },
+    { name = "typing-extensions", specifier = ">=4.12" },
+]
 
 [package.metadata.requires-dev]
 audit = [{ name = "zizmor" }]
 dev = [
     { name = "complexipy" },
     { name = "coverage", extras = ["toml"] },
-    { name = "hatchling", specifier = ">=1.27" },
     { name = "hypothesis" },
     { name = "import-linter", specifier = ">=2.18" },
-    { name = "packaging" },
     { name = "pdoc", specifier = "==16.0.0" },
     { name = "prek", specifier = "==0.6.0" },
     { name = "pyrefly", specifier = "==1.5.3" },
     { name = "pytest" },
     { name = "ruff", specifier = "==0.17.8" },
-    { name = "typing-extensions", specifier = ">=4.12" },
     { name = "typos" },
 ]
 

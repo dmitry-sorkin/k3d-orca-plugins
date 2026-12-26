@@ -5,6 +5,12 @@ package = false
 name = "k3d-development"
 version = "0"
 requires-python = ">=3.11"
+# Tools for producing and verifying the wheel. The plugin has its own metadata.
+dependencies = [
+    "hatchling>=1.27",
+    "packaging",
+    "typing-extensions>=4.12",
+]
 
 [[tool.uv.index]]
 url = "https://pypi.org/simple"
@@ -14,16 +20,13 @@ default = true
 dev = [
     "complexipy",
     "coverage[toml]",
-    "hatchling>=1.27",
     "hypothesis",
     "import-linter>=2.18",
-    "packaging",
     "pdoc==16.0.0",
     "prek==0.6.0",
     "pyrefly==1.5.3",
     "pytest",
     "ruff==0.17.8",
-    "typing-extensions>=4.12",
     "typos",
 ]
 audit = [

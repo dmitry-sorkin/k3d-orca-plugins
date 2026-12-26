@@ -50,6 +50,8 @@ jobs:
     name: Wheel, installer and workflow checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      UV_NO_DEV: "true"
     outputs:
       nightly: ${{ steps.changes.outputs.nightly }}
     steps:
@@ -100,7 +102,7 @@ jobs:
             args+=(--tag "$GITHUB_REF_NAME")
           fi
           uv run --frozen python tools/verify_wheel.py build/wheels/release "${args[@]}"
-          uv run --no-project --python 3.10 --with build/wheels/release/*.whl python -I tools/smoke_plugin.py
+          env -u UV_NO_DEV uv run --no-project --python 3.10 --with build/wheels/release/*.whl python -I tools/smoke_plugin.py
       - name: Verify the isolated Hatchling build
         run: |
           uv build --wheel --python 3.11 --out-dir build/wheels/isolated plugins/k3d-kalibrators
@@ -137,7 +139,7 @@ jobs:
         with:
           version: "0.13.8"
           enable-cache: false
-      - run: uv sync --locked --python 3.11
+      - run: uv sync --locked --no-dev --python 3.11
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: k3d-kalibrators-wheel
