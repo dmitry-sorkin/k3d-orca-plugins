@@ -1,5 +1,6 @@
 """Firmware-specific preparatory commands and retract/recover operations."""
 
+from .compat import override
 from .geometry import Rectangle
 
 
@@ -45,6 +46,7 @@ class Firmware:
 class Marlin(Firmware):
     """Marlin's Linear Advance uses M900 with a K coefficient."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set Linear Advance on the active extruder."""
         return f"M900 K{pressure_advance_value(coefficient)}"
@@ -53,6 +55,7 @@ class Marlin(Firmware):
 class RepRapFirmware(Firmware):
     """Use RRF's pressure advance setting for drive zero."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set PA for drive D0. The PA controller requires the default tool."""
         return f"M572 D0 S{pressure_advance_value(coefficient)}"
@@ -61,6 +64,7 @@ class RepRapFirmware(Firmware):
 class Klipper(Firmware):
     """Support Klipper PA, smoothing and optional adaptive mesh metadata."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set Klipper PA on the active extruder."""
         return f"SET_PRESSURE_ADVANCE ADVANCE={pressure_advance_value(coefficient)}"
@@ -69,6 +73,7 @@ class Klipper(Firmware):
         """Set Klipper's pressure advance smoothing window in seconds."""
         return f"SET_PRESSURE_ADVANCE SMOOTH_TIME={seconds:g}"
 
+    @override
     def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:
         """Declare the actual print envelope when the user opts in to adaptive mesh."""
         corners = area.corners()

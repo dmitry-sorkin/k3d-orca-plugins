@@ -20,7 +20,7 @@ def read_tower_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnaps
     def config(key: str) -> Any:
         return bundle.full_config_value(key)
 
-    def include(field: str, key: str, value: object) -> None:
+    def include(field: str, key: str, value: Any) -> None:
         if value is not None:
             values[field] = (value, key)
 

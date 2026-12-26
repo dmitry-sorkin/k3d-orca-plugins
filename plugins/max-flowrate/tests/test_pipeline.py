@@ -1,8 +1,8 @@
 """Check the splice that replaces sliced motion with the calibration body."""
 
+from typing_extensions import override
 import importlib
 from pathlib import Path
-import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -155,6 +155,7 @@ class ModelTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.storage = tempfile.TemporaryDirectory()
         self.addCleanup(self.storage.cleanup)

@@ -1,5 +1,6 @@
 """Resolve built-in and user-supplied message catalogs."""
 
+from typing import Any
 import json
 import re
 from .locale import LOCALE_TAG, normalize_locale
@@ -23,7 +24,7 @@ def messages(catalogs: dict[str, dict[str, str]], app_language: str,
     return catalogs["en"] | catalogs.get(base, {}) | custom.get(base, {}) | custom.get(locale, {})
 
 
-def format_message(catalog: dict[str, str], key: str, **values: object) -> str:
+def format_message(catalog: dict[str, str], key: str, **values: Any) -> str:
     """Substitute named tokens in a message, keeping unavailable tokens visible."""
     return FORMAT_TOKEN.sub(lambda token: str(values.get(token[1], token[0])), catalog.get(key, key))
 
@@ -52,5 +53,5 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str
                 raise ValueError
             validated[key] = translated
         return normalize_locale(locale), validated
-    except (ValueError, UnicodeError) as error:
+    except ValueError as error:
         raise CalibrationError("error.translation") from error

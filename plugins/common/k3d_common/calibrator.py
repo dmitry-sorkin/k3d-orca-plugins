@@ -13,7 +13,7 @@ import orca
 from .assets import CALIBRATION_VIEW
 from .errors import CalibrationError
 from .firmware import FIRMWARES
-from .forms import Field, field_schema, resolve_fields
+from .forms import Values, Field, field_schema, resolve_fields
 from .jobs import save_job
 from .locale import host_locale, normalize_locale
 from .preferences import TranslationPreferences, TranslationState, notify_language_changed, register_language_listener
@@ -36,7 +36,7 @@ class CalibrationNote:
     """Informational result text with its interpolation values."""
 
     key: str
-    values: dict[str, object]
+    values: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ class CalibrationOutput:
     omitted_count: int = 0
     notes: tuple[CalibrationNote, ...] = ()
     warnings: tuple[CalibrationNote, ...] = ()
-    extra: dict[str, object] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
     """Additional JSON fields for the samples message, e.g. omitted rows info."""
 
 
@@ -102,7 +102,7 @@ class CalibrationController:
         """Assemble the UI from the packaged shared calculator view."""
         return CALIBRATION_VIEW.document()
 
-    def on_lifecycle_event(self, event: object, context: object) -> None:
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Ask the browser to recheck after the host finishes applying a change."""
         # The event can arrive before Orca finishes applying the preset. Let
         # the WebView request a fresh snapshot on a later turn of the UI loop.
@@ -262,7 +262,7 @@ class CalibrationController:
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
         self.post_message({"type": "status", "message": format_message(catalog, "methodology.unavailable", url=url)})
 
-    def open_support(self, site: object) -> None:
+    def open_support(self, site: Any) -> None:
         """Open one of the fixed project-support pages in the system browser."""
         url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
         if url is None:
@@ -285,11 +285,11 @@ class CalibrationController:
         custom = preferences["custom"]
         if action == "language":
             requested_language = message.get("language")
-            if requested_language in ["auto", *language_choices(custom)]:
+            if isinstance(requested_language, str) and requested_language in ["auto", *language_choices(custom)]:
                 preferences["language"] = requested_language
                 storage.save(preferences)
         elif action == "translation":
-            locale, strings = read_translation(self.catalogs, message.get("text"))
+            locale, strings = read_translation(self.catalogs, message.get("text", ""))
             custom[locale] = strings
             preferences["language"] = locale
             storage.save(preferences)
@@ -353,7 +353,8 @@ class CalibrationController:
         if snapshot.belt_printer:
             raise CalibrationError("error.belt")
         overrides = message.get("overrides")
-        values, errors = resolve_fields(self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {})
+        resolved = resolve_fields(self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {})
+        values, errors = resolved.values, resolved.errors
         if errors:
             self.post_message({"type": "errors", "items": [self.localized_error(error, catalog) for error in errors]})
             return
@@ -410,7 +411,7 @@ class CalibrationController:
         else:
             self.post_message({"type": "status", "message": format_message(catalog, "result.ready", path=path)})
 
-    def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
+    def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Calculate a job from validated configuration and its source profile."""
         raise NotImplementedError
 

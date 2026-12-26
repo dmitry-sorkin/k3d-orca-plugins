@@ -1,5 +1,6 @@
 """Read locale preferences and the built-in JSON catalogs shipped in the wheel."""
 
+from typing import Any
 import json
 import re
 from pathlib import Path
@@ -14,7 +15,7 @@ def normalize_locale(tag: str) -> str:
     return tag.replace("_", "-").lower()
 
 
-def host_locale(host: object, webview_locale: str | None) -> tuple[str, str]:
+def host_locale(host: Any, webview_locale: str | None) -> tuple[str, str]:
     """Return the locale and the message key that labels its source.
 
     Prefer the running Orca UI language from app_info, then the older

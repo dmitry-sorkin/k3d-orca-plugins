@@ -1,0 +1,10 @@
+from . import ExecutionResult
+
+class Step:
+    psGCodePostProcess: Step
+class SlicingPipelineContext:
+    step: Step
+    gcode_path: str
+class SlicingPipelineCapabilityBase:
+    def get_name(self) -> str: ...
+    def execute(self, ctx: SlicingPipelineContext) -> ExecutionResult: ...

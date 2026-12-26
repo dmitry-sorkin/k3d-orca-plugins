@@ -1,8 +1,8 @@
 """Describe retraction test fields, defaults, and Orca override validation."""
 
+from ..common.forms import CalibrationInputs, ValidatedFields, Values
 from ..common.firmware import FIRMWARES
 from ..common.forms import Field
-from ..common.geometry import Bed
 from .domain.calibration import Settings
 
 
@@ -43,10 +43,36 @@ FIELDS = (
 """Stable field IDs grouped by test, profile and machine G-code."""
 
 
-def settings_and_bed(values: dict[str, object]) -> tuple[Settings, Bed]:
-    """Separate validated placement inputs and resolve the optional fixed PA."""
-    options = dict(values)
-    bed = Bed(options.pop("bed_polygon"), options.pop("bed_exclusions"))
-    if not options.pop("apply_pressure_advance"):
-        options["pressure_advance"] = None
-    return Settings(**options), bed
+def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
+    fields = ValidatedFields(values)
+    settings = Settings(
+        firmware=fields.get("firmware", str),
+        printable_height_mm=fields.get("printable_height_mm", float),
+        relative_extrusion=fields.get("relative_extrusion", bool),
+        z_offset_mm=fields.get("z_offset_mm", float),
+        travel_speed_mm_s=fields.get("travel_speed_mm_s", float),
+        filament_diameter_mm=fields.get("filament_diameter_mm", float),
+        nozzle_temperature_c=fields.get("nozzle_temperature_c", int),
+        bed_temperature_c=fields.get("bed_temperature_c", int),
+        chamber_temperature_c=fields.get("chamber_temperature_c", int),
+        fan_percent=fields.get("fan_percent", int),
+        flow_percent=fields.get("flow_percent", float),
+        layer_height_mm=fields.get("layer_height_mm", float),
+        outer_wall_line_width_mm=fields.get("outer_wall_line_width_mm", float),
+        first_layer_line_width_mm=fields.get("first_layer_line_width_mm", float),
+        print_speed_mm_s=fields.get("print_speed_mm_s", float),
+        first_layer_speed_mm_s=fields.get("first_layer_speed_mm_s", float),
+        acceleration_mm_s2=fields.get("acceleration_mm_s2", float),
+        pressure_advance=fields.get("pressure_advance", float) if fields.get("apply_pressure_advance", bool) else None,
+        retract_length_bottom_mm=fields.get("retract_length_bottom_mm", float),
+        retract_length_top_mm=fields.get("retract_length_top_mm", float),
+        retract_speed_bottom_mm_s=fields.get("retract_speed_bottom_mm_s", float),
+        retract_speed_top_mm_s=fields.get("retract_speed_top_mm_s", float),
+        segment_count=fields.get("segment_count", int),
+        segment_height_mm=fields.get("segment_height_mm", float),
+        tower_spacing_mm=fields.get("tower_spacing_mm", float),
+        hard_mode=fields.get("hard_mode", bool),
+        start_gcode=fields.get("start_gcode", str),
+        end_gcode=fields.get("end_gcode", str),
+    )
+    return CalibrationInputs(settings, fields.bed())

@@ -1,9 +1,11 @@
 """Describe the fields and defaults of the volumetric-flow test."""
 
+from ..common.profiles import OrcaSnapshot
+from ..common.forms import ResolvedFields
+from typing import Any
+from ..common.forms import CalibrationInputs, ValidatedFields, Values
 from ..common.forms import Field, field_schema as serialize_fields, resolve_fields as resolve_calibration_fields
 from .domain.calibration import Settings
-from .domain.errors import CalibrationError
-from .domain.geometry import Bed
 from .gcode.firmware import FIRMWARES
 
 
@@ -45,26 +47,40 @@ FIELDS_BY_KEY = {field.key: field for field in FIELDS}
 
 
 
-def field_schema() -> list[dict[str, object]]:
+def field_schema() -> list[dict[str, Any]]:
     """Serialize the Max Flowrate form schema for the WebView."""
     return serialize_fields(FIELDS)
 
 
-def resolve_fields(orca_values: dict[str, tuple[object, str]],
-                   overrides: dict[str, object]) -> tuple[dict[str, object], list[CalibrationError]]:
+def resolve_fields(orca_values: dict[str, tuple[Any, str]],
+                   overrides: dict[str, Any]) -> ResolvedFields:
     """Apply manual values, Orca profile settings and Max Flowrate defaults."""
     return resolve_calibration_fields(FIELDS, orca_values, overrides)
 
 
-def settings_and_bed(values: dict[str, object], snapshot) -> tuple[Settings, Bed, bool]:
-    """Convert validated values to machine settings, a bed, and the Klipper mesh flag.
-
-    The machine start and end G-code are not form fields: they come straight
-    from the printer profile, so the form cannot drift away from the slicer.
-    """
-    options = dict(values)
-    bed = Bed(options.pop("bed_polygon"), options.pop("bed_exclusions"))
-    klipper_object_definition = options.pop("klipper_object_definition")
-    options["start_gcode"] = str((snapshot.values.get("start_gcode") or ("", ""))[0])
-    options["end_gcode"] = str((snapshot.values.get("end_gcode") or ("", ""))[0])
-    return Settings(**options), bed, klipper_object_definition
+def settings_and_bed(values: Values, snapshot: OrcaSnapshot) -> CalibrationInputs[Settings]:
+    fields = ValidatedFields(values)
+    settings = Settings(
+        nozzle_diameter_mm=fields.get("nozzle_diameter_mm", float),
+        filament_diameter_mm=fields.get("filament_diameter_mm", float),
+        z_offset_mm=fields.get("z_offset_mm", float),
+        nozzle_temperature_c=fields.get("nozzle_temperature_c", int),
+        bed_temperature_c=fields.get("bed_temperature_c", int),
+        chamber_temperature_c=fields.get("chamber_temperature_c", int),
+        print_speed_mm_s=fields.get("print_speed_mm_s", float),
+        travel_speed_mm_s=fields.get("travel_speed_mm_s", float),
+        start_flow_mm3_s=fields.get("start_flow_mm3_s", float),
+        end_flow_mm3_s=fields.get("end_flow_mm3_s", float),
+        flow_step_mm3_s=fields.get("flow_step_mm3_s", float),
+        filament_per_sample_mm=fields.get("filament_per_sample_mm", float),
+        retract_length_mm=fields.get("retract_length_mm", float),
+        retract_speed_mm_s=fields.get("retract_speed_mm_s", float),
+        deretract_speed_mm_s=fields.get("deretract_speed_mm_s", float),
+        relative_extrusion=fields.get("relative_extrusion", bool),
+        firmware_retraction=fields.get("firmware_retraction", bool),
+        acceleration_mm_s2=fields.get("acceleration_mm_s2", float),
+        firmware=fields.get("firmware", str),
+        start_gcode=str(snapshot.values.get("start_gcode", ("", ""))[0]),
+        end_gcode=str(snapshot.values.get("end_gcode", ("", ""))[0]),
+    )
+    return CalibrationInputs(settings, fields.bed(), fields.get("klipper_object_definition", bool))

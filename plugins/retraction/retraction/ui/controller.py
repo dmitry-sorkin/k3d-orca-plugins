@@ -1,5 +1,6 @@
 """Connect the retraction tower to the shared Orca Pages form."""
 
+from ...common.compat import override
 from collections.abc import Callable
 from dataclasses import replace
 from math import isfinite
@@ -8,6 +9,7 @@ from typing import Any
 
 import orca
 
+from ...common.forms import Values
 from ...common.assets import CALIBRATION_VIEW
 from ...common.calibrator import CalibrationController, CalibrationOutput, ResultTable
 from ...common.errors import CalibrationError
@@ -37,13 +39,17 @@ class RetractionController(CalibrationController):
     def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession | None = None) -> None:
         super().__init__(post_message, SESSION if session is None else session)
 
+    @override
     def current_snapshot(self) -> OrcaSnapshot:
         """Read the tool chosen on the page instead of the mapped one."""
         return read_retraction_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
 
-    def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
+    @override
+    def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Return actual retraction values for every segment from bottom to top."""
-        settings, bed = settings_and_bed(values)
+        inputs = settings_and_bed(values)
+        settings = inputs.settings
+        bed = inputs.bed
         if settings.pressure_advance is not None and settings.firmware == "rrf" and snapshot.tool_index != 0:
             raise CalibrationError("error.rrf_tool", "apply_pressure_advance")
         workspace = resolve_workspace(snapshot, bed, settings.printable_height_mm)

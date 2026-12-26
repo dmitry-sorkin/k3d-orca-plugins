@@ -1,5 +1,6 @@
 """Test workbook equivalence and safe Orca project round trips."""
 
+from typing_extensions import override
 from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
@@ -15,6 +16,7 @@ import sys
 
 class AccuracyTests(TestCase):
     @classmethod
+    @override
     def setUpClass(cls):
         package = Path(__file__).resolve().parents[1]
         build = runpy.run_path(str(package.parents[1] / "tools" / "build_wheel.py"))["build"]
@@ -62,7 +64,7 @@ class AccuracyTests(TestCase):
 
     def test_workbook_example_distinguishes_contour_delta_from_final_orca_value(self):
         values = (14.99, 14.96, 29.99, 99.77, 144.67, 14.94, 14.95, 29.96, 99.9, 144.9)
-        readings = {row.code: value for row, value in zip(self.calc.DIMENSIONS, values)}
+        readings = {row.code: value for row, value in zip(self.calc.DIMENSIONS, values, strict=True)}
         sheet, sheet_prediction = self.calc.calculate(readings, "absolute", True)
         orca, orca_prediction = self.calc.calculate(readings, "absolute", True, -0.007)
         self.assertAlmostEqual(sheet.contour_mm, 0.0065530275768)
@@ -114,7 +116,7 @@ class AccuracyTests(TestCase):
             self.assertEqual(storage.run(key), run)
 
     @staticmethod
-    def write_project(path, test_model=False):
+    def write_project(path: Path, test_model: bool=False):
         """Construct an Orca-shaped archive with one test or three print instances."""
         transforms = ['<item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 100 15"/>']
         name = "k3d_accuracy_test_v8.stl" if test_model else "cube.stl"

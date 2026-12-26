@@ -1,5 +1,6 @@
 """Connect Max Flowrate planning and rendering to the Orca calculator wizard."""
 
+from ...common.compat import override
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,9 +10,9 @@ import webbrowser
 import orca
 
 from ...common.wizard import WizardController
+from ...common.forms import Values
 from ...common.assets import CalculatorView
-from ...common.calibrator import CalibrationController, CalibrationOutput, ResultTable
-from ...common.errors import CalibrationError
+from ...common.calibrator import CalibrationOutput, ResultTable
 from ...common.orca_workspace import resolve_workspace
 from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
@@ -62,6 +63,7 @@ class MaxFlowrateController(WizardController):
         """One-based filament slot of the chosen tool, filled by build_output."""
 
     @staticmethod
+    @override
     def get_ui() -> str:
         """Assemble the wizard page from this calibrator's packaged assets."""
         return VIEW.document()
@@ -69,6 +71,7 @@ class MaxFlowrateController(WizardController):
     # --- preparation checks -------------------------------------------------
 
     @staticmethod
+    @override
     def plate_has_only_placeholder() -> bool:
         """Tell whether the project contains only our own calibration frame."""
         try:
@@ -76,7 +79,7 @@ class MaxFlowrateController(WizardController):
         except Exception:  # noqa: BLE001 - the host may be between projects
             return False
         return bool(objects) and all(
-            str(getattr(item, "name", "")).startswith("k3d_max_flowrate_") for item in objects
+            getattr(item, "name", "").startswith("k3d_max_flowrate_") for item in objects
         )
 
     def report_preparation(self, message: dict[str, Any]) -> None:
@@ -100,6 +103,7 @@ class MaxFlowrateController(WizardController):
         })
 
 
+    @override
     def on_message(self, message: Any) -> None:
         """Answer the wizard checks, then defer everything else to the base."""
         if isinstance(message, dict) and not message.get("poll"):
@@ -133,7 +137,8 @@ class MaxFlowrateController(WizardController):
                 return
         super().on_message(message)
 
-    def open_support(self, site: object) -> None:
+    @override
+    def open_support(self, site: Any) -> None:
         """Open one of the fixed project-support pages in the system browser."""
         url = SUPPORT_URLS.get(site) if isinstance(site, str) else None
         if url is None:
@@ -213,10 +218,10 @@ class MaxFlowrateController(WizardController):
         if result is None:
             self.post_message({"type": "analysis_load", "ok": False, "cancelled": True})
             return
-        path, content = result
-        self.post_message({"type": "analysis_load", "ok": True, "path": path, "content": content})
+        self.post_message({"type": "analysis_load", "ok": True, "path": result.path, "content": result.content})
 
-    def on_lifecycle_event(self, event: object, context: object) -> None:
+    @override
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Refresh the preparation indicator on any lifecycle change."""
         try:
             self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
@@ -226,9 +231,13 @@ class MaxFlowrateController(WizardController):
 
     # --- calculation and publishing -----------------------------------------
 
-    def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
+    @override
+    def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Plan, render and tabulate the flow steps that fit the print bed."""
-        settings, bed, object_definition = settings_and_bed(values, snapshot)
+        inputs = settings_and_bed(values, snapshot)
+        settings = inputs.settings
+        bed = inputs.bed
+        object_definition = inputs.klipper_object_definition
         workspace = resolve_workspace(snapshot, bed)
         plan = make_plan(settings, workspace.bed)
         # The slicer writes the machine start and end G-code, so the plugin only
@@ -271,6 +280,7 @@ class MaxFlowrateController(WizardController):
                            workspace=workspace, tool_index=snapshot.tool_index,
                            tool_count=snapshot.tool_count)
 
+    @override
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
         """Arm the next slice, then put the placeholder model on the plate.
 

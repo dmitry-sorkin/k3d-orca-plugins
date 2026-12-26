@@ -1,5 +1,6 @@
 """Route calculator components through the catalog Orca Pages callback."""
 
+from ..common.compat import override
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -46,6 +47,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
         self.routes: dict[str, _Route] = {}
         self.active_route: _Route | None = None
 
+    @override
     def get_name(self) -> str:
         """Return the stable capability name for the collection tab."""
         return "K3D Kalibrators"
@@ -54,6 +56,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
         """Return the tab icon bundled with the plugin."""
         return str(Path(__file__).with_name("assets") / "kalibrators.svg")
 
+    @override
     def get_ui(self) -> str:
         """Bundle inactive calculator templates and mount functions into the catalog."""
         templates = "\n".join(calibrator.view.template(key) for key, calibrator in CALIBRATORS.items())
@@ -94,6 +97,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
         self.active_route = route
         self.post_message({"type": "route", "key": key, "route_id": route.id})
 
+    @override
     def on_message(self, message: Any) -> None:
         """Serve catalog choices, navigation, and messages for the active route.
 
@@ -140,7 +144,8 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
                 ACCURACY_NOTIFICATIONS.remember_locale(payload.get("webview_locale"))
             self.active_route.controller.on_message(payload)
 
-    def on_lifecycle_event(self, event: object, context: object) -> None:
+    @override
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Observe slices across tabs and keep project and WebView calls on the UI thread."""
         self.pa_preview.on_lifecycle_event(event, context)
         if threading.current_thread() is not threading.main_thread():
@@ -155,6 +160,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             if callback is not None:
                 callback(event, context)
 
+    @override
     def on_unload(self) -> None:
         """Release every opened calculator when Orca unloads the collection page."""
         self.close_routes()

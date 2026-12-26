@@ -1,5 +1,6 @@
 """Render K3D retraction towers in Orca Preview's G-code dialect."""
 
+from itertools import pairwise
 from math import hypot
 
 from ...common.extrusion import RectangularBead
@@ -36,7 +37,7 @@ def travel_to(writer: MotionWriter, point: Point, segment: Segment, travel_speed
 
 def follow_path(writer: MotionWriter, path: Path, bead: RectangularBead) -> None:
     """Print a path from its current start. Short connectors move without E."""
-    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+    for (x0, y0), (x1, y1) in pairwise(path):
         has_extrusion = hypot(x1 - x0, y1 - y0) > MIN_PRINT_MOVE_MM
         writer.move(x=x1, y=y1, speed_mm_s=bead.speed_mm_s, bead=bead if has_extrusion else None)
 

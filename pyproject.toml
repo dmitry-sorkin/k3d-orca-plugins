@@ -6,6 +6,10 @@ name = "k3d-development"
 version = "0"
 requires-python = ">=3.11"
 
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
+
 [dependency-groups]
 dev = [
     "complexipy",
@@ -18,6 +22,7 @@ dev = [
     "pyrefly==1.5.3",
     "pytest",
     "ruff==0.17.8",
+    "typing-extensions>=4.12",
     "typos",
 ]
 audit = ["pip-audit", "zizmor"]
@@ -25,3 +30,40 @@ audit = ["pip-audit", "zizmor"]
 [tool.pytest.ini_options]
 testpaths = ["plugins", "tests"]
 addopts = "--strict-markers --strict-config"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["build", "node_modules"]
+
+[tool.ruff.per-file-target-version]
+"tools/**/*.py" = "py311"
+"**/tests/**/*.py" = "py311"
+"**/hatch_build.py" = "py311"
+
+[tool.ruff.format]
+line-ending = "lf"
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = [
+    "E4", "E7", "E9", "F", "I", "UP", "B", "C4", "SIM", "PIE", "RUF", "PGH",
+    "PLE", "PLW", "BLE", "S", "YTT", "T10", "A", "ARG", "ASYNC", "DTZ", "EXE",
+    "FA", "FLY", "FURB", "G", "ICN", "LOG", "N", "PERF", "PTH", "RET", "RSE",
+    "SLOT", "T20", "TC", "TRY004", "ANN", "C901", "PLR0911", "PLR0912", "PLR0915",
+]
+# Dynamic host and WebView boundaries accept Any. Pyrefly checks implicit Any.
+ignore = ["ANN401"]
+unfixable = ["F401"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "ANN", "ARG", "C901", "PLR0911", "PLR0912", "PLR0915"]
+"tools/*.py" = ["T201"]
+"**/*.pyi" = ["ARG"]
+
+[tool.pyrefly]
+preset = "strict"
+python-version = "3.10"
+search-path = ["typings", "tools"]
+project-includes = ["plugins", "tools", "tests", "typings"]
+project-excludes = ["build", "node_modules", ".venv"]

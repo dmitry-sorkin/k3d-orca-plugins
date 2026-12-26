@@ -1,5 +1,6 @@
 """Fit axis-aligned test footprints inside printable and exclusion polygons."""
 
+from itertools import pairwise
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -39,13 +40,13 @@ class Rectangle:
 
 def bounds(points: tuple[Point, ...], padding_mm: float) -> Rectangle:
     """Return an XY bounding box expanded by the bead radius."""
-    x, y = zip(*points)
+    x, y = zip(*points, strict=True)
     return Rectangle(min(x) - padding_mm, min(y) - padding_mm, max(x) + padding_mm, max(y) + padding_mm)
 
 
 def polygon_edges(points: Polygon) -> Iterator[tuple[Point, Point]]:
     """Iterate adjacent vertex pairs, closing the last edge back to the first."""
-    return zip(points, (*points[1:], points[0]))
+    return zip(points, (*points[1:], points[0]), strict=True)
 
 
 def contains_point(points: Polygon, x: float, y: float) -> bool:
@@ -100,7 +101,7 @@ def contains_segment(polygon: Polygon, start: Point, end: Point) -> bool:
                                    for fraction in segment_crossings(start, end, *edge))})
     dx, dy = end[0] - start[0], end[1] - start[1]
     return all(contains_point(polygon, start[0] + dx * (left + right) / 2, start[1] + dy * (left + right) / 2)
-               for left, right in zip(fractions, fractions[1:]))
+               for left, right in pairwise(fractions))
 
 
 def touches_rectangle(polygon: Polygon, rectangle: Rectangle) -> bool:
@@ -117,7 +118,7 @@ def segment_touches_rectangle(start: Point, end: Point, rectangle: Rectangle) ->
     enter, leave = 0.0, 1.0
     for origin, target, lower, upper in zip(
         start, end, (rectangle.min_x, rectangle.min_y), (rectangle.max_x, rectangle.max_y)
-    ):
+, strict=True):
         delta = target - origin
         if delta == 0:
             if not lower <= origin <= upper:

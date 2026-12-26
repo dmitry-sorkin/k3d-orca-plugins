@@ -1,5 +1,6 @@
 """Register the K3D collection as the plugin's only Orca page."""
 
+from .common.compat import override
 import orca
 
 from .max_flowrate.pipeline import MaxFlowratePipeline
@@ -15,6 +16,7 @@ class K3DKalibratorsPlugin(orca.base):
     is not a tab: it completes an exported plate with the calibrator's body.
     """
 
+    @override
     def register_capabilities(self) -> None:
         """Register the collection page and the Max Flowrate slicing step.
 

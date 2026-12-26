@@ -1,5 +1,6 @@
 """Map the sibling calibrators into Orca's single importable package."""
 
+from typing_extensions import override
 import json
 import re
 import tomllib
@@ -13,6 +14,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 
 class CollectionHook(BuildHookInterface[BuilderConfig]):
+    @override
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
         root = Path(self.root)
         with (root / "pyproject.toml").open("rb") as source:
@@ -40,5 +42,6 @@ class CollectionHook(BuildHookInterface[BuilderConfig]):
         )
         files[str(stamp)] = "k3d_kalibrators/common/build_info.py"
 
+    @override
     def finalize(self, version: str, build_data: dict[str, Any], artifact_path: str) -> None:
         self.staging.cleanup()

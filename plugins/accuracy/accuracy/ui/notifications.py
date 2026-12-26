@@ -1,5 +1,6 @@
 """Check the live project and publish one Orca notification per set of discrepancies."""
 
+from typing import Any
 from math import cos, isclose, sin
 from pathlib import Path
 from uuid import uuid4
@@ -35,7 +36,7 @@ def _xy_metric(transform: tuple[float, ...]) -> tuple[float, float, float]:
     return xx * xx + xy * xy, yx * yx + yy * yy, xx * yx + xy * yy
 
 
-def _live_xy_metric(instance) -> tuple[float, float, float]:
+def _live_xy_metric(instance: "orca.host.ModelInstance") -> tuple[float, float, float]:
     rotation = getattr(instance, "rotation", None)
     rx, ry, rz = rotation() if callable(rotation) else (0, 0, 0)
     sx, sy, _ = instance.scaling_factor()
@@ -46,7 +47,7 @@ def _live_xy_metric(instance) -> tuple[float, float, float]:
                        sy * (cz * ty * tx - tz * cx), sy * (tz * ty * tx + cz * cx)))
 
 
-def _is_printable_part(volume) -> bool:
+def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
     """Filter modifier volumes on builds exposing their kind in the host API."""
     predicate = getattr(volume, "is_model_part", None)
     if callable(predicate):
@@ -66,19 +67,19 @@ class AccuracyNotifications:
     """
 
     def __init__(self) -> None:
-        self.last_warning = None
-        self.project_identity = None
-        self.expected = {}
-        self.receipt = None
+        self.last_warning: tuple[tuple[int, str], ...] | None = None
+        self.project_identity: tuple[str, int] | None = None
+        self.expected: dict[int,dict[str, Any]] = {}
+        self.receipt: dict[str, Any] | None = None
         self.receipt_checked = False
         self.webview_locale: str | None = None
 
-    def remember_locale(self, locale: object) -> None:
+    def remember_locale(self, locale: Any) -> None:
         """Keep a valid WebView locale for hosts without a native language API."""
         if isinstance(locale, str) and LOCALE_TAG.fullmatch(locale):
             self.webview_locale = locale
 
-    def on_lifecycle_event(self, event: object) -> None:
+    def on_lifecycle_event(self, event: Any) -> None:
         """Compare live state after project edits, without subscribing to slicing.
 
         Run inside an Orca callback for plugin storage access. Fail quietly

@@ -1,4 +1,5 @@
 """Shared plate, pipeline and pending-body checks for calibration wizards."""
+from .compat import override
 import json
 from collections.abc import Callable
 from typing import Any
@@ -72,6 +73,7 @@ class WizardController(CalibrationController):
                 pass
 
     @staticmethod
+    @override
     def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
         """Use short field-prefixed messages for numeric wizard input errors."""
         if error.key == "error.range":

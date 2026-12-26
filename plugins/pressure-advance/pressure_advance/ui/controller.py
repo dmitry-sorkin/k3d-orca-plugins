@@ -1,5 +1,8 @@
 """Guide the user through the five preparation steps of the Pressure Advance test."""
 
+from ...common.compat import override
+from collections.abc import Iterable
+from ...common.workspace import Workspace
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -11,13 +14,14 @@ from typing import Any
 import orca
 
 from ...common.wizard import WizardController
+from ...common.forms import Values
 from ...common.assets import CalculatorView
-from ...common.calibrator import CalibrationController, CalibrationNote, CalibrationOutput, ResultTable
+from ...common.calibrator import CalibrationNote, CalibrationOutput, ResultTable
 from ...common.errors import CalibrationError
 from ...common.firmware import pressure_advance_value
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
-from ...common.placeholder import name_token, write_placeholder
+from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca, queue_macos_3mf
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
@@ -54,7 +58,7 @@ def pa_model_name(settings: Settings) -> str:
     extra goal appends its own name and the range it sweeps, for example
     ``k3d_pa_0-0.1_d0.01_accel_500-2000``.
     """
-    count = max(1, int(settings.segment_count) - 1)
+    count = max(1, settings.segment_count - 1)
     step = (settings.pa_end - settings.pa_start) / count
     name = f"k3d_pa_{settings.pa_start:g}-{settings.pa_end:g}_d{step:g}"
     suffix = GOAL_SUFFIX.get(settings.goal)
@@ -103,10 +107,12 @@ class PressureAdvanceController(WizardController):
         self._pending_import: _PendingImport | None = None
 
     @staticmethod
+    @override
     def get_ui() -> str:
         """Assemble the wizard page from this calibrator's packaged assets."""
         return VIEW.document()
 
+    @override
     def current_snapshot(self) -> OrcaSnapshot:
         """Read the tool chosen on the page and its machine limits."""
         return read_pa_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
@@ -118,7 +124,8 @@ class PressureAdvanceController(WizardController):
         """Keep receiving ObjectAdded while another calculator is visible."""
         return self._pending_import is not None
 
-    def on_lifecycle_event(self, event: object, context: object) -> None:
+    @override
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Verify the macOS import before arming, then refresh the indicator."""
         if self._pending_import and event == orca.LifecycleEvent.ObjectAdded:
             self._finish_import(self._pending_import)
@@ -129,6 +136,7 @@ class PressureAdvanceController(WizardController):
             pass
         super().on_lifecycle_event(event, context)
 
+    @override
     def on_message(self, message: Any) -> None:
         """Handle the local preview preference and wizard checks before form actions."""
         if isinstance(message, dict):
@@ -154,7 +162,7 @@ class PressureAdvanceController(WizardController):
                 return
         super().on_message(message)
 
-    def _preview_preference(self, enabled: object) -> None:
+    def _preview_preference(self, enabled: Any) -> None:
         """Read the preference, or persist an explicit boolean and report the saved state."""
         flag = Path(orca.host.plugin.storage()) / AUTO_PREVIEW_FLAG
         failed = False
@@ -169,13 +177,17 @@ class PressureAdvanceController(WizardController):
 
     # --- calculation and publishing -----------------------------------------
 
+    @override
     def require_empty_project(self, catalog: dict[str, str]) -> bool:
         """Let confirm_ready report occupied plates through the wizard."""
         return True
 
-    def build_output(self, values: dict[str, object], snapshot: OrcaSnapshot) -> CalibrationOutput:
+    @override
+    def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Report segment coefficients and the actual settings of the four faces."""
-        settings, bed = settings_and_bed(values)
+        inputs = settings_and_bed(values)
+        settings = inputs.settings
+        bed = inputs.bed
         if settings.firmware == "rrf" and snapshot.tool_index != 0:
             raise CalibrationError("error.rrf_tool")
         workspace = resolve_workspace(snapshot, bed, settings.printable_height_mm)
@@ -206,7 +218,7 @@ class PressureAdvanceController(WizardController):
         def range_text(first: float, last: float) -> str:
             return f"{pressure_advance_value(first)}–{pressure_advance_value(last)}"
 
-        def list_text(values: object) -> str:
+        def list_text(values: Iterable[float]) -> str:
             return ", ".join(pressure_advance_value(value) for value in values)
 
         if settings.goal == Goal.SMOOTH_TIME:
@@ -255,11 +267,12 @@ class PressureAdvanceController(WizardController):
         return CalibrationOutput(self.body_gcode, prefix, sections, secondary=faces, notes=tuple(notes))
 
     @staticmethod
-    def render_test_body(settings: Settings, plan: Plan, workspace: Any, snapshot: OrcaSnapshot) -> str:
+    def render_test_body(settings: Settings, plan: Plan, workspace: Workspace, snapshot: OrcaSnapshot) -> str:
         """Render the motion that replaces the sliced model in an Orca export."""
         return render_body(settings, plan, tool_index=snapshot.tool_index, workspace=workspace,
                            tool_count=snapshot.tool_count)
 
+    @override
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
         """Place the placeholder. On macOS wait for the import before arming."""
         if not self.confirm_ready(catalog):

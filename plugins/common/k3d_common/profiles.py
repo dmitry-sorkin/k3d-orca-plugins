@@ -39,10 +39,10 @@ def at(value: Any, index: int) -> Any:
     entries = vector(value)
     if len(entries) > 1:
         return entries[index] if 0 <= index < len(entries) else None
-    return entries[0]
+    return entries[0] if entries else None
 
 
-def nullable_number_at(value: object, index: int) -> float | None:
+def nullable_number_at(value: Any, index: int) -> float | None:
     """Orca can serialize nullable material vectors as CSV with nil entries."""
     if isinstance(value, str):
         value = value.split(",")
@@ -55,7 +55,7 @@ def nullable_number_at(value: object, index: int) -> float | None:
         return None
 
 
-def orca_boolean(value: object) -> bool | None:
+def orca_boolean(value: Any) -> bool | None:
     """Orca bindings can expose a flag as a serialized config value."""
     if isinstance(value, str):
         value = value.strip().lower()
@@ -76,7 +76,7 @@ def machine_gcode(value: str | None) -> str | None:
     return re.sub(r'\\([nr\\"])', lambda escaped: escapes[escaped[1]], value)
 
 
-def points_from_config(value: object) -> list[list[float]]:
+def points_from_config(value: Any) -> list[list[float]]:
     """The bindings may return point tuples or the serialized XxY vector."""
     if isinstance(value, str):
         return [[float(coordinate) for coordinate in point.split("x")] for point in value.split(",")] if value.strip() else []
@@ -134,7 +134,7 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
     """
     cached_config = {}
 
-    def config(key):
+    def config(key: str) -> Any:
         if key not in cached_config:
             cached_config[key] = bundle.full_config_value(key)
         return cached_config[key]
@@ -179,11 +179,11 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
         tool_index = mapped_tool - 1 if 1 <= mapped_tool <= len(tool_diameters) else 0
     result = {}
 
-    def include(field, source, value):
+    def include(field: str, source: str, value: Any) -> None:
         if value is not None:
             result[field] = (value, source)
 
-    def first(field, sources, index=0, *, zero_means_inherit=False):
+    def first(field: str, sources: tuple[str, ...], index: int=0, *, zero_means_inherit: bool=False) -> None:
         for key in sources:
             value = at(config(key), index)
             if value is None or (zero_means_inherit and not value):
@@ -228,14 +228,14 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
     first("travel_speed_mm_s", ("travel_speed",), tool_index)
     first("acceleration_mm_s2", ("initial_layer_acceleration", "default_acceleration"), tool_index,
           zero_means_inherit=True)
-    for field, key in (("relative_extrusion", "use_relative_e_distances"),
+    for field_name, key in (("relative_extrusion", "use_relative_e_distances"),
                        ("firmware_retraction", "use_firmware_retraction")):
-        include(field, key, orca_boolean(config(key)))
+        include(field_name, key, orca_boolean(config(key)))
     first("filament_diameter_mm", ("filament_diameter",), filament_index)
     first("nozzle_temperature_c", ("nozzle_temperature_initial_layer", "nozzle_temperature"),
           filament_index, zero_means_inherit=True)
     first("chamber_temperature_c", ("chamber_temperature",), filament_index)
-    for field, key in (
+    for field_name, key in (
         ("retract_length_mm", "retraction_length"),
         ("retract_speed_mm_s", "retraction_speed"),
         ("deretract_speed_mm_s", "deretraction_speed"),
@@ -244,14 +244,14 @@ def read_snapshot(bundle: Any, tool_index: int | None = None, filament_index: in
         material_value = nullable_number_at(config(material_key), filament_index)
         # A material retraction length of zero means "use the printer value",
         # so it must not shadow the per-tool number read below.
-        if (field == "retract_length_mm" and requested_tool is not None and not slot_given
+        if (field_name == "retract_length_mm" and requested_tool is not None and not slot_given
                 and not material_value):
             material_value = None
-        include(field, material_key, material_value)
-        if field not in result:
-            first(field, (key,), tool_index)
-    for field, key in (("start_gcode", "machine_start_gcode"), ("end_gcode", "machine_end_gcode")):
-        include(field, key, machine_gcode(config(key)))
+        include(field_name, material_key, material_value)
+        if field_name not in result:
+            first(field_name, (key,), tool_index)
+    for field_name, key in (("start_gcode", "machine_start_gcode"), ("end_gcode", "machine_end_gcode")):
+        include(field_name, key, machine_gcode(config(key)))
     return OrcaSnapshot(result, printer_name, process.name, plate_name, tool_diameters,
                         filament_names, tool_index, filament_index,
                         orca_boolean(config("belt_printer")) is True, workspace_config, tool_count)

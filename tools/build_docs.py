@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -13,6 +13,10 @@ from build_wheel import build
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 """Location of the project sources and default documentation output."""
+
+
+def identity(cls: type) -> type:
+    return cls
 
 
 def build_docs(output: Path) -> None:
@@ -26,11 +30,12 @@ def build_docs(output: Path) -> None:
     import pdoc
     from pdoc import render
 
-    orca = ModuleType("orca")
-    orca.base = type("PluginBase", (), {})
-    orca.pages = SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {}))
-    orca.slicing = SimpleNamespace(SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}))
-    orca.plugin = lambda cls: cls
+    orca = SimpleNamespace(
+        base=type("PluginBase", (), {}),
+        pages=SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {})),
+        slicing=SimpleNamespace(SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {})),
+        plugin=identity,
+    )
 
     with TemporaryDirectory() as temporary_directory:
         temporary = Path(temporary_directory)

@@ -125,7 +125,7 @@ def write_placeholder(storage: str | Path, name: str, footprint: tuple[float, fl
         f'          <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles
     )
     model = MODEL_TEMPLATE.format(title=name, name=name, vertices=vertex_text, triangles=triangle_text)
-    settings = SETTINGS_TEMPLATE.format(name=name, extruder=max(1, int(extruder_slot)))
+    settings = SETTINGS_TEMPLATE.format(name=name, extruder=max(1, extruder_slot))
     # The object name may already end with .3mf: that tail is a marker the
     # slicer trims from the export name, so the file keeps one extension.
     stem = name[:-4] if name.lower().endswith(".3mf") else name

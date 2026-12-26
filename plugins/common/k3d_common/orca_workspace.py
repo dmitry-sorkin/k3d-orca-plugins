@@ -1,5 +1,6 @@
 """Resolve Orca's printable area, tool limits and collision-volume settings."""
 
+from typing import Any
 import re
 from math import inf, isfinite
 
@@ -66,7 +67,7 @@ def resolve_workspace(snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: flo
                                      tuple(dict.fromkeys(boundaries))), maximum_z_mm, config, tool_index)
 
 
-def workspace_from_config(bed: Bed, maximum_z_mm: float, config: dict, tool_index: int) -> Workspace:
+def workspace_from_config(bed: Bed, maximum_z_mm: float, config: dict[str, Any], tool_index: int) -> Workspace:
     """Add an Orca tool's printable polygon and collision volumes to a bed."""
     boundaries = list(bed.limiting_polygons_mm)
     try:

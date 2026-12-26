@@ -1,5 +1,7 @@
 """Check the packaged pages and the routing contract."""
 
+from typing import Any
+import tomllib
 import importlib
 import json
 from math import pi
@@ -17,20 +19,16 @@ from zipfile import ZipFile
 
 class PagesBase:
     def __init__(self):
-        self.messages = []
+        self.messages: list[dict[str, Any]] = []
 
-    def post_message(self, message):
+    def post_message(self, message: dict[str, Any]):
         self.messages.append(message)
 
 
 class CollectionTests(unittest.TestCase):
     def test_wheel_registers_only_pages_and_routes_messages_in_the_pages_callback(self):
         plugin_directory = Path(__file__).resolve().parents[1]
-        project_version = re.search(
-            r'^version = "([^"]+)"$',
-            (plugin_directory / "pyproject.toml").read_text(encoding="utf-8"),
-            re.MULTILINE,
-        ).group(1)
+        project_version = tomllib.loads((plugin_directory / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
         builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))["build"]
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
@@ -54,7 +52,7 @@ class CollectionTests(unittest.TestCase):
             registered_capabilities = []
             storage = Mock(return_value=directory)
 
-            def register_plugin(entrypoint):
+            def register_plugin(entrypoint: Any):
                 plugin_classes.append(entrypoint)
                 return entrypoint
 
@@ -252,7 +250,7 @@ class CollectionTests(unittest.TestCase):
                 # ObjectAdded may arm the original plan, once.
                 preview = importlib.import_module("k3d_kalibrators.common.preview")
 
-                def model(path=placeholder, slot=1):
+                def model(path: Path=placeholder, slot: int=1):
                     return SimpleNamespace(name=path.name, input_file=str(path), instance_count=lambda: 1,
                                            volume_count=lambda: 1, volume=lambda i: SimpleNamespace(extruder_id=lambda: slot))
 
@@ -457,7 +455,9 @@ class CollectionTests(unittest.TestCase):
                 # Valid JSON still uses the same polygon geometry validator as calculation.
                 flow_page.on_message(live_edit | {"key": "bed_polygon", "value": "[[0,0],[1,1],[0,1],[1,0]]",
                                                   "edit_id": 3})
-                self.assertEqual(flow_page.messages[-1]["error"]["key"], "error.polygon")
+                polygon_error = flow_page.messages[-1]["error"]
+                assert polygon_error is not None
+                self.assertEqual(polygon_error["key"], "error.polygon")
                 flow_page.on_message(live_edit | {"key": "bed_polygon", "value": "[[0,0],[220,0],[220,220],[0,220]]",
                                                   "edit_id": 4})
                 self.assertIsNone(flow_page.messages[-1]["error"])
@@ -563,7 +563,7 @@ class CollectionTests(unittest.TestCase):
                     {"name": "Cube", "transform": [1.02, 0, 0, 0, 1.03, 0, 0, 0, 1, 10, 20, 15], "contour": 0},
                 ]})
 
-                def export_marked_project(path):
+                def export_marked_project(path: Path):
                     with ZipFile(path, "w") as archive:
                         archive.writestr("3D/3dmodel.model", f'<model><metadata name="K3DAccuracyReceipt">{marker}'
                                          '</metadata><resources/></model>')

@@ -5,6 +5,7 @@ contour correction grows each outer edge. Beam widths are measured across
 the named beam and therefore belong to the other axis.
 """
 
+from typing import Any
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from math import fsum, isfinite
@@ -66,7 +67,7 @@ class Correction:
         return rounded
 
 
-def measurements(values: Mapping) -> dict[str, float]:
+def measurements(values: Mapping[str, Any]) -> dict[str, float]:
     """Parse all ten positive finite lengths, accepting a decimal comma."""
     parsed = {}
     for dimension in DIMENSIONS:
@@ -139,7 +140,7 @@ def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
             raise CalibrationError("error.correction_range")
         try:
             mean_ratio = fsum(values[item.code] / reference * weight
-                              for item, reference, weight in zip(dimensions, references, weights))
+                              for item, reference, weight in zip(dimensions, references, weights, strict=True))
         except OverflowError as error:
             raise CalibrationError("error.correction_range") from error
         if not isfinite(mean_ratio) or mean_ratio <= 0:

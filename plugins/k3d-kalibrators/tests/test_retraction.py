@@ -1,5 +1,7 @@
 """Check the retraction sweep from the packaged plugin and the original tower geometry."""
 
+from typing import Any
+from typing_extensions import override
 from dataclasses import replace
 import importlib
 from pathlib import Path
@@ -15,6 +17,7 @@ from zipfile import ZipFile
 
 class RetractionTests(unittest.TestCase):
     @classmethod
+    @override
     def setUpClass(cls):
         directory = Path(__file__).resolve().parents[1]
         builder = runpy.run_path(str(directory.parents[1] / "tools" / "build_wheel.py"))["build"]
@@ -41,12 +44,14 @@ class RetractionTests(unittest.TestCase):
             "printable_height_mm": 250, "nozzle_temperature_c": 210, "bed_temperature_c": 60,
             "start_gcode": "G28\nM109 S$HOTTEMP", "end_gcode": "M104 S0",
         }
-        values, errors = cls.forms.resolve_fields(cls.parameters.FIELDS, {}, cls.profile)
+        resolved = cls.forms.resolve_fields(cls.parameters.FIELDS, {}, cls.profile)
+        values, errors = resolved.values, resolved.errors
         if errors:
             raise AssertionError([error.key for error in errors])
-        cls.settings, cls.bed = cls.parameters.settings_and_bed(values)
+        inputs = cls.parameters.settings_and_bed(values)
+        cls.settings, cls.bed = inputs.settings, inputs.bed
 
-    def render(self, settings):
+    def render(self, settings: Any):
         plan = self.domain.make_plan(settings, self.bed)
         return self.renderer.generate_gcode(settings, plan, tool_index=0, filament_index=0)
 
@@ -95,8 +100,8 @@ class RetractionTests(unittest.TestCase):
                     first_pair = re.findall(r"^G1 E(-?[\d.]+) F1800\.000$", gcode, re.M)[:2]
                     self.assertEqual(list(map(float, first_pair)), [-1, 1 if relative else 0])
                 deposited_prefix = r"^G1 X182\.500 E([\d.]+) F1800\.000$"
-                baseline = float(re.search(deposited_prefix, normal, re.M)[1])
-                reduced = float(re.search(deposited_prefix, low_flow, re.M)[1])
+                baseline = float(re.findall(deposited_prefix, normal, re.M)[0])
+                reduced = float(re.findall(deposited_prefix, low_flow, re.M)[0])
                 self.assertAlmostEqual(reduced / baseline, 0.8, places=5)
 
     def test_wide_wall_transition_is_a_travel(self):

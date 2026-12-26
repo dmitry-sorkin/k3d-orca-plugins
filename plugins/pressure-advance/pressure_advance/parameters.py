@@ -2,9 +2,9 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
+from ..common.forms import CalibrationInputs, ValidatedFields, Values
 from ..common.firmware import FIRMWARES
 from ..common.forms import Field
-from ..common.geometry import Bed
 from ..common.errors import CalibrationError
 from .domain.calibration import MAX_FAST_SPEED_MM_S, MIN_SPEED_DIFFERENCE_MM_S, Goal, Settings
 
@@ -62,25 +62,57 @@ GOAL_FIELDS = {
 """Map each experiment to its own bounds and units."""
 
 
-def settings_and_bed(values: dict[str, object]) -> tuple[Settings, Bed]:
-    """Build settings using only the bounds that belong to the selected goal."""
-    options = dict(values)
-    bed = Bed(options.pop("bed_polygon"), options.pop("bed_exclusions"))
-    goal = Goal(options.pop("goal"))
-    options["goal"] = goal
-    if float(options["fast_speed_mm_s"]) - float(options["slow_speed_mm_s"]) < MIN_SPEED_DIFFERENCE_MM_S:
-        raise CalibrationError("error.speed_difference", "slow_speed_mm_s",
-                               minimum=MIN_SPEED_DIFFERENCE_MM_S)
-    options["perimeter_count"] = 2
-    pa_step = Decimal(str(options.pop("pa_step")))
-    span = abs(Decimal(str(options["pa_end"])) - Decimal(str(options["pa_start"])))
+def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
+    fields = ValidatedFields(values)
+    goal = Goal(fields.get("goal", str))
+    if fields.get("fast_speed_mm_s", float) - fields.get("slow_speed_mm_s", float) < MIN_SPEED_DIFFERENCE_MM_S:
+        raise CalibrationError("error.speed_difference", "slow_speed_mm_s", minimum=MIN_SPEED_DIFFERENCE_MM_S)
+    pa_step = Decimal(str(values["pa_step"]))
+    span = abs(Decimal(str(values["pa_end"])) - Decimal(str(values["pa_start"])))
     segment_count = int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1
     if segment_count < 3:
         raise CalibrationError("error.pa_min_segments", "pa_step")
-    options["segment_count"] = segment_count
-    options["goal_start"], options["goal_end"] = (None, None)
-    for candidate, (start, end) in GOAL_FIELDS.items():
-        bounds = options.pop(start), options.pop(end)
-        if candidate == goal:
-            options["goal_start"], options["goal_end"] = bounds
-    return Settings(**options), bed
+    goal_start = goal_end = None
+    if goal in GOAL_FIELDS:
+        start, end = GOAL_FIELDS[goal]
+        goal_start = fields.get(start, float)
+        goal_end = fields.get(end, float)
+    settings = Settings(
+        firmware=fields.get("firmware", str),
+        nozzle_diameter_mm=fields.get("nozzle_diameter_mm", float),
+        z_offset_mm=fields.get("z_offset_mm", float),
+        travel_speed_mm_s=fields.get("travel_speed_mm_s", float),
+        relative_extrusion=fields.get("relative_extrusion", bool),
+        firmware_retraction=fields.get("firmware_retraction", bool),
+        klipper_object_definition=fields.get("klipper_object_definition", bool),
+        printable_height_mm=fields.get("printable_height_mm", float),
+        filament_diameter_mm=fields.get("filament_diameter_mm", float),
+        nozzle_temperature_c=fields.get("nozzle_temperature_c", int),
+        bed_temperature_c=fields.get("bed_temperature_c", int),
+        chamber_temperature_c=fields.get("chamber_temperature_c", int),
+        retract_length_mm=fields.get("retract_length_mm", float),
+        retract_speed_mm_s=fields.get("retract_speed_mm_s", float),
+        deretract_speed_mm_s=fields.get("deretract_speed_mm_s", float),
+        fan_percent=fields.get("fan_percent", int),
+        flow_percent=fields.get("flow_percent", float),
+        pa_start=fields.get("pa_start", float),
+        pa_end=fields.get("pa_end", float),
+        segment_count=segment_count,
+        slow_speed_mm_s=fields.get("slow_speed_mm_s", float),
+        fast_speed_mm_s=fields.get("fast_speed_mm_s", float),
+        acceleration_mm_s2=fields.get("acceleration_mm_s2", float),
+        smooth_time_s=fields.get("smooth_time_s", float),
+        perimeter_count=2,
+        goal=goal,
+        goal_start=goal_start,
+        goal_end=goal_end,
+        segment_height_mm=fields.get("segment_height_mm", float),
+        layer_height_limit_mm=fields.get("layer_height_limit_mm", float),
+        min_speed_delta_mm_s=fields.get("min_speed_delta_mm_s", float),
+        max_speed_delta_mm_s=fields.get("max_speed_delta_mm_s", float),
+        tower_width_mm=fields.get("tower_width_mm", float),
+        slow_line_length_mm=fields.get("slow_line_length_mm", float),
+        start_gcode=fields.get("start_gcode", str),
+        end_gcode=fields.get("end_gcode", str),
+    )
+    return CalibrationInputs(settings, fields.bed())

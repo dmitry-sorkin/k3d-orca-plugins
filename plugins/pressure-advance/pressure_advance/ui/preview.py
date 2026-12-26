@@ -1,6 +1,7 @@
 """Show the calibrated PA slice in a second, independent OrcaSlicer window."""
 
 import json
+from typing import Any
 import os
 from pathlib import Path
 import re
@@ -40,12 +41,12 @@ class PressureAdvancePreview:
 
     def __init__(self) -> None:
         self._slice: tuple[str, Path] | None = None
-        self._viewer: subprocess.Popen | None = None
+        self._viewer: subprocess.Popen[bytes] | None = None
 
-    def on_lifecycle_event(self, event: object, context: object) -> None:
+    def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Only copy values on the worker. Even reading the slice can prompt for permission."""
         events = getattr(orca, "LifecycleEvent", None)
-        if context is None or not hasattr(events, "GCodeExportFinished"):
+        if events is None or context is None or not hasattr(events, "GCodeExportFinished"):
             return
         if event in (events.SliceStarted, events.GCodeExportStarted, events.ProjectClosed, events.NewProject):
             self._slice = None

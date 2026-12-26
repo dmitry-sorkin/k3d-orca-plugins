@@ -5,6 +5,7 @@ the last three positions. Settings on an object are shared by all its copies.
 That is why an object with copies across plates is skipped as a unit.
 """
 
+from typing import Any, cast
 from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
@@ -32,6 +33,12 @@ class ProjectError(ValueError):
     """An unsupported or inconsistent project cannot be modified safely."""
 
 
+def _is_receipt(node: minidom.Node) -> bool:
+    # XML nodes can outlive a reload of the embedded Python modules.
+    return (node.nodeType == node.ELEMENT_NODE and node.nodeName == "metadata"
+            and cast("minidom.Element", node).getAttribute("name") == RECEIPT_MARKER)
+
+
 def metadata(element: ET.Element) -> dict[str, str]:
     """Read the immediate Orca key/value entries of one XML element."""
     return {item.attrib["key"]: item.attrib["value"] for item in element.findall("metadata")}
@@ -54,21 +61,21 @@ def project_receipt_id(path: Path) -> str | None:
     return None
 
 
-def single_filament_slot(object_slot: object, part_slots: Iterable[object]) -> int | None:
+def single_filament_slot(object_slot: Any, part_slots: Iterable[Any]) -> int | None:
     """Resolve the one-based filament slot of all printable parts, or mixed."""
     inherited = int(object_slot or 1) or 1
     assigned = {int(slot or 0) or inherited for slot in part_slots} or {inherited}
     return next(iter(assigned)) if len(assigned) == 1 else None
 
 
-def receipt_entry(entries: Iterable[dict], name: str, position: tuple) -> dict | None:
+def receipt_entry(entries: Iterable[dict[str, Any]], name: str, position: tuple[float, ...]) -> dict[str, Any] | None:
     """Match by name and placement even when Orca reassigns 3MF object IDs."""
-    matches = [row for row in entries if row["name"] == name and
-               all(isclose(a, b, abs_tol=0.005) for a, b in zip(position, row["transform"][9:]))]
+    matches = [row for row in entries if row["name"] == name and len(position) == 3 and len(row["transform"]) == 12 and
+               all(isclose(a, b, abs_tol=0.005) for a, b in zip(position, row["transform"][9:], strict=True))]
     return matches[0] if len(matches) == 1 else None
 
 
-def receipt_entry_id(entry: dict) -> str | tuple[str, int]:
+def receipt_entry_id(entry: dict[str, Any]) -> str | tuple[str, int]:
     """Identify a receipt row even if the native exporter changes its object ID."""
     return entry.get("id") or (entry["object_id"], entry["index"])
 
@@ -87,21 +94,21 @@ def scale_transform(transform: tuple[float, ...], correction: Correction) -> tup
             or min(correction.scale_x, correction.scale_y, *lengths) <= 0):
         raise ProjectError("transform")
     unit_axes = tuple(tuple(value / length for value in scaled[index:index + 3])
-                      for index, length in zip((0, 3, 6), lengths))
+                      for index, length in zip((0, 3, 6), lengths, strict=True))
     for first, second in ((0, 1), (0, 2), (1, 2)):
-        if abs(sum(a * b for a, b in zip(unit_axes[first], unit_axes[second]))) > 1e-7:
+        if abs(sum(a * b for a, b in zip(unit_axes[first], unit_axes[second], strict=True))) > 1e-7:
             raise ProjectError("rotation")
     return scaled
 
 
 def scale_values(transform: tuple[float, ...]) -> tuple[float, float, float]:
     """Return magnitudes of the three transformed local basis vectors."""
-    return tuple(hypot(*transform[index:index + 3]) for index in (0, 3, 6))
+    return hypot(*transform[:3]), hypot(*transform[3:6]), hypot(*transform[6:9])
 
 
-def same_scale(one: tuple, other: tuple) -> bool:
+def same_scale(one: tuple[float, ...], other: tuple[float, ...]) -> bool:
     """Compare saved and live dimensions accounting for 3MF rounding."""
-    return all(isclose(a, b, rel_tol=2e-6, abs_tol=1e-7) for a, b in zip(one, other))
+    return len(one)==len(other) and all(isclose(a, b, rel_tol=2e-6, abs_tol=1e-7) for a, b in zip(one, other, strict=True))
 
 
 @dataclass(frozen=True)
@@ -117,15 +124,19 @@ class Instance:
 class Project:
     """Read the two Orca XML documents and global settings of a project copy."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
         self.path = path
         with ZipFile(path) as archive:
             self.model = minidom.parseString(archive.read(MODEL))
             self.settings = ET.fromstring(archive.read(OBJECTS))
             self.config = json.loads(archive.read(CONFIG))
             resources = self.model.getElementsByTagName("resources")[0]
-            marker = next((node for node in self.model.documentElement.childNodes
-                           if node.nodeName == "metadata" and node.getAttribute("name") == RECEIPT_MARKER), None)
+            root = self.model.documentElement
+            if root is None:
+                raise ProjectError("missing model root")
+            self.root = root
+            marker = next((node for node in self.root.childNodes
+                           if _is_receipt(node)), None)
             self.receipt_id = None if marker is None else (marker.firstChild.nodeValue if marker.firstChild else "")
             self.geometry = PrintGeometry(path, resources, self.config)
             self.painted = set()
@@ -174,8 +185,8 @@ class Project:
         return single_filament_slot(metadata(obj).get("extruder"),
                                     (metadata(part).get("extruder") for part in printable_parts(obj)))
 
-    def plan(self, plate: int, slots: set[int], correction: Correction, receipt: dict | None = None,
-             *, tool_index: int = 0) -> tuple[list[dict], list[dict]]:
+    def plan(self, plate: int, slots: set[int], correction: Correction, receipt: dict[str, Any] | None = None,
+             *, tool_index: int = 0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return planned instance changes and skipped objects on this plate.
 
         A receipt records the original and expected scales of completed copies.
@@ -197,7 +208,8 @@ class Project:
                 if entry_key not in used:
                     matches[key] = match
                     used.add(entry_key)
-        changes, skipped = [], []
+        changes: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
         for object_id in dict.fromkeys(item.object_id for key, item in self.instances.items() if key in selected):
             obj = self.objects[object_id]
             items = [item for key, item in self.instances.items() if key in selected and item.object_id == object_id and item.printable]
@@ -231,10 +243,10 @@ class Project:
                 if previous:
                     # Undo only linear scaling. Retain placement and any current rotation.
                     factors = [base / corrected for base, corrected in
-                               zip(scale_values(previous["base"]), scale_values(previous["transform"]))]
+                               zip(scale_values(previous["base"]), scale_values(previous["transform"]), strict=True)]
                     if any(not isclose(factor, 1, abs_tol=1e-10) and not same_scale((actual,), (expected,))
                            for factor, actual, expected in
-                           zip(factors, scale_values(starting_transform), scale_values(previous["transform"]))):
+                           zip(factors, scale_values(starting_transform), scale_values(previous["transform"]), strict=True)):
                         reason = "changed"
                         break
                     starting_transform = tuple(value * factors[index // 3] if index < 9 else value
@@ -259,16 +271,16 @@ class Project:
                 changes.extend(proposed)
         return changes, skipped
 
-    def write(self, target: Path, changes: list[dict], *, receipt_id: str | None = None) -> None:
+    def write(self, target: Path, changes: list[dict[str, Any]], *, receipt_id: str | None = None) -> None:
         """Write a new project, invalidating cached slices and preserving geometry.
 
         Never edit the input path. Retain assembly translations and adjust its
         local scale by the same ratio as the corresponding build item.
         """
         if receipt_id is not None:
-            root = self.model.documentElement
+            root = self.root
             for node in list(root.childNodes):
-                if node.nodeName == "metadata" and node.getAttribute("name") == RECEIPT_MARKER:
+                if _is_receipt(node):
                     root.removeChild(node)
             marker = self.model.createElement("metadata")
             marker.setAttribute("name", RECEIPT_MARKER)

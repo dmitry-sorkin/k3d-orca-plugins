@@ -1,5 +1,6 @@
 """Report a calibration failure using a localized message key."""
 
+from typing import Any
 class CalibrationError(ValueError):
     """A translatable reason to stop planning, validation or rendering.
 
@@ -8,6 +9,6 @@ class CalibrationError(ValueError):
             specific input. Keyword arguments supply named translation tokens.
     """
 
-    def __init__(self, key: str, field: str | None = None, **values: object) -> None:
+    def __init__(self, key: str, field: str | None = None, **values: Any) -> None:
         super().__init__(key)
         self.key, self.field, self.values = key, field, values

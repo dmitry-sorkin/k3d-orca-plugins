@@ -1,5 +1,6 @@
 """Validate the compensated body of each instance in an Orca project."""
 
+from typing import Any
 from math import ceil, inf, isfinite, sqrt
 from pathlib import Path
 from xml.dom.minidom import Element
@@ -20,8 +21,9 @@ Point3 = tuple[float, float, float]
 def transform_point(transform: tuple[float, ...], vertex: Point3) -> Point3:
     """Apply the 3MF affine matrix, with its translation in the last three words."""
     x, y, z = vertex
-    return tuple(transform[i] * x + transform[i + 3] * y + transform[i + 6] * z + transform[i + 9]
-                 for i in range(3))
+    def coordinate(i: int) -> float:
+        return transform[i] * x + transform[i + 3] * y + transform[i + 6] * z + transform[i + 9]
+    return coordinate(0),coordinate(1),coordinate(2)
 
 
 class PrintGeometry:
@@ -32,7 +34,7 @@ class PrintGeometry:
     Orca lays out multiple beds in a square grid with a gap of 20% of bed size.
     """
 
-    def __init__(self, path: Path, resources: Element, config: dict) -> None:
+    def __init__(self, path: Path, resources: Element, config: dict[str, Any]) -> None:
         self.path = path
         self.resources = {node.getAttribute("id"): node for node in resources.getElementsByTagName("object")}
         self.config = config
@@ -47,10 +49,10 @@ class PrintGeometry:
                 mesh = root.find(f"./{{*}}resources/{{*}}object[@id='{int(object_id)}']/{{*}}mesh")
                 if mesh is None:
                     raise ValueError("Missing 3MF component mesh")
-                vertices = (tuple(float(vertex.attrib[axis]) for axis in "xyz")
+                vertices = ((float(vertex.attrib["x"]),float(vertex.attrib["y"]),float(vertex.attrib["z"]))
                             for vertex in mesh.findall("./{*}vertices/{*}vertex"))
             else:
-                vertices = (tuple(float(vertex.getAttribute(axis)) for axis in "xyz")
+                vertices = ((float(vertex.getAttribute("x")),float(vertex.getAttribute("y")),float(vertex.getAttribute("z")))
                             for vertex in self.resources[object_id].getElementsByTagName("vertex"))
             self.meshes[key] = tuple(vertices)
         return self.meshes[key]

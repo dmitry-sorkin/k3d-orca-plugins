@@ -27,9 +27,12 @@ TEMPERATURE_REFERENCE = re.compile(r"([a-z_]\w*)(?:\s*\[\s*(?:\d+|initial_extrud
 class TemplateTemperatures(Protocol):
     """Scalar temperatures read while expanding a machine G-code template."""
 
-    nozzle_temperature_c: int
-    bed_temperature_c: int
-    chamber_temperature_c: int
+    @property
+    def nozzle_temperature_c(self) -> int: ...
+    @property
+    def bed_temperature_c(self) -> int: ...
+    @property
+    def chamber_temperature_c(self) -> int: ...
 
 
 def render_template(template: str, settings: TemplateTemperatures, tool_index: int, filament_index: int,
@@ -44,7 +47,7 @@ def render_template(template: str, settings: TemplateTemperatures, tool_index: i
     CalibrationError associated with the source form field. A caller may
     supply additional K3D dollar tokens by uppercase name, including the $ prefix.
     """
-    def replacement(match):
+    def replacement(match: re.Match[str]) -> str:
         token = match.group()
         if extra_tokens and token.upper() in extra_tokens:
             return extra_tokens[token.upper()]

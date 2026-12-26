@@ -1,21 +1,22 @@
 """Persist a calculator's locale override and uploaded translations."""
 
+from typing import Any
 import json
 from pathlib import Path
 from typing import TypedDict
 import weakref
 
 
-_LANGUAGE_LISTENERS: "weakref.WeakSet[object]" = weakref.WeakSet()
+_LANGUAGE_LISTENERS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 """Live pages that should receive a language change made in another page."""
 
 
-def register_language_listener(listener: object) -> None:
+def register_language_listener(listener: Any) -> None:
     """Register a page controller for cross-calibrator locale updates."""
     _LANGUAGE_LISTENERS.add(listener)
 
 
-def notify_language_changed(source: object | None = None) -> None:
+def notify_language_changed(source: Any | None = None) -> None:
     """Refresh every other open page after a shared language change."""
     source_session = getattr(source, "session", None)
     for listener in list(_LANGUAGE_LISTENERS):
@@ -64,7 +65,7 @@ class TranslationPreferences:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             if (isinstance(saved, dict) and isinstance(saved.get("custom"), dict)
                     and isinstance(saved.get("language"), str)):
-                return saved
+                return {"language":saved["language"],"custom":saved["custom"]}
         except (OSError, ValueError):
             pass
         return self.defaults()

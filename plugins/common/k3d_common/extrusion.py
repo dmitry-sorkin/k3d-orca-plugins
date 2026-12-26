@@ -1,5 +1,6 @@
 """Extrusion cross-sections shared by the K3D calibration methods."""
 
+from .compat import override
 from dataclasses import dataclass
 from math import pi
 
@@ -25,6 +26,7 @@ class RectangularBead(Bead):
     deposition_factor: float = 1.0
 
     @property
+    @override
     def area_mm2(self) -> float:
         """Return commanded filament volume per millimeter of XY motion."""
         return self.width_mm * self.height_mm * self.deposition_factor

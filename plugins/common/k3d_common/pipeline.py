@@ -11,6 +11,7 @@ user's print profile stores, so a single stable name keeps saved profiles valid
 while new calibrators are added.
 """
 
+from .compat import override
 from pathlib import Path
 
 import orca
@@ -61,7 +62,8 @@ def find_pending_body() -> Path | None:
     except OSError:
         return None
     own_candidates = [path for path in own.parent.glob("*") if path.is_file() and path.name in BODY_NAMES]
-    return max([*own_candidates, *candidates], key=lambda item: item.stat().st_mtime, default=None)
+    bodies = [*own_candidates, *candidates]
+    return max(bodies, key=lambda item: item.stat().st_mtime) if bodies else None
 
 
 class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
@@ -72,11 +74,13 @@ class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
     saved profile keeps working until the user reselects the entry.
     """
 
+    @override
     def get_name(self) -> str:
         """Return the name the Slicing Pipeline setting lists."""
         return "K3D Kalibrators"
 
-    def execute(self, ctx):
+    @override
+    def execute(self, ctx: "orca.slicing.SlicingPipelineContext") -> "orca.ExecutionResult":
         """Splice the prepared body of the armed calibrator into the export."""
         self.log(f"step={ctx.step!r}")
         if str(ctx.step) != str(orca.slicing.Step.psGCodePostProcess):

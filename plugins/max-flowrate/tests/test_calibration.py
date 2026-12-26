@@ -1,5 +1,7 @@
 """Regression cases for the K3D geometry and the emitted machine state."""
 
+from typing import Any
+from typing_extensions import override
 from dataclasses import replace
 import base64
 import importlib
@@ -9,7 +11,7 @@ import re
 import runpy
 import sys
 import tempfile
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -23,7 +25,7 @@ _extracted = Path(_installation.name) / "installed"
 with ZipFile(_build(_plugin_directory.parent / "k3d-kalibrators", Path(_installation.name))) as archive:
     archive.extractall(_extracted)
 sys.path.insert(0, str(_extracted))
-_fake_orca = ModuleType("orca")
+_fake_orca = SimpleNamespace()
 _fake_orca.base = type("PluginBase", (), {})
 _fake_orca.plugin = lambda cls: cls
 _fake_orca.register_capability = lambda *arguments: None
@@ -74,7 +76,7 @@ BASE_SETTINGS = Settings(
 RECTANGULAR_BED = Bed(((0, 0), (235, 0), (235, 235), (0, 235)))
 
 
-def render(settings=BASE_SETTINGS, bed=RECTANGULAR_BED, object_definition=False):
+def render(settings: Any=BASE_SETTINGS, bed: Any=RECTANGULAR_BED, object_definition: bool=False):
     return generate_gcode(settings, make_plan(settings, bed), tool_index=0, filament_index=0,
                           klipper_object_definition=object_definition)
 
@@ -195,6 +197,7 @@ class Preset:
 
 
 class Bundle:
+    slicing_pipeline: str | list[str] | None = None
     def current_printer_preset(self):
         return Preset()
 
@@ -204,7 +207,7 @@ class Bundle:
     def current_filament_preset_names(self):
         return ["PLA", "PETG"]
 
-    def full_config_value(self, key):
+    def full_config_value(self, key: str):
         return {
             "nozzle_diameter": [0.4, 0.6], "filament_map": [1, 2], "gcode_flavor": "klipper",
             "curr_bed_type": "Textured PEI Plate", "textured_plate_temp_initial_layer": [55, 80],
@@ -221,7 +224,8 @@ class Bundle:
 class IntegrationContractTests(unittest.TestCase):
     def test_workspace_uses_the_stricter_profile_boundary_and_height(self):
         class LimitedBundle(Bundle):
-            def full_config_value(self, key):
+            @override
+            def full_config_value(self, key: str):
                 limits = {
                     "printable_height": 250,
                     "extruder_printable_height": "nil,25",
@@ -273,9 +277,10 @@ class IntegrationContractTests(unittest.TestCase):
                     writer.move(x=35, z=2, speed_mm_s=200)
 
     def test_rejects_a_self_crossing_manual_bed(self):
-        _, errors = resolve_fields(read_snapshot(Bundle()).values, {
+        resolved = resolve_fields(read_snapshot(Bundle()).values, {
             "bed_polygon": [[0, 0], [40, 40], [0, 50], [50, 0]],
         })
+        values, errors = resolved.values, resolved.errors
         self.assertEqual([(error.field, error.key) for error in errors], [("bed_polygon", "error.polygon")])
 
     def test_accepts_orca_encoded_manual_polygons(self):
@@ -350,7 +355,8 @@ class IntegrationContractTests(unittest.TestCase):
         self.assertEqual(snapshot.values["retract_length_mm"][0], 0)
         self.assertEqual(snapshot.values["retract_speed_mm_s"], (45, "filament_retraction_speed"))
         self.assertEqual(snapshot.values["deretract_speed_mm_s"], (0, "deretraction_speed"))
-        values, errors = resolve_fields(snapshot.values, {"nozzle_temperature_c": "245", "flow_step_mm3_s": "1,25"})
+        resolved = resolve_fields(snapshot.values, {"nozzle_temperature_c": "245", "flow_step_mm3_s": "1,25"})
+        values, errors = resolved.values, resolved.errors
         self.assertEqual(errors, [])
         self.assertEqual(values["nozzle_temperature_c"], 245)
         self.assertEqual(values["flow_step_mm3_s"], 1.25)
@@ -424,7 +430,7 @@ class IntegrationContractTests(unittest.TestCase):
                 def __init__(self):
                     self.responses = []
 
-                def post_message(self, response):
+                def post_message(self, response: Any):
                     self.responses.append(response)
 
             bundle = Bundle()
@@ -488,7 +494,7 @@ class IntegrationContractTests(unittest.TestCase):
             self.assertEqual(self.last_state(page)["tool_index"], 0)
 
     @staticmethod
-    def last_state(page):
+    def last_state(page: Any):
         """Return the newest state message a fake page received."""
         return next(message for message in reversed(page.responses) if message.get("type") == "state")
 
@@ -501,7 +507,8 @@ class IntegrationContractTests(unittest.TestCase):
                 temperature_c = 215
                 filament_tool_mapping = [2, 1]
 
-                def full_config_value(self, key):
+                @override
+                def full_config_value(self, key: str):
                     if key == "nozzle_temperature_initial_layer":
                         return [self.temperature_c, 235]
                     if key == "filament_map":
@@ -512,7 +519,7 @@ class IntegrationContractTests(unittest.TestCase):
                 def __init__(self):
                     self.responses = []
 
-                def post_message(self, response):
+                def post_message(self, response: Any):
                     self.responses.append(response)
 
             bundle = LiveBundle()
@@ -736,7 +743,7 @@ class IntegrationContractTests(unittest.TestCase):
                     self.assertEqual(page.responses[-1],
                                      {"type": "analysis_image_saved", "ok": True, "path": "C:/tmp/report.png"})
 
-                with patch.object(controller, "open_text_file", return_value=("C:/tmp/report.csv", "a,b")) as opened:
+                with patch.object(controller, "open_text_file", return_value=SimpleNamespace(path="C:/tmp/report.csv", content="a,b")) as opened:
                     page.on_message({"type": "load_analysis_csv", "title": "Load CSV"})
                     opened.assert_called_once_with("Load CSV")
                     self.assertEqual(page.responses[-1],

@@ -223,6 +223,8 @@ def make_plan(settings: Settings, bed: Bed, *,
         secondary = (0.0,) * 4
     else:
         precision = {Goal.ACCELERATION: 0, Goal.SMOOTH_TIME: PRESSURE_ADVANCE_DECIMAL_PLACES, Goal.FLOW: 3}[settings.goal]
+        if settings.goal_start is None or settings.goal_end is None:
+            raise CalibrationError("error.required", "goal")
         secondary = steps(settings.goal_start, settings.goal_end, 4, precision)
         if settings.goal_start != settings.goal_end and len(set(secondary)) != len(FACE_DIRECTIONS):
             raise CalibrationError("error.goal_resolution", "goal")

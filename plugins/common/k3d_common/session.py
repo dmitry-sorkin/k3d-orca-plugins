@@ -36,8 +36,8 @@ class CalibrationSession:
             if view is not origin:
                 view.post_message(message)
 
-    def edit_draft(self, origin: "CalibrationController", action: str, key: object, value: object,
-                   edit_id: object = None) -> None:
+    def edit_draft(self, origin: "CalibrationController", action: str, key: Any, value: Any,
+                   edit_id: Any = None) -> None:
         """Store a raw input edit, remove a single override, or reset the draft.
 
         Keep the raw text, including incomplete values, and report errors
@@ -52,11 +52,11 @@ class CalibrationSession:
             if field is None:
                 return
             if value is None:
-                self.draft.pop(key, None)
+                self.draft.pop(field.key, None)
             elif field.kind == "boolean" and type(value) is bool:
-                self.draft[key] = value
+                self.draft[field.key] = value
             elif field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000:
-                self.draft[key] = value
+                self.draft[field.key] = value
             else:
                 return
             self.draft_errors.pop(field.key, None)

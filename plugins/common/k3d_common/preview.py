@@ -1,11 +1,15 @@
 """Deliver local files to OrcaSlicer using platform-specific handlers."""
 
+from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-if sys.platform == "darwin":
+if TYPE_CHECKING:
+    from ctypes import CDLL, CFUNCTYPE, c_char_p, c_void_p
+elif sys.platform == "darwin":
     # A first import in the Pages callback can prompt for file access when
     # Python caches ctypes. Load it with the other plugin dependencies.
     try:
@@ -23,7 +27,7 @@ def orca_argument_list(*arguments: str) -> str:
     )
 
 
-def deliver_copydata(send_message, target_hwnd, copy_data_address):
+def deliver_copydata(send_message: Callable[..., int], target_hwnd: int, copy_data_address: int) -> None:
     """Send WM_COPYDATA and check whether Windows delivered it.
 
             The recipient may return zero after queuing an import. A failed
@@ -78,7 +82,7 @@ def _send_macos_message(arguments: str) -> None:
         raise RuntimeError("OrcaSlicer's local import handler is unavailable.")
 
     # objc_msgSend needs a fixed prototype for each selector on Apple Silicon.
-    def send(result, *types):
+    def send(result: Any, *types: Any) -> Callable[..., Any]:
         return CFUNCTYPE(result, pointer, pointer, *types)(("objc_msgSend", objc))
 
     def string(value: bytes) -> int:
@@ -116,7 +120,7 @@ def _linux_orca_executable() -> Path:
     return resolved
 
 
-def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen:
+def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen[bytes]:
     """Run a second host process with the same data directory and editor profiles."""
     if sys.platform.startswith("linux"):
         executable = _linux_orca_executable()
@@ -155,62 +159,63 @@ def open_in_current_orca(path: str | Path) -> None:
         return
     if sys.platform != "win32":
         raise RuntimeError("The automatic preview bridge is available on Windows and Linux.")
-    # Run on Windows from an Orca UI callback. Require one visible, unowned
-    # main window in the current process. Orca copies the request synchronously
-    # and opens it later using the normal import behaviour for the file type.
+    if sys.platform == "win32":
+        # Run on Windows from an Orca UI callback. Require one visible, unowned
+        # main window in the current process. Orca copies the request synchronously
+        # and opens it later using the normal import behaviour for the file type.
 
-    import ctypes
-    from ctypes import wintypes
+        import ctypes
+        from ctypes import wintypes
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    window_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows.argtypes = [window_callback, wintypes.LPARAM]
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
-    user32.GetWindow.restype = wintypes.HWND
-    user32.SendMessageTimeoutW.argtypes = [
-        wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-        wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
-    ]
-    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        window_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = [window_callback, wintypes.LPARAM]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetWindow.restype = wintypes.HWND
+        user32.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
 
-    class CopyData(ctypes.Structure):
-        _fields_ = [("kind", ctypes.c_size_t), ("size_bytes", wintypes.DWORD), ("data", ctypes.c_void_p)]
+        class CopyData(ctypes.Structure):
+            _fields_ = [("kind", ctypes.c_size_t), ("size_bytes", wintypes.DWORD), ("data", ctypes.c_void_p)]
 
-    candidates = []
-    current_process_id = os.getpid()
-    owner_window = 4  # GW_OWNER: omit Orca's owned dialogs and floating panels.
+        candidates = []
+        current_process_id = os.getpid()
+        owner_window = 4  # GW_OWNER: omit Orca's owned dialogs and floating panels.
 
-    @window_callback
-    def collect_window(hwnd, _):
-        process_id = wintypes.DWORD()
-        thread_id = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
-        if process_id.value != current_process_id or not user32.IsWindowVisible(hwnd):
+        @window_callback
+        def collect_window(hwnd: int, _: int) -> bool:
+            process_id = wintypes.DWORD()
+            thread_id = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+            if process_id.value != current_process_id or not user32.IsWindowVisible(hwnd):
+                return True
+            class_name = ctypes.create_unicode_buffer(256)
+            title = ctypes.create_unicode_buffer(512)
+            user32.GetClassNameW(hwnd, class_name, len(class_name))
+            user32.GetWindowTextW(hwnd, title, len(title))
+            if class_name.value == "wxWindowNR" and "orcaslicer" in title.value.lower() and not user32.GetWindow(hwnd, owner_window):
+                candidates.append((hwnd, thread_id))
             return True
-        class_name = ctypes.create_unicode_buffer(256)
-        title = ctypes.create_unicode_buffer(512)
-        user32.GetClassNameW(hwnd, class_name, len(class_name))
-        user32.GetWindowTextW(hwnd, title, len(title))
-        if class_name.value == "wxWindowNR" and "orcaslicer" in title.value.lower() and not user32.GetWindow(hwnd, owner_window):
-            candidates.append((hwnd, thread_id))
-        return True
 
-    user32.EnumWindows(collect_window, 0)
-    if len(candidates) != 1:
-        raise RuntimeError("The main OrcaSlicer window could not be identified uniquely.")
-    target_hwnd, target_thread_id = candidates[0]
-    get_thread_id = ctypes.WinDLL("kernel32").GetCurrentThreadId
-    get_thread_id.restype = wintypes.DWORD
-    if get_thread_id() != target_thread_id:
-        # Never synchronously call into another thread that could be waiting
-        # for the Python callback. The Pages message handler normally runs on UI.
-        raise RuntimeError("Open the preview from Orca's UI thread.")
+        user32.EnumWindows(collect_window, 0)
+        if len(candidates) != 1:
+            raise RuntimeError("The main OrcaSlicer window could not be identified uniquely.")
+        target_hwnd, target_thread_id = candidates[0]
+        get_thread_id = ctypes.WinDLL("kernel32").GetCurrentThreadId
+        get_thread_id.restype = wintypes.DWORD
+        if get_thread_id() != target_thread_id:
+            # Never synchronously call into another thread that could be waiting
+            # for the Python callback. The Pages message handler normally runs on UI.
+            raise RuntimeError("Open the preview from Orca's UI thread.")
 
-    payload = ctypes.create_unicode_buffer(orca_argument_list("orca-slicer.exe", str(path)))
-    copy_data = CopyData(1, ctypes.sizeof(payload), ctypes.addressof(payload))
-    # GUI_App receives this synchronously and posts the actual load event.
-    # The Python buffer can be released after the receiver copies the path.
-    deliver_copydata(user32.SendMessageTimeoutW, target_hwnd, ctypes.addressof(copy_data))
+        payload = ctypes.create_unicode_buffer(orca_argument_list("orca-slicer.exe", str(path)))
+        copy_data = CopyData(1, ctypes.sizeof(payload), ctypes.addressof(payload))
+        # GUI_App receives this synchronously and posts the actual load event.
+        # The Python buffer can be released after the receiver copies the path.
+        deliver_copydata(user32.SendMessageTimeoutW, target_hwnd, ctypes.addressof(copy_data))

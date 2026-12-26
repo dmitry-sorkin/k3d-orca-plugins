@@ -19,20 +19,33 @@ def commanded_speed_mm_s(speed_mm_s: float) -> float:
     return float(feedrate_word(speed_mm_s)[1:]) / 60
 
 
+def _extrusion_length(x: float | None, y: float | None, end_x: float | None, end_y: float | None) -> float:
+    if x is None or y is None or end_x is None or end_y is None:
+        raise CalibrationError("error.motion_coordinate")
+    return hypot(end_x - x, end_y - y)
+
+
+
 class MotionSettings(Protocol):
     """Machine settings consumed by the shared G-code motion writer."""
 
-    filament_diameter_mm: float
-    relative_extrusion: bool
+    @property
+    def filament_diameter_mm(self) -> float: ...
+    @property
+    def relative_extrusion(self) -> bool: ...
 
 
 class FixedRetractionSettings(MotionSettings, Protocol):
     """Constant retract and recovery settings for the flow and PA tests."""
 
-    firmware_retraction: bool
-    retract_length_mm: float
-    retract_speed_mm_s: float
-    deretract_speed_mm_s: float
+    @property
+    def firmware_retraction(self) -> bool: ...
+    @property
+    def retract_length_mm(self) -> float: ...
+    @property
+    def retract_speed_mm_s(self) -> float: ...
+    @property
+    def deretract_speed_mm_s(self) -> float: ...
     """Recovery speed in mm/s. Zero inherits the effective retract speed."""
 
 
@@ -79,24 +92,27 @@ class MotionWriter:
         previous = self.position_xyz_mm
         formatted = tuple(None if value is None else f"{value:.3f}" for value in target)
         last_command = self.commanded_xyz_mm
-        commanded = tuple(old if value is None else float(value) for old, value in zip(last_command, formatted))
+        cx, cy, cz = (old if value is None else float(value) for old, value in zip(last_command, formatted, strict=True))
+        commanded = (cx, cy, cz)
         if any(value is not None and not isfinite(value) for value in commanded):
             raise CalibrationError("error.motion_coordinate")
         if commanded[2] is not None and commanded[2] <= 0:
             raise CalibrationError("error.motion_zero_z", "z_offset_mm")
-        coordinates = [axis + word for axis, word, new, old in zip("XYZ", formatted, commanded, last_command)
+        coordinates = [axis + word for axis, word, new, old in zip("XYZ", formatted, commanded, last_command, strict=True)
                        if word is not None and new != old]
         if coordinates and self.workspace is not None:
             self.workspace.validate_move(last_command, commanded, bead_radius_mm=bead.width_mm / 2 if bead else 0.0)
-        self.commanded_xyz_mm = commanded
-        self.position_xyz_mm = tuple(old if value is None else value for old, value in zip(previous, target))
-        if not coordinates:
-            return
-        if bead is not None:
-            end_x, end_y, _ = self.position_xyz_mm
-            segment_length_mm = hypot(end_x - previous[0], end_y - previous[1])
+        start_x, start_y, start_z = previous
+        end_x = start_x if x is None else x
+        end_y = start_y if y is None else y
+        if coordinates and bead is not None:
+            segment_length_mm = _extrusion_length(start_x, start_y, end_x, end_y)
             feed_filament_mm = segment_length_mm * bead.area_mm2 * self.deposition_factor / self.filament_area_mm2
             coordinates.append(self.extrusion_word(feed_filament_mm))
+        self.commanded_xyz_mm = commanded
+        self.position_xyz_mm = (end_x, end_y, start_z if z is None else z)
+        if not coordinates:
+            return
         # G1 F is expressed in mm/min; all speeds in the plan are mm/s.
         self.lines.append(f"G1 {' '.join(coordinates)} {feedrate_word(speed_mm_s)}")
 
