@@ -18,7 +18,13 @@ FIELDS = (
     Field("acceleration_mm_s2", "printer", "number", "mm/s²", 500, 50000, 5000),
     Field("relative_extrusion", "printer", "boolean", default=True),
     Field("firmware_retraction", "printer", "boolean", default=False),
-    Field("klipper_object_definition", "printer", "boolean", default=False, when=(("firmware", ("klipper",)),)),
+    Field(
+        "klipper_object_definition",
+        "printer",
+        "boolean",
+        default=False,
+        when=(("firmware", ("klipper",)),),
+    ),
     Field("filament_diameter_mm", "filament", "number", "mm", 0.1, 5, 1.75),
     Field("nozzle_temperature_c", "filament", "integer", "°C", 100, 500),
     Field("bed_temperature_c", "filament", "integer", "°C", 0, 150),
@@ -34,11 +40,46 @@ FIELDS = (
     Field("slow_speed_mm_s", "test", "number", "mm/s", 5, 500, 30),
     Field("fast_speed_mm_s", "test", "number", "mm/s", 5, MAX_FAST_SPEED_MM_S, 100),
     Field("smooth_time_s", "test", "number", "s", 0.005, 0.2, 0.04),
-    Field("goal", "test", "choice", default=Goal.NONE.value, choices=tuple(goal.value for goal in Goal)),
-    Field("smooth_start_s", "test", "number", "s", 0.005, 0.2, 0.02, when=(("goal", ("smooth_time",)),)),
-    Field("smooth_end_s", "test", "number", "s", 0.005, 0.2, 0.05, when=(("goal", ("smooth_time",)),)),
-    Field("acceleration_start_mm_s2", "test", "number", "mm/s²", 500, 50000, 1000, when=(("goal", ("acceleration",)),)),
-    Field("acceleration_end_mm_s2", "test", "number", "mm/s²", 500, 50000, 10000, when=(("goal", ("acceleration",)),)),
+    Field(
+        "goal",
+        "test",
+        "choice",
+        default=Goal.NONE.value,
+        choices=tuple(goal.value for goal in Goal),
+    ),
+    Field(
+        "smooth_start_s",
+        "test",
+        "number",
+        "s",
+        0.005,
+        0.2,
+        0.02,
+        when=(("goal", ("smooth_time",)),),
+    ),
+    Field(
+        "smooth_end_s", "test", "number", "s", 0.005, 0.2, 0.05, when=(("goal", ("smooth_time",)),)
+    ),
+    Field(
+        "acceleration_start_mm_s2",
+        "test",
+        "number",
+        "mm/s²",
+        500,
+        50000,
+        1000,
+        when=(("goal", ("acceleration",)),),
+    ),
+    Field(
+        "acceleration_end_mm_s2",
+        "test",
+        "number",
+        "mm/s²",
+        500,
+        50000,
+        10000,
+        when=(("goal", ("acceleration",)),),
+    ),
     Field("flow_start_mm3_s", "test", "number", "mm³/s", 1, 200, 5, when=(("goal", ("flow",)),)),
     Field("flow_end_mm3_s", "test", "number", "mm³/s", 1, 200, 20, when=(("goal", ("flow",)),)),
     Field("segment_height_mm", "advanced", "number", "mm", 1, 100, 3),
@@ -46,7 +87,16 @@ FIELDS = (
     Field("tower_width_mm", "advanced", "number", "mm", 10, 1000, 40),
     Field("slow_line_length_mm", "advanced", "number", "mm", 0.1, 1000, 2),
     Field("min_speed_delta_mm_s", "advanced", "number", "mm/s", 0, 1000, 20),
-    Field("max_speed_delta_mm_s", "advanced", "number", "mm/s", 10, 1000, 100, when=(("goal", ("flow",)),)),
+    Field(
+        "max_speed_delta_mm_s",
+        "advanced",
+        "number",
+        "mm/s",
+        10,
+        1000,
+        100,
+        when=(("goal", ("flow",)),),
+    ),
     Field("start_gcode", "machine_code", "code"),
     Field("end_gcode", "machine_code", "code"),
 )
@@ -63,8 +113,13 @@ GOAL_FIELDS = {
 def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
     fields = ValidatedFields(values)
     goal = Goal(fields.get("goal", str))
-    if fields.get("fast_speed_mm_s", float) - fields.get("slow_speed_mm_s", float) < MIN_SPEED_DIFFERENCE_MM_S:
-        raise CalibrationError("error.speed_difference", "slow_speed_mm_s", minimum=MIN_SPEED_DIFFERENCE_MM_S)
+    if (
+        fields.get("fast_speed_mm_s", float) - fields.get("slow_speed_mm_s", float)
+        < MIN_SPEED_DIFFERENCE_MM_S
+    ):
+        raise CalibrationError(
+            "error.speed_difference", "slow_speed_mm_s", minimum=MIN_SPEED_DIFFERENCE_MM_S
+        )
     pa_step = Decimal(str(values["pa_step"]))
     span = abs(Decimal(str(values["pa_end"])) - Decimal(str(values["pa_start"])))
     segment_count = int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1

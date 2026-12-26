@@ -22,23 +22,39 @@ class CollectionHook(BuildHookInterface[BuilderConfig]):
         files = build_data["force_include"]
         for name, directory in components.items():
             package = root / directory
-            if not re.fullmatch(r"[a-z_][a-z0-9_]*", name) or not (package / "__init__.py").is_file():
+            if (
+                not re.fullmatch(r"[a-z_][a-z0-9_]*", name)
+                or not (package / "__init__.py").is_file()
+            ):
                 raise ValueError(f"Invalid component package: {name}")
             target = Path("k3d_kalibrators") / name
             if (root / target).exists():
                 raise ValueError(f"Component would overwrite a package: {name}")
             for path in package.rglob("*"):
-                if path.is_file() and path.suffix in {".py", ".css", ".js", ".html", ".json", ".png", ".stl", ".svg"}:
+                if path.is_file() and path.suffix in {
+                    ".py",
+                    ".css",
+                    ".js",
+                    ".html",
+                    ".json",
+                    ".png",
+                    ".stl",
+                    ".svg",
+                }:
                     destination = (target / path.relative_to(package)).as_posix()
                     if destination != "k3d_kalibrators/common/build_info.py":
                         files[str(path.resolve())] = destination
 
         self.staging = TemporaryDirectory()
         stamp = Path(self.staging.name) / "build_info.py"
-        build_id = self.config.get("build-id") or datetime.now(UTC).astimezone().strftime("%d%m%Y%H%M")
+        build_id = self.config.get("build-id") or datetime.now(UTC).astimezone().strftime(
+            "%d%m%Y%H%M"
+        )
         stamp.write_text(
             f'"""Generated build stamp."""\n\nBUILD_ID = {json.dumps(build_id)}\n'
-            f'VERSION = "{self.metadata.version}"\n', encoding="utf-8", newline="\n"
+            f'VERSION = "{self.metadata.version}"\n',
+            encoding="utf-8",
+            newline="\n",
         )
         files[str(stamp)] = "k3d_kalibrators/common/build_info.py"
 

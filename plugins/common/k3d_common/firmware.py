@@ -22,15 +22,25 @@ class Firmware:
         """Return optional object metadata before the machine's start G-code."""
         return ()
 
-    def prepare_motion(self, acceleration_mm_s2: float, flow_percent: float = 100) -> tuple[str, ...]:
+    def prepare_motion(
+        self, acceleration_mm_s2: float, flow_percent: float = 100
+    ) -> tuple[str, ...]:
         """Initialize cooling and overrides. A zero acceleration keeps the start setting."""
-        acceleration = (f"M204 S{acceleration_mm_s2:g} ; Set test acceleration in mm/s^2",) if acceleration_mm_s2 else ()
+        acceleration = (
+            (f"M204 S{acceleration_mm_s2:g} ; Set test acceleration in mm/s^2",)
+            if acceleration_mm_s2
+            else ()
+        )
         return (
             "M107 ; Turn off part cooling for the calibration",
             *acceleration,
             "M220 S100 ; Reset the firmware feedrate multiplier",
-            f"M221 S{flow_percent:g} ; " + ("Reset the firmware extrusion multiplier"
-                                           if flow_percent == 100 else "Set the firmware extrusion multiplier"),
+            f"M221 S{flow_percent:g} ; "
+            + (
+                "Reset the firmware extrusion multiplier"
+                if flow_percent == 100
+                else "Set the firmware extrusion multiplier"
+            ),
         )
 
     def pressure_advance(self, coefficient: float) -> str:
@@ -79,11 +89,18 @@ class Klipper(Firmware):
         polygon = ",".join(f"[{x:.3f},{y:.3f}]" for x, y in (*corners, corners[0]))
         center_x = (area.min_x + area.max_x) / 2
         center_y = (area.min_y + area.max_y) / 2
-        return (f"EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={center_x:.3f},{center_y:.3f} POLYGON=[{polygon}]",)
+        return (
+            f"EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={center_x:.3f},{center_y:.3f} POLYGON=[{polygon}]",
+        )
 
 
 FIRMWARES = {"marlin": Marlin(), "klipper": Klipper(), "rrf": RepRapFirmware()}
 """Supported form IDs and their stateless command adapters."""
 
-ORCA_FIRMWARE_IDS = {"marlin": "marlin", "marlin2": "marlin", "klipper": "klipper", "reprapfirmware": "rrf"}
+ORCA_FIRMWARE_IDS = {
+    "marlin": "marlin",
+    "marlin2": "marlin",
+    "klipper": "klipper",
+    "reprapfirmware": "rrf",
+}
 """Map Orca gcode_flavor values to the form's stable adapter IDs."""

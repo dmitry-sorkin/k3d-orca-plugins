@@ -9,6 +9,7 @@ from .compat import override
 @dataclass(frozen=True)
 class Bead:
     """An extruded track with nominal width, layer height, and commanded XY speed."""
+
     width_mm: float
     height_mm: float
     speed_mm_s: float

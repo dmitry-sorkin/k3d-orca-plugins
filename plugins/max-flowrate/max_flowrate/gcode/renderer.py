@@ -15,25 +15,36 @@ def select_tool_command(tool_index: int) -> str:
 def preview_tags(bead: Bead, commanded_z_mm: float) -> tuple[str, ...]:
     """Describe a sample's actual Z, track geometry and feature for Orca's G-code viewer."""
     return (
-        "; CHANGE_LAYER", f"; Z_HEIGHT: {commanded_z_mm:.3f}",
-        f"; LAYER_HEIGHT: {bead.height_mm:.3f}", "; FEATURE: Inner wall",
+        "; CHANGE_LAYER",
+        f"; Z_HEIGHT: {commanded_z_mm:.3f}",
+        f"; LAYER_HEIGHT: {bead.height_mm:.3f}",
+        "; FEATURE: Inner wall",
         f"; LINE_WIDTH: {bead.width_mm:.3f}",
     )
 
 
-def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int,
-                   klipper_object_definition: bool, workspace: Workspace | None = None,
-                   tool_count: int = 1) -> str:
+def generate_gcode(
+    settings: Settings,
+    plan: Plan,
+    *,
+    tool_index: int,
+    filament_index: int,
+    klipper_object_definition: bool,
+    workspace: Workspace | None = None,
+    tool_count: int = 1,
+) -> str:
     """Render a complete printable job for a previously validated plan.
 
-            Validate both machine templates before emitting motion. Use the
-            selected firmware adapter, write the purge and sample lanes, then
-            append the profile's end G-code and the flow-to-sample mapping. The
-            final text is ready to write as UTF-8 with LF line endings. On a
-            multi-tool printer the body selects tool_index before its moves.
+    Validate both machine templates before emitting motion. Use the
+    selected firmware adapter, write the purge and sample lanes, then
+    append the profile's end G-code and the flow-to-sample mapping. The
+    final text is ready to write as UTF-8 with LF line endings. On a
+    multi-tool printer the body selects tool_index before its moves.
     """
     firmware = FIRMWARES[settings.firmware]
-    start = render_template(settings.start_gcode, settings, tool_index, filament_index, "start_gcode")
+    start = render_template(
+        settings.start_gcode, settings, tool_index, filament_index, "start_gcode"
+    )
     end = render_template(settings.end_gcode, settings, tool_index, filament_index, "end_gcode")
     # Orca 2.5.2 scans comments for its producer name as a substring. Mentioning
     # it here makes the viewer require a full slicer configuration block.
@@ -42,8 +53,16 @@ def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_
     if klipper_object_definition:
         lines.extend(firmware.object_definition("K3D_MaxFlow", plan.area))
     lines.extend(start)
-    lines.extend(render_body(settings, plan, klipper_object_definition=False, workspace=workspace,
-                             tool_index=tool_index, tool_count=tool_count).splitlines())
+    lines.extend(
+        render_body(
+            settings,
+            plan,
+            klipper_object_definition=False,
+            workspace=workspace,
+            tool_index=tool_index,
+            tool_count=tool_count,
+        ).splitlines()
+    )
     lines.extend(("; FEATURE: Custom", *end))
     lines.extend(sample_mapping(plan))
     return "\n".join(lines) + "\n"
@@ -69,8 +88,15 @@ def sample_mapping(plan: Plan) -> list[str]:
     return lines
 
 
-def render_body(settings: Settings, plan: Plan, *, klipper_object_definition: bool,
-                workspace: Workspace | None = None, tool_index: int = 0, tool_count: int = 1) -> str:
+def render_body(
+    settings: Settings,
+    plan: Plan,
+    *,
+    klipper_object_definition: bool,
+    workspace: Workspace | None = None,
+    tool_index: int = 0,
+    tool_count: int = 1,
+) -> str:
     """Render only the test body: motion setup, purge and sample lanes.
 
     The machine start and end G-code are left out on purpose. A job that Orca
@@ -85,9 +111,16 @@ def render_body(settings: Settings, plan: Plan, *, klipper_object_definition: bo
         lines.extend(firmware.object_definition("K3D_MaxFlow", plan.area))
     if tool_count > 1:
         lines.append(select_tool_command(tool_index))
-    lines.extend(("G21 ; Use millimeters", "G90 ; Absolute XYZ coordinates",
-                  "M83 ; Relative E coordinates" if settings.relative_extrusion else "M82 ; Absolute E coordinates",
-                  "G92 E0 ; Reset the extruder coordinate"))
+    lines.extend(
+        (
+            "G21 ; Use millimeters",
+            "G90 ; Absolute XYZ coordinates",
+            "M83 ; Relative E coordinates"
+            if settings.relative_extrusion
+            else "M82 ; Absolute E coordinates",
+            "G92 E0 ; Reset the extruder coordinate",
+        )
+    )
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
 
     writer = FixedRetractionMotionWriter(lines, settings, firmware, workspace)
@@ -105,7 +138,9 @@ def render_body(settings: Settings, plan: Plan, *, klipper_object_definition: bo
     writer.move(z=purge_z_mm, speed_mm_s=travel_speed_mm_s)
     writer.retract(False)
     writer.move(x=purge_x_mm + plan.purge_leg_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead)
-    writer.move(y=purge_y_mm + purge_bead.width_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead)
+    writer.move(
+        y=purge_y_mm + purge_bead.width_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead
+    )
     writer.move(x=purge_x_mm, speed_mm_s=purge_bead.speed_mm_s, bead=purge_bead)
 
     for number, sample in enumerate(plan.samples, 1):
@@ -114,7 +149,9 @@ def render_body(settings: Settings, plan: Plan, *, klipper_object_definition: bo
         lines.append(f"; Sample {number}: {sample.nominal_flow_mm3_s:g} mm^3/s nominal")
         lines.extend(preview_tags(bead, sample_z_mm))
         writer.retract(True)
-        writer.move(x=sample.start_x_mm, y=sample.start_y_mm, z=sample_z_mm, speed_mm_s=travel_speed_mm_s)
+        writer.move(
+            x=sample.start_x_mm, y=sample.start_y_mm, z=sample_z_mm, speed_mm_s=travel_speed_mm_s
+        )
         writer.retract(False)
         for lane in range(sample.line_count):
             if lane:

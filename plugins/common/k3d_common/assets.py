@@ -51,7 +51,9 @@ class CalculatorView:
         if heading_marker in markup:
             heading = (SHARED_VIEW_DIRECTORY / "heading.html").read_text(encoding="utf-8")
             markup = markup.replace(heading_marker, heading.strip(), 1)
-            style = (SHARED_VIEW_DIRECTORY / "heading.css").read_text(encoding="utf-8") + "\n" + style
+            style = (
+                (SHARED_VIEW_DIRECTORY / "heading.css").read_text(encoding="utf-8") + "\n" + style
+            )
         return f'<template id="calculator-{escape(key, quote=True)}"><style>\n{style}</style>{markup}</template>'
 
     def script(self) -> str:

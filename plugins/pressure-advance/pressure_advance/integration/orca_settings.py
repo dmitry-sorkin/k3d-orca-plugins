@@ -18,8 +18,15 @@ def read_pa_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot
     """
     snapshot = read_tower_snapshot(bundle, tool_index=tool_index)
     values = dict(snapshot.values)
-    for key in ("initial_layer_print_height", "layer_height", "machine_max_speed_x", "machine_max_speed_y",
-                "machine_max_acceleration_x", "machine_max_acceleration_y", "machine_max_acceleration_extruding"):
+    for key in (
+        "initial_layer_print_height",
+        "layer_height",
+        "machine_max_speed_x",
+        "machine_max_speed_y",
+        "machine_max_acceleration_x",
+        "machine_max_acceleration_y",
+        "machine_max_acceleration_extruding",
+    ):
         value = nullable_number_at(bundle.full_config_value(key) or None, 0)
         if value is not None and isfinite(value) and value > 0:
             values[key] = (value, key)

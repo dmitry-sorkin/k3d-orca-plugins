@@ -14,4 +14,11 @@ CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 messages = partial(catalog_messages, CATALOGS)
 read_translation = partial(validate_translation, CATALOGS)
 
-__all__ = ['CATALOGS', 'format_message', 'language_choices', 'load_catalogs', 'messages', 'read_translation']
+__all__ = [
+    "CATALOGS",
+    "format_message",
+    "language_choices",
+    "load_catalogs",
+    "messages",
+    "read_translation",
+]

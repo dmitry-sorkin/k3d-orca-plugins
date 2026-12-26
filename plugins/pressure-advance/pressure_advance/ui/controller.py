@@ -120,8 +120,11 @@ class PressureAdvanceController(WizardController):
     catalogs = CATALOGS
     preferences_filename = "language.json"
 
-    def __init__(self, post_message: Callable[[dict[str, Any]], None],
-                 session: CalibrationSession | None = None) -> None:
+    def __init__(
+        self,
+        post_message: Callable[[dict[str, Any]], None],
+        session: CalibrationSession | None = None,
+    ) -> None:
         super().__init__(post_message, SESSION if session is None else session)
         # The base stores the host callback as an instance attribute, which
         # shadows any method of the same name. Wrap it to log the reply types.
@@ -204,7 +207,9 @@ class PressureAdvanceController(WizardController):
                 flag.unlink(missing_ok=True)
         except OSError:
             failed = True
-        self.post_message({"type": "preview_preference", "enabled": flag.is_file(), "failed": failed})
+        self.post_message(
+            {"type": "preview_preference", "enabled": flag.is_file(), "failed": failed}
+        )
 
     # --- calculation and publishing -----------------------------------------
 
@@ -225,17 +230,34 @@ class PressureAdvanceController(WizardController):
         if isfinite(workspace.maximum_z_mm):
             settings = replace(settings, printable_height_mm=workspace.maximum_z_mm)
         profile_limits = snapshot.values
-        speed_limits = tuple(profile_limits.get(f"machine_max_speed_{axis}", (inf, ""))[0] for axis in "xy")
-        print_acceleration_limit = profile_limits.get("machine_max_acceleration_extruding", (inf, ""))[0]
-        acceleration_limits = tuple(min(print_acceleration_limit,
-                                        profile_limits.get(f"machine_max_acceleration_{axis}", (inf, ""))[0])
-                                    for axis in "xy")
-        plan = make_plan(settings, workspace.bed, axis_speed_limits_mm_s=speed_limits,
-                         axis_acceleration_limits_mm_s2=acceleration_limits)
+        speed_limits = tuple(
+            profile_limits.get(f"machine_max_speed_{axis}", (inf, ""))[0] for axis in "xy"
+        )
+        print_acceleration_limit = profile_limits.get(
+            "machine_max_acceleration_extruding", (inf, "")
+        )[0]
+        acceleration_limits = tuple(
+            min(
+                print_acceleration_limit,
+                profile_limits.get(f"machine_max_acceleration_{axis}", (inf, ""))[0],
+            )
+            for axis in "xy"
+        )
+        plan = make_plan(
+            settings,
+            workspace.bed,
+            axis_speed_limits_mm_s=speed_limits,
+            axis_acceleration_limits_mm_s2=acceleration_limits,
+        )
         # The slicer writes the machine start and end G-code, so only the body
         # that replaces the sliced model motion is rendered here.
         self.body_gcode = self.render_test_body(settings, plan, workspace, snapshot)
-        self.footprint = (plan.envelope.min_x, plan.envelope.min_y, plan.envelope.max_x, plan.envelope.max_y)
+        self.footprint = (
+            plan.envelope.min_x,
+            plan.envelope.min_y,
+            plan.envelope.max_x,
+            plan.envelope.max_y,
+        )
         # Orca's max_layer_z excludes the printer Z offset. Round up to a full process layer.
         height = Decimal(str(plan.layer_height_mm)) * plan.layers_per_segment * len(plan.segments)
         if "initial_layer_print_height" in snapshot.values and "layer_height" in snapshot.values:
@@ -247,33 +269,61 @@ class PressureAdvanceController(WizardController):
         self.extruder_slot = snapshot.filament_index + 1
 
         sections = _segment_table(settings, plan)
-        goal_columns = {Goal.NONE: "slow_length", Goal.SMOOTH_TIME: "smooth_time", Goal.ACCELERATION: "acceleration",
-                        Goal.FLOW: "commanded_flow"}
+        goal_columns = {
+            Goal.NONE: "slow_length",
+            Goal.SMOOTH_TIME: "smooth_time",
+            Goal.ACCELERATION: "acceleration",
+            Goal.FLOW: "commanded_flow",
+        }
         speed_limited = any(face.reachable_speed_mm_s < face.fast_speed_mm_s for face in plan.faces)
         face_columns = ("face", goal_columns[settings.goal], "slow_speed", "fast_speed")
         if speed_limited:
             face_columns += ("reachable_speed",)
-        faces = ResultTable(face_columns, tuple(
-            ("face." + face.name,
-             rounded(face.commanded_flow_mm3_s, 3) if settings.goal == Goal.FLOW else
-             pressure_advance_value(face.goal_value) if settings.goal == Goal.SMOOTH_TIME else face.goal_value,
-             face.slow_speed_mm_s, face.fast_speed_mm_s)
-            + ((rounded(min(face.fast_speed_mm_s, face.reachable_speed_mm_s), 3),) if speed_limited else ())
-            for face in plan.faces
-        ))
+        faces = ResultTable(
+            face_columns,
+            tuple(
+                (
+                    "face." + face.name,
+                    rounded(face.commanded_flow_mm3_s, 3)
+                    if settings.goal == Goal.FLOW
+                    else pressure_advance_value(face.goal_value)
+                    if settings.goal == Goal.SMOOTH_TIME
+                    else face.goal_value,
+                    face.slow_speed_mm_s,
+                    face.fast_speed_mm_s,
+                )
+                + (
+                    (rounded(min(face.fast_speed_mm_s, face.reachable_speed_mm_s), 3),)
+                    if speed_limited
+                    else ()
+                )
+                for face in plan.faces
+            ),
+        )
         notes = []
         if plan.tower_width_mm > settings.tower_width_mm:
-            notes.append(CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)}))
+            notes.append(
+                CalibrationNote("result.tower_widened", {"width": rounded(plan.tower_width_mm, 2)})
+            )
         if speed_limited:
             notes.append(CalibrationNote("result.speed_unreachable", {}))
         prefix = f"K3D_PA_{plan.segments[0].coefficient:g}-{plan.segments[-1].coefficient:g}_{settings.goal.value}"
-        return CalibrationOutput(self.body_gcode, prefix, sections, secondary=faces, notes=tuple(notes))
+        return CalibrationOutput(
+            self.body_gcode, prefix, sections, secondary=faces, notes=tuple(notes)
+        )
 
     @staticmethod
-    def render_test_body(settings: Settings, plan: Plan, workspace: Workspace, snapshot: OrcaSnapshot) -> str:
+    def render_test_body(
+        settings: Settings, plan: Plan, workspace: Workspace, snapshot: OrcaSnapshot
+    ) -> str:
         """Render the motion that replaces the sliced model in an Orca export."""
-        return render_body(settings, plan, tool_index=snapshot.tool_index, workspace=workspace,
-                           tool_count=snapshot.tool_count)
+        return render_body(
+            settings,
+            plan,
+            tool_index=snapshot.tool_index,
+            workspace=workspace,
+            tool_count=snapshot.tool_count,
+        )
 
     @override
     def publish_job(self, output: CalibrationOutput, catalog: dict[str, str]) -> None:
@@ -285,19 +335,34 @@ class PressureAdvanceController(WizardController):
         storage = Path(orca.host.plugin.storage())
         if self.footprint is None or not self.model_name:
             raise RuntimeError("The calibration footprint is unknown")
-        placeholder = write_placeholder(storage, self.model_name, self.footprint,
-                                        extruder_slot=self.extruder_slot, height_mm=self.placeholder_height_mm)
+        placeholder = write_placeholder(
+            storage,
+            self.model_name,
+            self.footprint,
+            extruder_slot=self.extruder_slot,
+            height_mm=self.placeholder_height_mm,
+        )
         if sys.platform == "darwin":
-            self._pending_import = _PendingImport(placeholder, output.gcode, self.extruder_slot,
-                                                  self.session.form_state["settings_revision"])
+            self._pending_import = _PendingImport(
+                placeholder,
+                output.gcode,
+                self.extruder_slot,
+                self.session.form_state["settings_revision"],
+            )
             try:
                 queue_macos_3mf(placeholder)
                 key = "wizard.import.wait"
             except (AttributeError, ImportError, OSError, RuntimeError) as error:
                 self.log_action(f"Local import unavailable: {error}")
                 key = "wizard.import.manual"
-            self.post_message({"type": "wizard_import", "waiting": True,
-                               "message": format_message(catalog, key), "hint": str(placeholder)})
+            self.post_message(
+                {
+                    "type": "wizard_import",
+                    "waiting": True,
+                    "message": format_message(catalog, key),
+                    "hint": str(placeholder),
+                }
+            )
             return
         (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
         try:
@@ -313,11 +378,17 @@ class PressureAdvanceController(WizardController):
         catalog = self.session.form_state["catalog"]
         try:
             objects = orca.host.model().objects()
-            if (len(objects) != 1 or Path(objects[0].input_file) != job.path or objects[0].name != job.path.name
-                    or objects[0].instance_count() != 1 or objects[0].volume_count() != 1
-                    or objects[0].volume(0).extruder_id() != job.slot
-                    or not self.pipeline_ready() or self.current_snapshot().revision() != job.revision
-                    or find_pending_body() is not None):
+            if (
+                len(objects) != 1
+                or Path(objects[0].input_file) != job.path
+                or objects[0].name != job.path.name
+                or objects[0].instance_count() != 1
+                or objects[0].volume_count() != 1
+                or objects[0].volume(0).extruder_id() != job.slot
+                or not self.pipeline_ready()
+                or self.current_snapshot().revision() != job.revision
+                or find_pending_body() is not None
+            ):
                 raise RuntimeError("Unexpected calibration model, profile or pending job")
             body = job.path.parent / BODY_NAME
             staged = body.with_suffix(".tmp")
@@ -325,18 +396,27 @@ class PressureAdvanceController(WizardController):
             staged.replace(body)
         except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
             self.log_action(f"Import check failed: {error}")
-            self.post_message({"type": "wizard_import", "waiting": False,
-                               "message": format_message(catalog, "wizard.import.failed")})
+            self.post_message(
+                {
+                    "type": "wizard_import",
+                    "waiting": False,
+                    "message": format_message(catalog, "wizard.import.failed"),
+                }
+            )
             return
         self._report_ready(job.path, catalog)
 
-    def _report_ready(self, placeholder: Path, catalog: dict[str, str], *, manual: bool = False) -> None:
+    def _report_ready(
+        self, placeholder: Path, catalog: dict[str, str], *, manual: bool = False
+    ) -> None:
         """Confirm the prepared body and show the import path when placement failed."""
         key = "wizard.generate.manual" if manual else "wizard.generate.done"
         self.post_message({"type": "preparation", "prepared": True})
-        self.post_message({
-            "type": "wizard_done",
-            "message": format_message(catalog, key, path=placeholder),
-            "hint": format_message(catalog, "wizard.generate.hint"),
-            "path": str(placeholder),
-        })
+        self.post_message(
+            {
+                "type": "wizard_done",
+                "message": format_message(catalog, key, path=placeholder),
+                "hint": format_message(catalog, "wizard.generate.hint"),
+                "path": str(placeholder),
+            }
+        )

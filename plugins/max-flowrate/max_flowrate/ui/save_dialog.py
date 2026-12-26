@@ -37,11 +37,14 @@ if sys.platform == "win32":
             ("FlagsEx", wintypes.DWORD),
         ]
 
-
-    def _file_path(suggested_name: str | None, title: str, file_filter: str, extension: str) -> Path | None:
+    def _file_path(
+        suggested_name: str | None, title: str, file_filter: str, extension: str
+    ) -> Path | None:
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         comdlg32 = ctypes.WinDLL("comdlg32", use_last_error=True)
-        choose_file = comdlg32.GetOpenFileNameW if suggested_name is None else comdlg32.GetSaveFileNameW
+        choose_file = (
+            comdlg32.GetOpenFileNameW if suggested_name is None else comdlg32.GetSaveFileNameW
+        )
         user32.GetForegroundWindow.restype = wintypes.HWND
         choose_file.argtypes = [ctypes.POINTER(OpenFileNameW)]
         choose_file.restype = wintypes.BOOL
@@ -71,7 +74,10 @@ if sys.platform == "win32":
 
 
 else:
-    def _file_path(suggested_name: str | None, title: str, file_filter: str, extension: str) -> Path | None:
+
+    def _file_path(
+        suggested_name: str | None, title: str, file_filter: str, extension: str
+    ) -> Path | None:
         raise NotImplementedError("Native file dialogs are only available on Windows.")
 
 

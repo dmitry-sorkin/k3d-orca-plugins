@@ -25,11 +25,15 @@ class Dimension:
 
 
 DIMENSIONS = (
-    Dimension("XWS", "y", 15, "width"), Dimension("XWL", "y", 15, "width"),
-    Dimension("XLS", "x", 30, "depth"), Dimension("XLL", "x", 100, "depth"),
+    Dimension("XWS", "y", 15, "width"),
+    Dimension("XWL", "y", 15, "width"),
+    Dimension("XLS", "x", 30, "depth"),
+    Dimension("XLL", "x", 100, "depth"),
     Dimension("XLF", "x", 145, "overall"),
-    Dimension("YWS", "x", 15, "width"), Dimension("YWL", "x", 15, "width"),
-    Dimension("YLS", "y", 30, "depth"), Dimension("YLL", "y", 100, "depth"),
+    Dimension("YWS", "x", 15, "width"),
+    Dimension("YWL", "x", 15, "width"),
+    Dimension("YLS", "y", 30, "depth"),
+    Dimension("YLL", "y", 100, "depth"),
     Dimension("YLF", "y", 145, "overall"),
 )
 
@@ -49,8 +53,10 @@ class Correction:
         predictions retain full precision. Raise CalibrationError when a
         scale cannot be represented as a positive finite number at this precision.
         """
-        if (not all(isfinite(value) for value in (self.scale_x, self.scale_y, self.contour_mm))
-                or min(self.scale_x, self.scale_y) <= 0):
+        if (
+            not all(isfinite(value) for value in (self.scale_x, self.scale_y, self.contour_mm))
+            or min(self.scale_x, self.scale_y) <= 0
+        ):
             raise CalibrationError("error.correction_range")
         scale_places = Decimal("0.0001")
         contour_places = Decimal("0.001")
@@ -58,7 +64,10 @@ class Correction:
             rounded = Correction(
                 float(Decimal(str(self.scale_x)).quantize(scale_places, rounding=ROUND_HALF_UP)),
                 float(Decimal(str(self.scale_y)).quantize(scale_places, rounding=ROUND_HALF_UP)),
-                float(Decimal(str(self.contour_mm)).quantize(contour_places, rounding=ROUND_HALF_UP)) or 0.0,
+                float(
+                    Decimal(str(self.contour_mm)).quantize(contour_places, rounding=ROUND_HALF_UP)
+                )
+                or 0.0,
             )
         except InvalidOperation as error:
             raise CalibrationError("error.correction_range") from error
@@ -82,8 +91,9 @@ def measurements(values: Mapping[str, Any]) -> dict[str, float]:
     return parsed
 
 
-def predict_dimensions(values: Mapping[str, float], correction: Correction,
-                       baseline_contour_mm: float) -> dict[str, float]:
+def predict_dimensions(
+    values: Mapping[str, float], correction: Correction, baseline_contour_mm: float
+) -> dict[str, float]:
     """Apply a correction in printer axes and require positive finite dimensions."""
     result = {}
     scale_by_axis = {"x": correction.scale_x, "y": correction.scale_y}
@@ -98,29 +108,47 @@ def predict_dimensions(values: Mapping[str, float], correction: Correction,
     return result
 
 
-def correction_for_orca(correction: Correction, values: Mapping[str, float], baseline_contour_mm: float) -> Correction:
+def correction_for_orca(
+    correction: Correction, values: Mapping[str, float], baseline_contour_mm: float
+) -> Correction:
     """Validate the actual rounded settings against the first-print measurements."""
     rounded = correction.rounded_for_orca()
     predict_dimensions(values, rounded, baseline_contour_mm)
     return rounded
 
 
-def _axis_scale(values: Mapping[str,float], axis: str, goal: str, use_contour: bool, baseline_contour_mm: float) -> float:
-    dimensions = [item for item in DIMENSIONS if item.axis == axis and (not use_contour or item.kind == "depth")]
+def _axis_scale(
+    values: Mapping[str, float], axis: str, goal: str, use_contour: bool, baseline_contour_mm: float
+) -> float:
+    dimensions = [
+        item
+        for item in DIMENSIONS
+        if item.axis == axis and (not use_contour or item.kind == "depth")
+    ]
     total = fsum(item.nominal_mm for item in dimensions)
     relative_weight = 1 / len(dimensions)
     weights = []
     for item in dimensions:
         absolute_weight = item.nominal_mm / total
-        weights.append({"absolute": absolute_weight, "relative": relative_weight,
-                        "balanced": (absolute_weight + relative_weight) / 2}[goal])
-    references = [item.nominal_mm + (2 * baseline_contour_mm if not use_contour and item.kind != "depth" else 0)
-                  for item in dimensions]
+        weights.append(
+            {
+                "absolute": absolute_weight,
+                "relative": relative_weight,
+                "balanced": (absolute_weight + relative_weight) / 2,
+            }[goal]
+        )
+    references = [
+        item.nominal_mm
+        + (2 * baseline_contour_mm if not use_contour and item.kind != "depth" else 0)
+        for item in dimensions
+    ]
     if any(not isfinite(reference) or reference <= 0 for reference in references):
         raise CalibrationError("error.correction_range")
     try:
-        mean_ratio = fsum(values[item.code] / reference * weight
-                          for item, reference, weight in zip(dimensions, references, weights, strict=True))
+        mean_ratio = fsum(
+            values[item.code] / reference * weight
+            for item, reference, weight in zip(dimensions, references, weights, strict=True)
+        )
     except OverflowError as error:
         raise CalibrationError("error.correction_range") from error
     if not isfinite(mean_ratio) or mean_ratio <= 0:
@@ -137,8 +165,9 @@ class Calculation:
     predicted: dict[str, float]
 
 
-def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
-              baseline_contour_mm: float = 0.0) -> Calculation:
+def calculate(
+    values: Mapping[str, float], goal: str, use_contour: bool, baseline_contour_mm: float = 0.0
+) -> Calculation:
     """Return the workbook correction and the ten theoretical dimensions.
 
     With the contour enabled, only depth measurements enter the scale fit.
@@ -164,7 +193,9 @@ def calculate(values: Mapping[str, float], goal: str, use_contour: bool,
     if use_contour:
         outer = [item for item in DIMENSIONS if item.kind != "depth"]
         try:
-            mean_edge_error_mm = fsum(values[item.code] * scales[item.axis] - item.nominal_mm for item in outer) / (2 * len(outer))
+            mean_edge_error_mm = fsum(
+                values[item.code] * scales[item.axis] - item.nominal_mm for item in outer
+            ) / (2 * len(outer))
         except OverflowError as error:
             raise CalibrationError("error.correction_range") from error
         contour_mm = baseline_contour_mm - mean_edge_error_mm

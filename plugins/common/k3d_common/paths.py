@@ -5,7 +5,9 @@ from math import sqrt
 from .geometry import Point
 
 
-def diagonal_zigzag(center: Point, side_mm: float, nominal_width_mm: float) -> tuple[tuple[Point, ...], float]:
+def diagonal_zigzag(
+    center: Point, side_mm: float, nominal_width_mm: float
+) -> tuple[tuple[Point, ...], float]:
     """Return a zigzag and its actual spacing perpendicular to the lines.
 
     Sample an odd number of points on each edge at an interval derived

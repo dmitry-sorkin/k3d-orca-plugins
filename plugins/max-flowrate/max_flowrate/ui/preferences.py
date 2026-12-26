@@ -2,4 +2,4 @@
 
 from ...common.preferences import TranslationPreferences, TranslationState
 
-__all__ = ['TranslationPreferences', 'TranslationState']
+__all__ = ["TranslationPreferences", "TranslationState"]

@@ -22,7 +22,9 @@ def build(plugin_directory: Path, output_directory: Path, build_id: str | None =
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
-    parser.add_argument("--out", type=Path, help="Output directory (default: build/wheels/<project>)")
+    parser.add_argument(
+        "--out", type=Path, help="Output directory (default: build/wheels/<project>)"
+    )
     arguments = parser.parse_args()
     output = arguments.out or PROJECT_ROOT / "build" / "wheels" / arguments.plugin.resolve().name
     print(build(arguments.plugin, output))

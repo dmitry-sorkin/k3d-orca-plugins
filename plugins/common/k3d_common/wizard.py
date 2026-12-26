@@ -1,4 +1,5 @@
 """Shared plate, pipeline and pending-body checks for calibration wizards."""
+
 import json
 from collections.abc import Callable
 from contextlib import suppress
@@ -27,13 +28,14 @@ def pipeline_selected(raw: Any) -> bool:
             raw = json.loads(raw)
         except ValueError:
             return False
-    entries = raw if isinstance(raw, (tuple,list)) else [raw]
+    entries = raw if isinstance(raw, (tuple, list)) else [raw]
     names = (str(entry).split(";;")[-1].casefold() for entry in entries)
     return any(alias in name for name in names for alias in _NAMES)
 
 
 class WizardController(CalibrationController):
     """Keep preparation and validation consistent across both guided tests."""
+
     body_name: str
 
     @staticmethod
@@ -82,14 +84,21 @@ class WizardController(CalibrationController):
             if error.values.get("format"):
                 message = format_message(catalog, "error.field_format", field=field)
             else:
-                message = format_message(catalog, "error.field_range", field=field,
-                                         minimum=error.values.get("minimum", ""),
-                                         maximum=error.values.get("maximum", ""))
+                message = format_message(
+                    catalog,
+                    "error.field_range",
+                    field=field,
+                    minimum=error.values.get("minimum", ""),
+                    maximum=error.values.get("maximum", ""),
+                )
             return {"field": error.field, "message": message}
         return CalibrationController.localized_error(error, catalog)
 
-    def logged_reply(self, post: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+    def logged_reply(
+        self, post: Callable[[dict[str, Any]], None]
+    ) -> Callable[[dict[str, Any]], None]:
         """Return a callback that logs the reply type and then sends it."""
+
         def send(message: dict[str, Any]) -> None:
             if message.get("poll"):
                 post(message)
@@ -99,7 +108,9 @@ class WizardController(CalibrationController):
                 kind = message.get("type") if isinstance(message, dict) else type(message).__name__
                 detail = ""
                 if isinstance(message, dict) and message.get("type") == "errors":
-                    detail = " " + "; ".join(str(item.get("message")) for item in message.get("items", []))
+                    detail = " " + "; ".join(
+                        str(item.get("message")) for item in message.get("items", [])
+                    )
                 elif isinstance(message, dict) and message.get("type") == "status":
                     detail = " " + str(message.get("message"))
                 self.log_action(f"-> {kind}{detail}")
@@ -127,31 +138,57 @@ class WizardController(CalibrationController):
                 empty = self.plate_is_empty()
                 own_only = self.plate_has_only_placeholder()
             except Exception as error:  # noqa: BLE001 - the host may be between projects
-                self.post_message({"type": "wizard_check", "step": "plate", "ok": False,
-                                   "message": format_message(catalog, "wizard.plate.error"),
-                                   "hint": str(error) or type(error).__name__, **extra})
+                self.post_message(
+                    {
+                        "type": "wizard_check",
+                        "step": "plate",
+                        "ok": False,
+                        "message": format_message(catalog, "wizard.plate.error"),
+                        "hint": str(error) or type(error).__name__,
+                        **extra,
+                    }
+                )
                 return
-            self.post_message({
-                "type": "wizard_check", "step": "plate", "ok": empty,
-                "plate_own_only": own_only,
-                "message": format_message(catalog, "wizard.plate.ok" if empty else "wizard.plate.error"),
-                "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
-                **extra,
-            })
+            self.post_message(
+                {
+                    "type": "wizard_check",
+                    "step": "plate",
+                    "ok": empty,
+                    "plate_own_only": own_only,
+                    "message": format_message(
+                        catalog, "wizard.plate.ok" if empty else "wizard.plate.error"
+                    ),
+                    "hint": "" if empty else format_message(catalog, "wizard.plate.hint"),
+                    **extra,
+                }
+            )
             return
         try:
             ready = self.pipeline_ready()
         except Exception as error:  # noqa: BLE001 - presets may still be loading
-            self.post_message({"type": "wizard_check", "step": "pipeline", "ok": False,
-                               "message": format_message(catalog, "wizard.pipeline.error"),
-                               "hint": str(error) or type(error).__name__, **extra})
+            self.post_message(
+                {
+                    "type": "wizard_check",
+                    "step": "pipeline",
+                    "ok": False,
+                    "message": format_message(catalog, "wizard.pipeline.error"),
+                    "hint": str(error) or type(error).__name__,
+                    **extra,
+                }
+            )
             return
-        self.post_message({
-            "type": "wizard_check", "step": "pipeline", "ok": ready,
-            "message": format_message(catalog, "wizard.pipeline.ok" if ready else "wizard.pipeline.error"),
-            "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
-            **extra,
-        })
+        self.post_message(
+            {
+                "type": "wizard_check",
+                "step": "pipeline",
+                "ok": ready,
+                "message": format_message(
+                    catalog, "wizard.pipeline.ok" if ready else "wizard.pipeline.error"
+                ),
+                "hint": "" if ready else format_message(catalog, "wizard.pipeline.hint"),
+                **extra,
+            }
+        )
 
     def confirm_ready(self, catalog: dict[str, str]) -> bool:
         """Re-check the plate and the pipeline right before publishing.
@@ -165,22 +202,29 @@ class WizardController(CalibrationController):
         except Exception:  # noqa: BLE001 - the host may be between projects
             empty = False
         if not empty:
-            self.post_message({
-                "type": "wizard_check", "step": "plate", "ok": False,
-                "message": format_message(catalog, "wizard.plate.occupied"),
-                "hint": format_message(catalog, "wizard.plate.hint"),
-            })
+            self.post_message(
+                {
+                    "type": "wizard_check",
+                    "step": "plate",
+                    "ok": False,
+                    "message": format_message(catalog, "wizard.plate.occupied"),
+                    "hint": format_message(catalog, "wizard.plate.hint"),
+                }
+            )
             return False
         try:
             ready = self.pipeline_ready()
         except Exception:  # noqa: BLE001 - presets may still be loading
             ready = False
         if not ready:
-            self.post_message({
-                "type": "wizard_check", "step": "pipeline", "ok": False,
-                "message": format_message(catalog, "wizard.pipeline.changed"),
-                "hint": format_message(catalog, "wizard.pipeline.hint"),
-            })
+            self.post_message(
+                {
+                    "type": "wizard_check",
+                    "step": "pipeline",
+                    "ok": False,
+                    "message": format_message(catalog, "wizard.pipeline.changed"),
+                    "hint": format_message(catalog, "wizard.pipeline.hint"),
+                }
+            )
             return False
         return True
-

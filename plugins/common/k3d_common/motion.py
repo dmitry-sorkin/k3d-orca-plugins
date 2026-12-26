@@ -19,11 +19,12 @@ def commanded_speed_mm_s(speed_mm_s: float) -> float:
     return float(feedrate_word(speed_mm_s)[1:]) / 60
 
 
-def _extrusion_length(x: float | None, y: float | None, end_x: float | None, end_y: float | None) -> float:
+def _extrusion_length(
+    x: float | None, y: float | None, end_x: float | None, end_y: float | None
+) -> float:
     if x is None or y is None or end_x is None or end_y is None:
         raise CalibrationError("error.motion_coordinate")
     return hypot(end_x - x, end_y - y)
-
 
 
 class MotionSettings(Protocol):
@@ -46,6 +47,7 @@ class FixedRetractionSettings(MotionSettings, Protocol):
     def retract_speed_mm_s(self) -> float: ...
     @property
     def deretract_speed_mm_s(self) -> float: ...
+
     """Recovery speed in mm/s. Zero inherits the effective retract speed."""
 
 
@@ -58,8 +60,14 @@ class MotionWriter:
     deposition factor multiplies only E on moves with a bead attached.
     """
 
-    def __init__(self, lines: list[str], settings: MotionSettings, workspace: Workspace | None = None, *,
-                 deposition_factor: float = 1.0) -> None:
+    def __init__(
+        self,
+        lines: list[str],
+        settings: MotionSettings,
+        workspace: Workspace | None = None,
+        *,
+        deposition_factor: float = 1.0,
+    ) -> None:
         self.lines = lines
         self.settings = settings
         self.workspace = workspace
@@ -80,8 +88,15 @@ class MotionWriter:
         self.extruder_position_mm += displacement_mm
         return f"E{self.extruder_position_mm:.5f}"
 
-    def move(self, *, x: float | None = None, y: float | None = None, z: float | None = None,
-             speed_mm_s: float, bead: Bead | None = None) -> None:
+    def move(
+        self,
+        *,
+        x: float | None = None,
+        y: float | None = None,
+        z: float | None = None,
+        speed_mm_s: float,
+        bead: Bead | None = None,
+    ) -> None:
         """Append a G1 move using absolute millimeters and convert speed for G1 F.
 
         Omitted axes keep their previous positions. Supplying a bead makes
@@ -92,22 +107,32 @@ class MotionWriter:
         previous = self.position_xyz_mm
         formatted = tuple(None if value is None else f"{value:.3f}" for value in target)
         last_command = self.commanded_xyz_mm
-        cx, cy, cz = (old if value is None else float(value) for old, value in zip(last_command, formatted, strict=True))
+        cx, cy, cz = (
+            old if value is None else float(value)
+            for old, value in zip(last_command, formatted, strict=True)
+        )
         commanded = (cx, cy, cz)
         if any(value is not None and not isfinite(value) for value in commanded):
             raise CalibrationError("error.motion_coordinate")
         if commanded[2] is not None and commanded[2] <= 0:
             raise CalibrationError("error.motion_zero_z", "z_offset_mm")
-        coordinates = [axis + word for axis, word, new, old in zip("XYZ", formatted, commanded, last_command, strict=True)
-                       if word is not None and new != old]
+        coordinates = [
+            axis + word
+            for axis, word, new, old in zip("XYZ", formatted, commanded, last_command, strict=True)
+            if word is not None and new != old
+        ]
         if coordinates and self.workspace is not None:
-            self.workspace.validate_move(last_command, commanded, bead_radius_mm=bead.width_mm / 2 if bead else 0.0)
+            self.workspace.validate_move(
+                last_command, commanded, bead_radius_mm=bead.width_mm / 2 if bead else 0.0
+            )
         start_x, start_y, start_z = previous
         end_x = start_x if x is None else x
         end_y = start_y if y is None else y
         if coordinates and bead is not None:
             segment_length_mm = _extrusion_length(start_x, start_y, end_x, end_y)
-            feed_filament_mm = segment_length_mm * bead.area_mm2 * self.deposition_factor / self.filament_area_mm2
+            feed_filament_mm = (
+                segment_length_mm * bead.area_mm2 * self.deposition_factor / self.filament_area_mm2
+            )
             coordinates.append(self.extrusion_word(feed_filament_mm))
         self.commanded_xyz_mm = commanded
         self.position_xyz_mm = (end_x, end_y, start_z if z is None else z)
@@ -119,14 +144,23 @@ class MotionWriter:
     def move_extruder(self, displacement_mm: float, speed_mm_s: float) -> None:
         """Append an E-only move at the given mm/s, skipping zero displacement."""
         if displacement_mm:
-            self.lines.append(f"G1 {self.extrusion_word(displacement_mm)} {feedrate_word(speed_mm_s)}")
+            self.lines.append(
+                f"G1 {self.extrusion_word(displacement_mm)} {feedrate_word(speed_mm_s)}"
+            )
 
 
 class FixedRetractionMotionWriter(MotionWriter):
     """Add firmware-managed or fixed-length retraction to an XYZ/E writer."""
 
-    def __init__(self, lines: list[str], settings: FixedRetractionSettings, firmware: Firmware,
-                 workspace: Workspace | None = None, *, deposition_factor: float = 1.0) -> None:
+    def __init__(
+        self,
+        lines: list[str],
+        settings: FixedRetractionSettings,
+        firmware: Firmware,
+        workspace: Workspace | None = None,
+        *,
+        deposition_factor: float = 1.0,
+    ) -> None:
         super().__init__(lines, settings, workspace, deposition_factor=deposition_factor)
         self.retraction_settings = settings
         self.firmware = firmware

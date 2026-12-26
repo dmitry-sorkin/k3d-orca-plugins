@@ -41,7 +41,6 @@ def host_locale(host: Any, webview_locale: str | None) -> tuple[str, str]:
     return "en", "auto.webview"
 
 
-
 def load_catalogs(directory: Path) -> dict[str, dict[str, str]]:
     """Load the required English and Russian catalogs from a page's i18n directory."""
     return {

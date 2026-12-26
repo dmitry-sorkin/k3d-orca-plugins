@@ -61,8 +61,16 @@ class CalibrationOutput:
 
 _lifecycle_events = getattr(orca, "LifecycleEvent", None)
 SETTINGS_EVENTS = tuple(
-    event for name in ("PresetSelected", "PresetSaved", "PlateSelected", "ProjectOpened", "NewProject",
-                       "ProjectClosed", "ProjectDirtyChanged")
+    event
+    for name in (
+        "PresetSelected",
+        "PresetSaved",
+        "PlateSelected",
+        "ProjectOpened",
+        "NewProject",
+        "ProjectClosed",
+        "ProjectDirtyChanged",
+    )
     if (event := getattr(_lifecycle_events, name, None)) is not None
 )
 """Available Orca lifecycle events that can change a profile or the plate."""
@@ -92,7 +100,9 @@ class CalibrationController:
     guidance_field: str | None = None
     methodology_url: str | None = None
 
-    def __init__(self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession) -> None:
+    def __init__(
+        self, post_message: Callable[[dict[str, Any]], None], session: CalibrationSession
+    ) -> None:
         self.post_message = post_message
         self.session = session
         self.webview_locale: str | None = None
@@ -150,7 +160,10 @@ class CalibrationController:
             # A hidden WebView may have missed a peer's update. Bring it back
             # to the already-confirmed snapshot before checking for new changes.
             confirmed = self.session.snapshot
-            if confirmed is not None and base_revision != self.session.form_state["settings_revision"]:
+            if (
+                confirmed is not None
+                and base_revision != self.session.form_state["settings_revision"]
+            ):
                 self.post_message(self.session.state_message("shared_state"))
                 base_revision = self.session.form_state["settings_revision"]
             revision = self.current_snapshot().revision()
@@ -158,7 +171,9 @@ class CalibrationController:
             # The host may be between projects. The next event or focus checks
             # again; a passive probe should not replace an existing form error.
             return
-        self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision})
+        self.post_message(
+            {"type": "settings_check", "revision": revision, "base_revision": base_revision}
+        )
 
     def send_error(self, error: CalibrationError, catalog: dict[str, str]) -> None:
         """Send a localized form error to the current view."""
@@ -193,19 +208,29 @@ class CalibrationController:
             self.check_settings(message)
             return True
         if action in {"edit_draft", "clear_draft"}:
-            self.session.edit_draft(self, action, message.get("key"), message.get("value"), message.get("edit_id"))
+            self.session.edit_draft(
+                self, action, message.get("key"), message.get("value"), message.get("edit_id")
+            )
             return True
         return False
 
-
-    def _action_snapshot(self, action: str, message: dict[str,Any]) -> OrcaSnapshot:
+    def _action_snapshot(self, action: str, message: dict[str, Any]) -> OrcaSnapshot:
         if action == "select_tool":
             return self.select_tool(message)
         if self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS:
             return self.session.snapshot
         return self.current_snapshot()
 
-    def _process_action(self, action: str, message: dict[str,Any], catalog: dict[str,str], preferences: TranslationState, app_language: str, auto_language_label: str, translation_loaded: bool) -> None:
+    def _process_action(
+        self,
+        action: str,
+        message: dict[str, Any],
+        catalog: dict[str, str],
+        preferences: TranslationState,
+        app_language: str,
+        auto_language_label: str,
+        translation_loaded: bool,
+    ) -> None:
         use_confirmed = self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS
         snapshot = self._action_snapshot(action, message)
         revision = snapshot.revision()
@@ -213,23 +238,35 @@ class CalibrationController:
         if action in {"inspect", "generate"} and base_revision and revision != base_revision:
             # Settings may have changed since the last passive check.
             # Do not generate a job with values the form has not shown.
-            self.post_message({"type": "settings_check", "revision": revision, "base_revision": base_revision,
-                               "requires_refresh": True})
+            self.post_message(
+                {
+                    "type": "settings_check",
+                    "revision": revision,
+                    "base_revision": base_revision,
+                    "requires_refresh": True,
+                }
+            )
             return
         if action == "preview":
             self.calculate(message, action, snapshot, catalog)
             return
         if action in {"language", "translation", "clear_translations"}:
             notify_language_changed(self)
-        self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label,
-                            translation_loaded)
+        self._publish_state(
+            snapshot,
+            revision,
+            catalog,
+            preferences,
+            app_language,
+            auto_language_label,
+            translation_loaded,
+        )
         if use_confirmed:
             self.check_settings({"base_revision": revision})
         if action == "generate" and not self.require_empty_project(catalog):
             return
         if action in {"inspect", "generate"}:
             self.calculate(message, action, snapshot, catalog)
-
 
     def on_message(self, message: Any) -> None:
         """Handle a browser action, reporting failures with the selected catalog.
@@ -245,23 +282,48 @@ class CalibrationController:
             self.webview_locale = message["webview_locale"]
         if self._handle_local_action(action, message):
             return
-        if action not in KEEP_CONFIRMED_SETTINGS | {"refresh", "inspect", "generate", "select_tool", "preview"}:
+        if action not in KEEP_CONFIRMED_SETTINGS | {
+            "refresh",
+            "inspect",
+            "generate",
+            "select_tool",
+            "preview",
+        }:
             return
         catalog = messages(self.catalogs, "en", "auto", {})
         try:
             storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
             preferences = storage.read()
-            app_language, auto_language_label = host_locale(orca.host, message.get("webview_locale"))
+            app_language, auto_language_label = host_locale(
+                orca.host, message.get("webview_locale")
+            )
             selected_language = preferences.get("language", "auto")
-            catalog = messages(self.catalogs, app_language, selected_language, preferences["custom"])
-            translation_loaded = self._apply_translation_action(storage, preferences, action, message)
-            catalog = messages(self.catalogs, app_language, preferences["language"], preferences["custom"])
+            catalog = messages(
+                self.catalogs, app_language, selected_language, preferences["custom"]
+            )
+            translation_loaded = self._apply_translation_action(
+                storage, preferences, action, message
+            )
+            catalog = messages(
+                self.catalogs, app_language, preferences["language"], preferences["custom"]
+            )
 
-            self._process_action(action, message, catalog, preferences, app_language, auto_language_label, translation_loaded)
+            self._process_action(
+                action,
+                message,
+                catalog,
+                preferences,
+                app_language,
+                auto_language_label,
+                translation_loaded,
+            )
         except CalibrationError as error:
             self.send_error(error, catalog)
         except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
-            self.send_error(CalibrationError("error.runtime", detail=str(error) or type(error).__name__), catalog)
+            self.send_error(
+                CalibrationError("error.runtime", detail=str(error) or type(error).__name__),
+                catalog,
+            )
 
     def open_methodology(self) -> None:
         """Open the controller's fixed K3D article in the system browser.
@@ -278,7 +340,12 @@ class CalibrationController:
         except (OSError, webbrowser.Error):
             pass
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
-        self.post_message({"type": "status", "message": format_message(catalog, "methodology.unavailable", url=url)})
+        self.post_message(
+            {
+                "type": "status",
+                "message": format_message(catalog, "methodology.unavailable", url=url),
+            }
+        )
 
     def open_support(self, site: Any) -> None:
         """Open one of the fixed project-support pages in the system browser."""
@@ -291,19 +358,29 @@ class CalibrationController:
         except (OSError, webbrowser.Error):
             pass
         catalog = self.session.form_state.get("catalog", self.catalogs["en"])
-        self.post_message({
-            "type": "status",
-            "message": format_message(catalog, "support.unavailable", url=url),
-        })
+        self.post_message(
+            {
+                "type": "status",
+                "message": format_message(catalog, "support.unavailable", url=url),
+            }
+        )
 
-    def _apply_translation_action(self, storage: TranslationPreferences, preferences: TranslationState,
-                                  action: str, message: dict[str, Any]) -> bool:
+    def _apply_translation_action(
+        self,
+        storage: TranslationPreferences,
+        preferences: TranslationState,
+        action: str,
+        message: dict[str, Any],
+    ) -> bool:
         """Apply a language selection or upload and report whether to show the import status."""
         translation_loaded = False
         custom = preferences["custom"]
         if action == "language":
             requested_language = message.get("language")
-            if isinstance(requested_language, str) and requested_language in ["auto", *language_choices(custom)]:
+            if isinstance(requested_language, str) and requested_language in [
+                "auto",
+                *language_choices(custom),
+            ]:
                 preferences["language"] = requested_language
                 storage.save(preferences)
         elif action == "translation":
@@ -326,26 +403,43 @@ class CalibrationController:
         storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
         preferences = storage.read()
         app_language, auto_language_label = host_locale(orca.host, self.webview_locale)
-        catalog = messages(self.catalogs, app_language, preferences["language"], preferences["custom"])
+        catalog = messages(
+            self.catalogs, app_language, preferences["language"], preferences["custom"]
+        )
         revision = form_state.get("settings_revision") or snapshot.revision()
-        self._publish_state(snapshot, revision, catalog, preferences, app_language, auto_language_label, False)
+        self._publish_state(
+            snapshot, revision, catalog, preferences, app_language, auto_language_label, False
+        )
 
-    def _publish_state(self, snapshot: OrcaSnapshot, revision: str, catalog: dict[str, str],
-                       preferences: TranslationState, app_language: str, auto_language_label: str,
-                       translation_loaded: bool) -> None:
+    def _publish_state(
+        self,
+        snapshot: OrcaSnapshot,
+        revision: str,
+        catalog: dict[str, str],
+        preferences: TranslationState,
+        app_language: str,
+        auto_language_label: str,
+        translation_loaded: bool,
+    ) -> None:
         """Store the rendered settings and broadcast changes to both open views."""
         if snapshot.tool_count < 2:
             self.write_tool_probe()
         custom = preferences["custom"]
-        locale = normalize_locale(app_language if preferences["language"] == "auto" else preferences["language"])
+        locale = normalize_locale(
+            app_language if preferences["language"] == "auto" else preferences["language"]
+        )
         base_locale = locale.split("-")[0]
         if locale not in custom and base_locale not in custom and base_locale not in self.catalogs:
             locale = "en"
         form_state = {
-            "fields": field_schema(self.fields), "firmwares": list(FIRMWARES), "catalog": catalog,
+            "fields": field_schema(self.fields),
+            "firmwares": list(FIRMWARES),
+            "catalog": catalog,
             "guidance_field": self.guidance_field,
             "methodology_url": self.methodology_url,
-            "language": preferences["language"], "locale": locale, "languages": language_choices(custom),
+            "language": preferences["language"],
+            "locale": locale,
+            "languages": language_choices(custom),
             "auto_language_label": auto_language_label,
             "has_translations": bool(custom),
             "profile": [snapshot.printer_name, snapshot.process_name, snapshot.plate_name],
@@ -366,31 +460,57 @@ class CalibrationController:
         if state_changed:
             self.session.notify_other_views(self, self.session.state_message("shared_state"))
 
-    def calculate(self, message: dict[str, Any], action: str, snapshot: OrcaSnapshot, catalog: dict[str, str]) -> None:
+    def calculate(
+        self, message: dict[str, Any], action: str, snapshot: OrcaSnapshot, catalog: dict[str, str]
+    ) -> None:
         """Validate and return the plan, then export it on a confirmed generation request."""
         if snapshot.belt_printer:
             raise CalibrationError("error.belt")
         overrides = message.get("overrides")
-        resolved = resolve_fields(self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {})
+        resolved = resolve_fields(
+            self.fields, snapshot.values, overrides if isinstance(overrides, dict) else {}
+        )
         values, errors = resolved.values, resolved.errors
         if errors:
-            self.post_message({"type": "errors", "items": [self.localized_error(error, catalog) for error in errors]})
+            self.post_message(
+                {
+                    "type": "errors",
+                    "items": [self.localized_error(error, catalog) for error in errors],
+                }
+            )
             return
         output = self.build_output(values, snapshot)
         plan_id = sha256(output.gcode.encode("utf-8")).hexdigest()
         requires_confirmation = bool(output.omitted_count or output.warnings)
-        self.post_message({
-            "type": "samples", "plan_id": plan_id, "omitted": output.omitted_count,
-            "preview": action == "preview",
-            "columns": list(output.samples.columns), "rows": [list(row) for row in output.samples.rows],
-            "secondary": ({"columns": list(output.secondary.columns), "rows": [list(row) for row in output.secondary.rows]}
-                          if output.secondary is not None else None),
-            "notes": [format_message(catalog, note.key, **note.values) for note in output.notes],
-            "warnings": [format_message(catalog, note.key, **note.values) for note in output.warnings],
-            "requires_confirmation": requires_confirmation,
-            **output.extra,
-        })
-        if action != "generate" or (requires_confirmation and plan_id != message.get("accepted_plan_id")):
+        self.post_message(
+            {
+                "type": "samples",
+                "plan_id": plan_id,
+                "omitted": output.omitted_count,
+                "preview": action == "preview",
+                "columns": list(output.samples.columns),
+                "rows": [list(row) for row in output.samples.rows],
+                "secondary": (
+                    {
+                        "columns": list(output.secondary.columns),
+                        "rows": [list(row) for row in output.secondary.rows],
+                    }
+                    if output.secondary is not None
+                    else None
+                ),
+                "notes": [
+                    format_message(catalog, note.key, **note.values) for note in output.notes
+                ],
+                "warnings": [
+                    format_message(catalog, note.key, **note.values) for note in output.warnings
+                ],
+                "requires_confirmation": requires_confirmation,
+                **output.extra,
+            }
+        )
+        if action != "generate" or (
+            requires_confirmation and plan_id != message.get("accepted_plan_id")
+        ):
             return
         if not self.require_empty_project(catalog):
             return
@@ -403,14 +523,22 @@ class CalibrationController:
         Only the profile keys that declare extruders are written, and only
         while the count is one, so a multi-extruder printer never produces it.
         """
-        keys = ("nozzle_diameter", "extruder_printable_height", "filament_map",
-                "extruder_offset", "printer_extruder_id", "single_extruder_multi_material")
+        keys = (
+            "nozzle_diameter",
+            "extruder_printable_height",
+            "filament_map",
+            "extruder_offset",
+            "printer_extruder_id",
+            "single_extruder_multi_material",
+        )
         try:
             bundle = orca.host.preset_bundle()
             probe = {key: bundle.full_config_value(key) for key in keys}
             probe["printer"] = bundle.current_printer_preset().name
             path = Path(orca.host.plugin.storage()) / "tool_probe.json"
-            path.write_text(json.dumps(probe, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+            path.write_text(
+                json.dumps(probe, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+            )
         except Exception:  # noqa: BLE001 - diagnostics must never break the form
             return
 
@@ -424,10 +552,17 @@ class CalibrationController:
         try:
             self.show_preview(path)
         except (OSError, RuntimeError) as error:
-            self.post_message({"type": "status", "message": format_message(catalog, "result.saved", path=path),
-                               "detail": str(error)})
+            self.post_message(
+                {
+                    "type": "status",
+                    "message": format_message(catalog, "result.saved", path=path),
+                    "detail": str(error),
+                }
+            )
         else:
-            self.post_message({"type": "status", "message": format_message(catalog, "result.ready", path=path)})
+            self.post_message(
+                {"type": "status", "message": format_message(catalog, "result.ready", path=path)}
+            )
 
     def build_output(self, values: Values, snapshot: OrcaSnapshot) -> CalibrationOutput:
         """Calculate a job from validated configuration and its source profile."""

@@ -22,8 +22,11 @@ if TYPE_CHECKING:
 
 def _orca_data_dir(storage: Path) -> Path:
     """Return the host data directory from the documented plugin storage layout."""
-    if (not storage.is_absolute() or storage.parent.name != "plugin_data"
-            or storage.parent.parent.name != "orca_plugins"):
+    if (
+        not storage.is_absolute()
+        or storage.parent.name != "plugin_data"
+        or storage.parent.parent.name != "orca_plugins"
+    ):
         raise ValueError("Unexpected OrcaSlicer plugin storage layout")
     return storage.parents[2]
 
@@ -50,20 +53,32 @@ class PressureAdvancePreview:
         events = getattr(orca, "LifecycleEvent", None)
         if events is None or context is None or not hasattr(events, "GCodeExportFinished"):
             return
-        if event in (events.SliceStarted, events.GCodeExportStarted, events.ProjectClosed, events.NewProject):
+        if event in (
+            events.SliceStarted,
+            events.GCodeExportStarted,
+            events.ProjectClosed,
+            events.NewProject,
+        ):
             self._slice = None
         elif event == events.GCodeExportFinished:
             self._slice = None
             if context.code == orca.LifecycleEvtCode.Ok and context.id and context.msg:
                 path = Path(context.msg)
                 # PartPlate::get_tmp_gcode_path. Never read an export destination or a .pp file.
-                if (path.is_absolute() and path.parent.name == "Metadata"
-                        and re.fullmatch(rf"\.{os.getpid()}\.\d+\.gcode", path.name)):
+                if (
+                    path.is_absolute()
+                    and path.parent.name == "Metadata"
+                    and re.fullmatch(rf"\.{os.getpid()}\.\d+\.gcode", path.name)
+                ):
                     self._slice = (str(context.id), path)
         elif event == events.SlicingJobComplete:
             result, self._slice = self._slice, None
-            if (not result or context.code != orca.LifecycleEvtCode.Ok or result[0] != str(context.id)
-                    or threading.current_thread() is not threading.main_thread()):
+            if (
+                not result
+                or context.code != orca.LifecycleEvtCode.Ok
+                or result[0] != str(context.id)
+                or threading.current_thread() is not threading.main_thread()
+            ):
                 return
             try:
                 self._preview(*result)
@@ -84,12 +99,20 @@ class PressureAdvancePreview:
             return
         model = orca.host.model()
         objects = model.objects()
-        if str(model.id()) != model_id or len(objects) != 1 or not PressureAdvanceController.pipeline_ready():
+        if (
+            str(model.id()) != model_id
+            or len(objects) != 1
+            or not PressureAdvanceController.pipeline_ready()
+        ):
             return
         obj = objects[0]
         placeholder = Path(obj.input_file)
-        if (placeholder.parent != storage or not placeholder.match("k3d_pa_*.3mf")
-                or obj.name != placeholder.name or obj.instance_count() != 1):
+        if (
+            placeholder.parent != storage
+            or not placeholder.match("k3d_pa_*.3mf")
+            or obj.name != placeholder.name
+            or obj.instance_count() != 1
+        ):
             return
         if self._viewer is not None and self._viewer.poll() is None:
             self._warn("preview.open")
@@ -100,7 +123,10 @@ class PressureAdvancePreview:
             self._warn("preview.single_instance")
             return
 
-        with source.open(encoding="utf-8", newline="") as stream, body.open(encoding="utf-8", newline="") as tower:
+        with (
+            source.open(encoding="utf-8", newline="") as stream,
+            body.open(encoding="utf-8", newline="") as tower,
+        ):
             completed = splice(stream.read(), tower.read())
 
         # The editor would close the project on opening G-code. Start a second
@@ -111,7 +137,9 @@ class PressureAdvancePreview:
             raise ValueError("Expected a private preview directory")
         preview = preview_dir / "K3D-PA-PREVIEW-ONLY.gcode"
         # Never truncate a file a viewer from an earlier editor session could still map.
-        with NamedTemporaryFile("w", dir=preview_dir, encoding="utf-8", newline="", delete=False) as copy:
+        with NamedTemporaryFile(
+            "w", dir=preview_dir, encoding="utf-8", newline="", delete=False
+        ) as copy:
             staged = Path(copy.name)
             try:
                 copy.write(completed)
@@ -130,4 +158,6 @@ class PressureAdvancePreview:
         """Explain why there is no new preview without interrupting the export."""
         language, _ = host_locale(orca.host, None)
         catalog = SESSION.form_state.get("catalog", CATALOGS[built_in_language(language)])
-        orca.host.ui.push_notification(orca.host.ui.NotificationLevel.WarningNotificationLevel, catalog[key])
+        orca.host.ui.push_notification(
+            orca.host.ui.NotificationLevel.WarningNotificationLevel, catalog[key]
+        )

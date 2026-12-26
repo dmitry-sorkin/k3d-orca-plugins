@@ -36,8 +36,14 @@ class CalibrationSession:
             if view is not origin:
                 view.post_message(message)
 
-    def edit_draft(self, origin: "CalibrationController", action: str, key: Any, value: Any,
-                   edit_id: Any = None) -> None:
+    def edit_draft(
+        self,
+        origin: "CalibrationController",
+        action: str,
+        key: Any,
+        value: Any,
+        edit_id: Any = None,
+    ) -> None:
         """Store a raw input edit, remove a single override, or reset the draft.
 
         Keep the raw text, including incomplete values, and report errors
@@ -53,7 +59,9 @@ class CalibrationSession:
                 return
             if value is None:
                 self.draft.pop(field.key, None)
-            elif (field.kind == "boolean" and type(value) is bool) or (field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000):
+            elif (field.kind == "boolean" and type(value) is bool) or (
+                field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000
+            ):
                 self.draft[field.key] = value
             else:
                 return
@@ -64,17 +72,27 @@ class CalibrationSession:
                 except CalibrationError as error:
                     self.draft_errors[field.key] = {"key": error.key, "values": error.values}
             if type(edit_id) is int:
-                origin.post_message({"type": "draft_validation", "field": field.key, "edit_id": edit_id,
-                                     "error": self.draft_errors.get(field.key)})
-        self.notify_other_views(origin, {"type": "draft", "draft": dict(self.draft),
-                                         "draft_errors": dict(self.draft_errors)})
+                origin.post_message(
+                    {
+                        "type": "draft_validation",
+                        "field": field.key,
+                        "edit_id": edit_id,
+                        "error": self.draft_errors.get(field.key),
+                    }
+                )
+        self.notify_other_views(
+            origin,
+            {"type": "draft", "draft": dict(self.draft), "draft_errors": dict(self.draft_errors)},
+        )
 
     @staticmethod
     def _validate_draft_value(field: Field, raw: bool | str) -> None:
         """Validate draft text with the same polygon decoding as final calculation."""
         parse_field(field, raw)
 
-    def state_message(self, kind: str = "state", translation_loaded: bool = False) -> dict[str, Any]:
+    def state_message(
+        self, kind: str = "state", translation_loaded: bool = False
+    ) -> dict[str, Any]:
         """Combine a confirmed snapshot with a copy of the current manual draft."""
         return self.form_state | {
             "type": kind,

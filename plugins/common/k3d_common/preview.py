@@ -21,17 +21,23 @@ elif sys.platform == "darwin":
 def orca_argument_list(*arguments: str) -> str:
     """Encode values as the quoted, C-escaped argument list expected by Orca's instance handler."""
     return ";".join(
-        '"' + argument.replace("\\", "\\\\").replace('"', '\\"')
-        .replace("\r", "\\r").replace("\n", "\\n") + '"'
+        '"'
+        + argument.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        + '"'
         for argument in arguments
     )
 
 
-def deliver_copydata(send_message: Callable[..., int], target_hwnd: int, copy_data_address: int) -> None:
+def deliver_copydata(
+    send_message: Callable[..., int], target_hwnd: int, copy_data_address: int
+) -> None:
     """Send WM_COPYDATA and check whether Windows delivered it.
 
-            The recipient may return zero after queuing an import. A failed
-            SendMessageTimeoutW call is a transport failure and raises RuntimeError.
+    The recipient may return zero after queuing an import. A failed
+    SendMessageTimeoutW call is a transport failure and raises RuntimeError.
     """
     wm_copydata = 0x004A
     error_on_exit = 0x0020  # SMTO_ERRORONEXIT
@@ -86,16 +92,23 @@ def _send_macos_message(arguments: str) -> None:
         return CFUNCTYPE(result, pointer, pointer, *types)(("objc_msgSend", objc))
 
     def string(value: bytes) -> int:
-        return send(pointer, c_char_p)(get_class(b"NSString"), selector(b"stringWithUTF8String:"), value)
+        return send(pointer, c_char_p)(
+            get_class(b"NSString"), selector(b"stringWithUTF8String:"), value
+        )
 
     data = string(arguments.encode("utf-8"))
     if not data:
         raise RuntimeError("Could not encode the calibration file path.")
     user_info = send(pointer, pointer, pointer)(
-        get_class(b"NSDictionary"), selector(b"dictionaryWithObject:forKey:"), data, string(b"data"))
+        get_class(b"NSDictionary"), selector(b"dictionaryWithObject:forKey:"), data, string(b"data")
+    )
     note = send(pointer, pointer, pointer, pointer)(
-        get_class(b"NSNotification"), selector(b"notificationWithName:object:userInfo:"),
-        string(b"OtherOrcaSlicerInstanceMessage"), None, user_info)
+        get_class(b"NSNotification"),
+        selector(b"notificationWithName:object:userInfo:"),
+        string(b"OtherOrcaSlicerInstanceMessage"),
+        None,
+        user_info,
+    )
     if not user_info or not note:
         raise RuntimeError("Could not prepare the local import request.")
     receiver = send(pointer)(handler, selector(b"new"))
@@ -126,7 +139,10 @@ def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen[bytes]:
         executable = _linux_orca_executable()
     else:
         executable = Path(sys.executable)
-        if not executable.is_absolute() or executable.stem.lower() not in ("orcaslicer", "orca-slicer"):
+        if not executable.is_absolute() or executable.stem.lower() not in (
+            "orcaslicer",
+            "orca-slicer",
+        ):
             raise RuntimeError("The running OrcaSlicer executable could not be identified.")
     return subprocess.Popen([str(executable), "--datadir", str(data), str(path)])  # noqa: S603 - validated Orca executable and separate path arguments
 
@@ -177,13 +193,22 @@ def open_in_current_orca(path: str | Path) -> None:
         user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
         user32.GetWindow.restype = wintypes.HWND
         user32.SendMessageTimeoutW.argtypes = [
-            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+            wintypes.UINT,
+            wintypes.UINT,
+            ctypes.POINTER(ctypes.c_size_t),
         ]
         user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
 
         class CopyData(ctypes.Structure):
-            _fields_ = [("kind", ctypes.c_size_t), ("size_bytes", wintypes.DWORD), ("data", ctypes.c_void_p)]
+            _fields_ = [
+                ("kind", ctypes.c_size_t),
+                ("size_bytes", wintypes.DWORD),
+                ("data", ctypes.c_void_p),
+            ]
 
         candidates = []
         current_process_id = os.getpid()
@@ -199,7 +224,11 @@ def open_in_current_orca(path: str | Path) -> None:
             title = ctypes.create_unicode_buffer(512)
             user32.GetClassNameW(hwnd, class_name, len(class_name))
             user32.GetWindowTextW(hwnd, title, len(title))
-            if class_name.value == "wxWindowNR" and "orcaslicer" in title.value.lower() and not user32.GetWindow(hwnd, owner_window):
+            if (
+                class_name.value == "wxWindowNR"
+                and "orcaslicer" in title.value.lower()
+                and not user32.GetWindow(hwnd, owner_window)
+            ):
                 candidates.append((hwnd, thread_id))
             return True
 

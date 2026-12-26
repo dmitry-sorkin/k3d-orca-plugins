@@ -2,4 +2,4 @@
 
 from ...common.errors import CalibrationError
 
-__all__ = ['CalibrationError']
+__all__ = ["CalibrationError"]

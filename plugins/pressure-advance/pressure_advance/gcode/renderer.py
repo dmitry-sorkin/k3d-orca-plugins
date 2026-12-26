@@ -22,22 +22,40 @@ def header_lines(settings: Settings, plan: Plan) -> list[str]:
         f"; PA range: {plan.segments[0].coefficient:g} to {plan.segments[-1].coefficient:g}",
         f"; Tower width: {plan.tower_width_mm:.3f} mm; layers per segment: {plan.layers_per_segment}",
     ]
-    lines.extend(f"; Segment {segment.number}: PA {pressure_advance_value(segment.coefficient)}, "
-                     f"first wall Z {segment.first_z_mm:.3f} mm" for segment in plan.segments)
-    lines.extend(f"; {face.name} face: {face.goal_value:g}; fast flow {face.commanded_flow_mm3_s:.3f} mm^3/s" for face in plan.faces)
+    lines.extend(
+        f"; Segment {segment.number}: PA {pressure_advance_value(segment.coefficient)}, "
+        f"first wall Z {segment.first_z_mm:.3f} mm"
+        for segment in plan.segments
+    )
+    lines.extend(
+        f"; {face.name} face: {face.goal_value:g}; fast flow {face.commanded_flow_mm3_s:.3f} mm^3/s"
+        for face in plan.faces
+    )
     return lines
 
 
-def render_body(settings: Settings, plan: Plan, *, tool_index: int, workspace: Workspace | None = None,
-                tool_count: int = 1) -> str:
+def render_body(
+    settings: Settings,
+    plan: Plan,
+    *,
+    tool_index: int,
+    workspace: Workspace | None = None,
+    tool_count: int = 1,
+) -> str:
     """Render only the tower body: motion setup, purge, raft and every layer.
 
     The machine start and end G-code are left out on purpose. A job that Orca
     slices already carries the profile's own start and end blocks, and this
     body replaces the sliced object motion between them.
     """
-    return _render(settings, plan, tool_index=tool_index, workspace=workspace, tool_count=tool_count,
-                   machine_code=False)
+    return _render(
+        settings,
+        plan,
+        tool_index=tool_index,
+        workspace=workspace,
+        tool_count=tool_count,
+        machine_code=False,
+    )
 
 
 def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: Plan) -> None:
@@ -50,7 +68,9 @@ def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: P
         lift_z_mm = min(lift_z_mm, settings.printable_height_mm)
     writer.move(z=lift_z_mm, speed_mm_s=settings.travel_speed_mm_s)
     writer.retract(True)
-    writer.move(x=plan.purge_path[0][0], y=plan.purge_path[0][1], speed_mm_s=settings.travel_speed_mm_s)
+    writer.move(
+        x=plan.purge_path[0][0], y=plan.purge_path[0][1], speed_mm_s=settings.travel_speed_mm_s
+    )
     writer.move(z=first_z_mm, speed_mm_s=settings.travel_speed_mm_s)
     writer.retract(False)
     purge_bead = Bead(plan.purge_line_width_mm, plan.layer_height_mm, settings.slow_speed_mm_s)
@@ -60,16 +80,27 @@ def _write_base(writer: FixedRetractionMotionWriter, settings: Settings, plan: P
     lines.extend(("; FEATURE: Support interface", f"; LINE_WIDTH: {plan.raft_line_width_mm:.3f}"))
     raft_bead = Bead(plan.raft_line_width_mm, plan.layer_height_mm, settings.slow_speed_mm_s)
     writer.retract(True)
-    writer.move(x=plan.raft_outline[0][0], y=plan.raft_outline[0][1], speed_mm_s=settings.travel_speed_mm_s)
+    writer.move(
+        x=plan.raft_outline[0][0], y=plan.raft_outline[0][1], speed_mm_s=settings.travel_speed_mm_s
+    )
     writer.retract(False)
     for x_mm, y_mm in plan.raft_outline[1:]:
         writer.move(x=x_mm, y=y_mm, speed_mm_s=raft_bead.speed_mm_s, bead=raft_bead)
-    writer.move(x=plan.raft_fill[0][0], y=plan.raft_fill[0][1], speed_mm_s=settings.travel_speed_mm_s)
+    writer.move(
+        x=plan.raft_fill[0][0], y=plan.raft_fill[0][1], speed_mm_s=settings.travel_speed_mm_s
+    )
     for x_mm, y_mm in plan.raft_fill[1:]:
         writer.move(x=x_mm, y=y_mm, speed_mm_s=raft_bead.speed_mm_s, bead=raft_bead)
 
 
-def _write_perimeters(writer: FixedRetractionMotionWriter, settings: Settings, plan: Plan, marker_offset_mm: float, x_mm: float, y_mm: float) -> None:
+def _write_perimeters(
+    writer: FixedRetractionMotionWriter,
+    settings: Settings,
+    plan: Plan,
+    marker_offset_mm: float,
+    x_mm: float,
+    y_mm: float,
+) -> None:
     lines, firmware = writer.lines, writer.firmware
     for perimeter in range(settings.perimeter_count):
         side_mm = plan.tower_width_mm + marker_offset_mm - (1 + 2 * perimeter) * plan.wall_width_mm
@@ -84,7 +115,11 @@ def _write_perimeters(writer: FixedRetractionMotionWriter, settings: Settings, p
             fast = Bead(plan.wall_width_mm, plan.layer_height_mm, face.fast_speed_mm_s)
             slow = Bead(plan.wall_width_mm, plan.layer_height_mm, face.slow_speed_mm_s)
             dx, dy = face.direction
-            for length_mm, bead in ((fast_length_mm, fast), (face.slow_length_mm, slow), (fast_length_mm, fast)):
+            for length_mm, bead in (
+                (fast_length_mm, fast),
+                (face.slow_length_mm, slow),
+                (fast_length_mm, fast),
+            ):
                 x_mm += dx * length_mm
                 y_mm += dy * length_mm
                 writer.move(x=x_mm, y=y_mm, speed_mm_s=bead.speed_mm_s, bead=bead)
@@ -100,7 +135,9 @@ def _write_layers(writer: FixedRetractionMotionWriter, settings: Settings, plan:
     for layer in range(1, layer_count):
         segment_index, layer_in_segment = divmod(layer, plan.layers_per_segment)
         segment = plan.segments[segment_index]
-        marker_offset_mm = min(MAX_SEPARATOR_OFFSET_MM, plan.wall_width_mm / 2) if layer_in_segment == 0 else 0
+        marker_offset_mm = (
+            min(MAX_SEPARATOR_OFFSET_MM, plan.wall_width_mm / 2) if layer_in_segment == 0 else 0
+        )
         z_mm = (layer + 1) * plan.layer_height_mm + settings.z_offset_mm
         lines.extend(layer_tags(z_mm, plan.layer_height_mm))
         if layer == 1 or layer_in_segment == 0:
@@ -119,8 +156,16 @@ def _write_layers(writer: FixedRetractionMotionWriter, settings: Settings, plan:
         _write_perimeters(writer, settings, plan, marker_offset_mm, x_mm, y_mm)
 
 
-def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int = 0,
-            workspace: Workspace | None = None, tool_count: int = 1, machine_code: bool = True) -> str:
+def _render(
+    settings: Settings,
+    plan: Plan,
+    *,
+    tool_index: int,
+    filament_index: int = 0,
+    workspace: Workspace | None = None,
+    tool_count: int = 1,
+    machine_code: bool = True,
+) -> str:
     """Render the tower, with or without the profile's machine start and end code."""
     firmware = FIRMWARES[settings.firmware]
     lines = list(header_lines(settings, plan))
@@ -128,18 +173,34 @@ def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: 
         lines.extend(firmware.object_definition("K3D_PA", plan.envelope))
     if machine_code:
         template_args = {"flow_percent": settings.flow_percent}
-        lines.extend(render_template(settings.start_gcode, settings, tool_index, filament_index,
-                                     "start_gcode", **template_args))
+        lines.extend(
+            render_template(
+                settings.start_gcode,
+                settings,
+                tool_index,
+                filament_index,
+                "start_gcode",
+                **template_args,
+            )
+        )
     if tool_count > 1:
         lines.append(f"T{tool_index} ; Select the calibration tool")
-    lines.extend(("G21 ; Use millimeters", "G90 ; Absolute XYZ coordinates",
-                  "M83 ; Relative E coordinates" if settings.relative_extrusion else "M82 ; Absolute E coordinates",
-                  "G92 E0 ; Reset the extruder coordinate"))
+    lines.extend(
+        (
+            "G21 ; Use millimeters",
+            "G90 ; Absolute XYZ coordinates",
+            "M83 ; Relative E coordinates"
+            if settings.relative_extrusion
+            else "M82 ; Absolute E coordinates",
+            "G92 E0 ; Reset the extruder coordinate",
+        )
+    )
     # M221 also affects E-only moves. Apply flow to deposition in the writer so
     # the requested retract and recovery distances reach the firmware unchanged.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
-    writer = FixedRetractionMotionWriter(lines, settings, firmware, workspace,
-                                        deposition_factor=settings.flow_percent / 100)
+    writer = FixedRetractionMotionWriter(
+        lines, settings, firmware, workspace, deposition_factor=settings.flow_percent / 100
+    )
 
     _write_base(writer, settings, plan)
 
@@ -152,13 +213,28 @@ def _render(settings: Settings, plan: Plan, *, tool_index: int, filament_index: 
     lines.append("; FEATURE: Custom")
     if machine_code:
         template_args = {"flow_percent": settings.flow_percent}
-        lines.extend(render_template(settings.end_gcode, settings, tool_index, filament_index,
-                                     "end_gcode", **template_args))
+        lines.extend(
+            render_template(
+                settings.end_gcode,
+                settings,
+                tool_index,
+                filament_index,
+                "end_gcode",
+                **template_args,
+            )
+        )
     return "\n".join(lines) + "\n"
 
 
-def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_index: int,
-                   workspace: Workspace | None = None, tool_count: int = 1) -> str:
+def generate_gcode(
+    settings: Settings,
+    plan: Plan,
+    *,
+    tool_index: int,
+    filament_index: int,
+    workspace: Workspace | None = None,
+    tool_count: int = 1,
+) -> str:
     """Render a complete printable job for callers that need a standalone file.
 
     Machine start code homes and selects the tool. The first tower layer
@@ -166,5 +242,12 @@ def generate_gcode(settings: Settings, plan: Plan, *, tool_index: int, filament_
     its perimeter and temporarily increases the wall width of the tower.
     The body selects tool_index itself on a multi-tool printer.
     """
-    return _render(settings, plan, tool_index=tool_index, filament_index=filament_index,
-                   workspace=workspace, tool_count=tool_count, machine_code=True)
+    return _render(
+        settings,
+        plan,
+        tool_index=tool_index,
+        filament_index=filament_index,
+        workspace=workspace,
+        tool_count=tool_count,
+        machine_code=True,
+    )

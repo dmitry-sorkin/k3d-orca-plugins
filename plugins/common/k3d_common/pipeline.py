@@ -25,6 +25,7 @@ PENDING_NAME = "max_flowrate_body.gcode"
 BODY_NAMES = (PENDING_NAME, "pressure_advance_body.gcode")
 """Bodies of the calibrators this shared step can complete."""
 
+
 def _log_build() -> None:
     """Record the loaded build as soon as the plugin imports this module."""
     try:
@@ -55,13 +56,19 @@ def find_pending_body() -> Path | None:
     if own.is_file():
         return own
     try:
-        candidates = [path for path in (
-                      *own.parent.parent.glob("k3d_kalibrators-*/*"),
-                      *own.parent.parent.glob("k3d_calibrators-*/*"))
-                      if path.is_file() and path.name in BODY_NAMES]
+        candidates = [
+            path
+            for path in (
+                *own.parent.parent.glob("k3d_kalibrators-*/*"),
+                *own.parent.parent.glob("k3d_calibrators-*/*"),
+            )
+            if path.is_file() and path.name in BODY_NAMES
+        ]
     except OSError:
         return None
-    own_candidates = [path for path in own.parent.glob("*") if path.is_file() and path.name in BODY_NAMES]
+    own_candidates = [
+        path for path in own.parent.glob("*") if path.is_file() and path.name in BODY_NAMES
+    ]
     bodies = [*own_candidates, *candidates]
     return max(bodies, key=lambda item: item.stat().st_mtime) if bodies else None
 
@@ -93,8 +100,10 @@ class CalibrationPipeline(orca.slicing.SlicingPipelineCapabilityBase):
         gcode_path = Path(ctx.gcode_path)
         with gcode_path.open("r", encoding="utf-8", newline="") as stream:
             exported = stream.read()
-        self.log(f"gcode={gcode_path} bytes={len(exported)} markers={EXECUTABLE_START in exported}/"
-                 f"{EXECUTABLE_END in exported}")
+        self.log(
+            f"gcode={gcode_path} bytes={len(exported)} markers={EXECUTABLE_START in exported}/"
+            f"{EXECUTABLE_END in exported}"
+        )
         try:
             with body_file.open("r", encoding="utf-8", newline="") as stream:
                 body = stream.read()

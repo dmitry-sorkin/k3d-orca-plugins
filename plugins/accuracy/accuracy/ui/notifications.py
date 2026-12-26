@@ -25,10 +25,21 @@ from ..integration.storage import AccuracyStorage, saved_correction
 from .controller import CATALOGS, profile, project_path, same_material
 
 _events = getattr(orca, "LifecycleEvent", None)
-WATCHED_EVENTS = tuple(event for name in ("ProjectOpened", "NewProject", "PresetSelected", "PresetSaved",
-                                          "ObjectAdded", "ObjectDeleted", "ObjectChanged", "ObjectTransformed",
-                                          "ProjectDirtyChanged")
-                       if (event := getattr(_events, name, None)) is not None)
+WATCHED_EVENTS = tuple(
+    event
+    for name in (
+        "ProjectOpened",
+        "NewProject",
+        "PresetSelected",
+        "PresetSaved",
+        "ObjectAdded",
+        "ObjectDeleted",
+        "ObjectChanged",
+        "ObjectTransformed",
+        "ProjectDirtyChanged",
+    )
+    if (event := getattr(_events, name, None)) is not None
+)
 
 
 def _xy_metric(transform: tuple[float, ...]) -> tuple[float, float, float]:
@@ -49,8 +60,15 @@ def _live_xy_metric(instance: "orca.host.ModelInstance") -> tuple[float, float, 
     # Orca composes instance Euler rotation as Rz * Ry * Rx (radians).
     cx, cy, cz = cos(rx), cos(ry), cos(rz)
     tx, ty, tz = sin(rx), sin(ry), sin(rz)
-    return _xy_metric((sx * cz * cy, sx * tz * cy, 0,
-                       sy * (cz * ty * tx - tz * cx), sy * (tz * ty * tx + cz * cx)))
+    return _xy_metric(
+        (
+            sx * cz * cy,
+            sx * tz * cy,
+            0,
+            sy * (cz * ty * tx - tz * cx),
+            sy * (tz * ty * tx + cz * cx),
+        )
+    )
 
 
 def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
@@ -61,10 +79,16 @@ def _is_printable_part(volume: "orca.host.ModelVolume") -> bool:
     kind = getattr(volume, "type", None)
     if callable(kind):
         kind = kind()
-    return kind is None or getattr(kind, "name", str(kind)).lower().split(".")[-1] in {"model_part", "normal_part", "0"}
+    return kind is None or getattr(kind, "name", str(kind)).lower().split(".")[-1] in {
+        "model_part",
+        "normal_part",
+        "0",
+    }
 
 
-def _corrections_by_slot(storage: AccuracyStorage, bundle: Any) -> dict[int, tuple[dict[str,Any],Correction]]:
+def _corrections_by_slot(
+    storage: AccuracyStorage, bundle: Any
+) -> dict[int, tuple[dict[str, Any], Correction]]:
     runs = []
     for run in storage.runs():
         if run["correction"] and (run["verified"] or run.get("applied")):
@@ -92,7 +116,7 @@ class AccuracyNotifications:
     def __init__(self) -> None:
         self.last_warning: tuple[tuple[int, str], ...] | None = None
         self.project_identity: tuple[str, int] | None = None
-        self.expected: dict[int,dict[str, Any]] = {}
+        self.expected: dict[int, dict[str, Any]] = {}
         self.receipt: dict[str, Any] | None = None
         self.receipt_checked = False
         self.webview_locale: str | None = None
@@ -115,7 +139,15 @@ class AccuracyNotifications:
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
             return
 
-    def _needs_warning(self, instance: Any, name: str, storage: AccuracyStorage, path: str, contour: float, correction: Correction) -> bool:
+    def _needs_warning(
+        self,
+        instance: Any,
+        name: str,
+        storage: AccuracyStorage,
+        path: str,
+        contour: float,
+        correction: Correction,
+    ) -> bool:
         identifier = instance.id()
         if not self.receipt_checked:
             self.receipt_checked = self._resolve_receipt(storage, path)
@@ -125,24 +157,37 @@ class AccuracyNotifications:
             if expected:
                 self.expected[identifier] = expected
         if expected:
-            bad = (not same_scale(_live_xy_metric(instance), _xy_metric(expected["transform"])) or
-                   not isclose(contour, expected["contour"], abs_tol=1e-5))
+            bad = not same_scale(
+                _live_xy_metric(instance), _xy_metric(expected["transform"])
+            ) or not isclose(contour, expected["contour"], abs_tol=1e-5)
         else:
-            bad = (not isclose(contour, correction.contour_mm, abs_tol=1e-5) or
-                   (same_scale(instance.scaling_factor()[:2], (1, 1)) and
-                    not same_scale((correction.scale_x, correction.scale_y), (1, 1))))
+            bad = not isclose(contour, correction.contour_mm, abs_tol=1e-5) or (
+                same_scale(instance.scaling_factor()[:2], (1, 1))
+                and not same_scale((correction.scale_x, correction.scale_y), (1, 1))
+            )
         return bad
 
-
-    def _missing(self, storage: AccuracyStorage, model: Any, path: str, bundle: Any, by_slot: dict[int,tuple[dict[str,Any],Correction]]) -> list[tuple[int,str]]:
+    def _missing(
+        self,
+        storage: AccuracyStorage,
+        model: Any,
+        path: str,
+        bundle: Any,
+        by_slot: dict[int, tuple[dict[str, Any], Correction]],
+    ) -> list[tuple[int, str]]:
         missing = []
         global_contour = float(bundle.full_config_value(CONTOUR) or 0)
         for obj in model.objects():
             if obj.name.lower().startswith("k3d_accuracy_test_v8") or obj.is_mm_painted():
                 continue
-            slot = single_filament_slot(obj.config_value("extruder"),
-                                        (volume.config_value("extruder") for volume in obj.volumes()
-                                         if _is_printable_part(volume)))
+            slot = single_filament_slot(
+                obj.config_value("extruder"),
+                (
+                    volume.config_value("extruder")
+                    for volume in obj.volumes()
+                    if _is_printable_part(volume)
+                ),
+            )
             if slot not in by_slot:
                 continue
             run, correction = by_slot[slot]
@@ -156,7 +201,6 @@ class AccuracyNotifications:
                 if bad:
                     missing.append((identifier, run["id"]))
         return missing
-
 
     def check_corrections(self) -> None:
         """Show one notification for the current set of unconfirmed instances.
@@ -189,8 +233,10 @@ class AccuracyNotifications:
         saved = TranslationPreferences(orca.host.plugin.storage()).read()
         auto, _ = host_locale(orca.host, self.webview_locale)
         catalog = messages(CATALOGS, auto, saved["language"], saved["custom"])
-        push(orca.host.ui.NotificationLevel.WarningNotificationLevel,
-             format_message(catalog, "warning.unconfirmed", count=len(missing)))
+        push(
+            orca.host.ui.NotificationLevel.WarningNotificationLevel,
+            format_message(catalog, "warning.unconfirmed", count=len(missing)),
+        )
         self.last_warning = key
 
     def _resolve_receipt(self, storage: AccuracyStorage, path: str) -> bool:

@@ -106,11 +106,22 @@ class Plan:
         for index in range(1, len(self.segments) * self.layers_per_segment):
             segment_index, layer_in_segment = divmod(index, self.layers_per_segment)
             left_first = not settings.hard_mode and index % 2 == 0
-            first, second = (self.left_tower, self.right_tower) if left_first else (self.right_tower, self.left_tower)
-            paths = (first.perimeters, second.perimeters) if layer_in_segment else (
-                first.separator_perimeters, second.separator_perimeters)
-            yield Layer(index + 1, self.first_z_mm + index * settings.layer_height_mm,
-                        self.segments[segment_index], paths)
+            first, second = (
+                (self.left_tower, self.right_tower)
+                if left_first
+                else (self.right_tower, self.left_tower)
+            )
+            paths = (
+                (first.perimeters, second.perimeters)
+                if layer_in_segment
+                else (first.separator_perimeters, second.separator_perimeters)
+            )
+            yield Layer(
+                index + 1,
+                self.first_z_mm + index * settings.layer_height_mm,
+                self.segments[segment_index],
+                paths,
+            )
 
 
 def interpolate(start: float, end: float, index: int, count: int, precision: str) -> float:
@@ -125,8 +136,12 @@ def square_path(center: Point, size_mm: float, *, right_side: bool) -> Path:
     """Close a clockwise square, moving the right tower seam one corner."""
     x, y = center
     radius_mm = size_mm / 2
-    points = ((x + radius_mm, y - radius_mm), (x - radius_mm, y - radius_mm),
-              (x - radius_mm, y + radius_mm), (x + radius_mm, y + radius_mm))
+    points = (
+        (x + radius_mm, y - radius_mm),
+        (x - radius_mm, y - radius_mm),
+        (x - radius_mm, y + radius_mm),
+        (x + radius_mm, y + radius_mm),
+    )
     if right_side:
         points = (*points[1:], points[0])
     return (*points, points[0])
@@ -134,9 +149,12 @@ def square_path(center: Point, size_mm: float, *, right_side: bool) -> Path:
 
 def make_tower(center: Point, width_mm: float, raft: Path, *, right_side: bool) -> Tower:
     """Plan the inner and outer walls and the raised marker at each boundary."""
+
     def perimeters(size_mm: float) -> Perimeters:
-        return (square_path(center, size_mm - 2.3 * width_mm, right_side=right_side),
-                square_path(center, size_mm - 0.5 * width_mm, right_side=right_side))
+        return (
+            square_path(center, size_mm - 2.3 * width_mm, right_side=right_side),
+            square_path(center, size_mm - 0.5 * width_mm, right_side=right_side),
+        )
 
     return Tower(raft, perimeters(TOWER_SIZE_MM), perimeters(TOWER_SIZE_MM + width_mm / 2))
 
@@ -150,7 +168,10 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     sweep endpoint. Reject an unprintable plan with a localized field error.
     """
     height_mm = settings.layer_height_mm
-    if height_mm > min(settings.first_layer_line_width_mm, settings.outer_wall_line_width_mm) * 0.75:
+    if (
+        height_mm
+        > min(settings.first_layer_line_width_mm, settings.outer_wall_line_width_mm) * 0.75
+    ):
         raise CalibrationError("error.layer_width", "layer_height_mm")
     first_z_mm = height_mm + settings.z_offset_mm
     if first_z_mm <= 0 or abs(settings.z_offset_mm) > height_mm:
@@ -159,11 +180,14 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     if layers_per_segment < 2:
         raise CalibrationError("error.segment_layers", "segment_height_mm")
     layer_count = layers_per_segment * settings.segment_count
-    final_z_mm = float(Decimal(str(height_mm)) * layer_count
-                       + Decimal(str(settings.z_offset_mm)))
+    final_z_mm = float(Decimal(str(height_mm)) * layer_count + Decimal(str(settings.z_offset_mm)))
     if settings.printable_height_mm > 0 and final_z_mm > settings.printable_height_mm:
-        raise CalibrationError("error.tower_height", "segment_count", height=round(final_z_mm, 3),
-                               limit=settings.printable_height_mm)
+        raise CalibrationError(
+            "error.tower_height",
+            "segment_count",
+            height=round(final_z_mm, 3),
+            limit=settings.printable_height_mm,
+        )
     # Each square tower has eight side moves, a connector, three travel
     # commands and three feature tags. The layer adds Z, tags and a fan ramp.
     require_tower_budget(layer_count, 2 * (8 + 1 + 3 + 3) + 4)
@@ -174,27 +198,54 @@ def make_plan(settings: Settings, bed: Bed) -> Plan:
     left_x = center_x - settings.tower_spacing_mm / 2
     right_x = center_x + settings.tower_spacing_mm / 2
     first_width_mm = settings.first_layer_line_width_mm
-    left_path, raft_width_mm = diagonal_zigzag((left_x, center_y), RAFT_SIZE_MM - first_width_mm, first_width_mm)
+    left_path, raft_width_mm = diagonal_zigzag(
+        (left_x, center_y), RAFT_SIZE_MM - first_width_mm, first_width_mm
+    )
     right_path = tuple((x + settings.tower_spacing_mm, y) for x, y in left_path)
     # The purge is 25 mm in front of the towers and extends 15 mm past each center.
     purge_y = center_y - 25
-    purge = ((left_x - 15, purge_y), (right_x + 15, purge_y),
-             (right_x + 15, purge_y + first_width_mm), (left_x - 15, purge_y + first_width_mm))
-    footprints = (bounds(purge, first_width_mm / 2),
-                  bounds(left_path, raft_width_mm / 2), bounds(right_path, raft_width_mm / 2))
+    purge = (
+        (left_x - 15, purge_y),
+        (right_x + 15, purge_y),
+        (right_x + 15, purge_y + first_width_mm),
+        (left_x - 15, purge_y + first_width_mm),
+    )
+    footprints = (
+        bounds(purge, first_width_mm / 2),
+        bounds(left_path, raft_width_mm / 2),
+        bounds(right_path, raft_width_mm / 2),
+    )
     if not all(bed.contains(footprint) for footprint in footprints):
         raise CalibrationError("error.bed_fit", "tower_spacing_mm")
 
     # The raft footprints enclose the tower perimeters and markers.
-    left_tower = make_tower((left_x, center_y), settings.outer_wall_line_width_mm, left_path, right_side=False)
-    right_tower = make_tower((right_x, center_y), settings.outer_wall_line_width_mm, right_path, right_side=True)
+    left_tower = make_tower(
+        (left_x, center_y), settings.outer_wall_line_width_mm, left_path, right_side=False
+    )
+    right_tower = make_tower(
+        (right_x, center_y), settings.outer_wall_line_width_mm, right_path, right_side=True
+    )
     segments = tuple(
-        Segment(index + 1,
-                interpolate(settings.retract_length_bottom_mm, settings.retract_length_top_mm,
-                            index, settings.segment_count, "0.001"),
-                interpolate(settings.retract_speed_bottom_mm_s, settings.retract_speed_top_mm_s,
-                            index, settings.segment_count, "0.001"),
-                round(first_z_mm + max(1, index * layers_per_segment) * height_mm, 3))
+        Segment(
+            index + 1,
+            interpolate(
+                settings.retract_length_bottom_mm,
+                settings.retract_length_top_mm,
+                index,
+                settings.segment_count,
+                "0.001",
+            ),
+            interpolate(
+                settings.retract_speed_bottom_mm_s,
+                settings.retract_speed_top_mm_s,
+                index,
+                settings.segment_count,
+                "0.001",
+            ),
+            round(first_z_mm + max(1, index * layers_per_segment) * height_mm, 3),
+        )
         for index in range(settings.segment_count)
     )
-    return Plan(left_tower, right_tower, purge, raft_width_mm, first_z_mm, layers_per_segment, segments)
+    return Plan(
+        left_tower, right_tower, purge, raft_width_mm, first_z_mm, layers_per_segment, segments
+    )

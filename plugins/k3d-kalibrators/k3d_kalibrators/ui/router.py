@@ -59,7 +59,9 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
     @override
     def get_ui(self) -> str:
         """Bundle inactive calculator templates and mount functions into the catalog."""
-        templates = "\n".join(calibrator.view.template(key) for key, calibrator in CALIBRATORS.items())
+        templates = "\n".join(
+            calibrator.view.template(key) for key, calibrator in CALIBRATORS.items()
+        )
         factories = "\n".join(
             f"{json.dumps(key)}: (() => {{\n{calibrator.view.script()}return mountPage;\n}})(),"
             for key, calibrator in CALIBRATORS.items()
@@ -90,7 +92,9 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             def send_to_route(payload: dict[str, Any]) -> None:
                 current = self.routes.get(key)
                 if current is not None and current.id == route_id:
-                    self.post_message({"type": "route_message", "route_id": route_id, "payload": payload})
+                    self.post_message(
+                        {"type": "route_message", "route_id": route_id, "payload": payload}
+                    )
 
             route = _Route(route_id, calibrator.controller(send_to_route))
             self.routes[key] = route
@@ -115,20 +119,25 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             language, _ = host_locale(orca.host, webview_locale)
             language = built_in_language(language)
             strings = CATALOGS[language]
-            self.post_message({
-                "type": "choices",
-                "language": language,
-                "strings": strings,
-                "version": VERSION,
-                "releases_url": RELEASES_URL,
-                "releases_api": RELEASES_API_URL,
-                "items": [
-                    {"key": calibrator.key, "label": strings[calibrator.key],
-                     "in_development": calibrator.in_development,
-                     "hidden": calibrator.key not in VISIBLE_KEYS}
-                    for calibrator in CALIBRATORS.values()
-                ],
-            })
+            self.post_message(
+                {
+                    "type": "choices",
+                    "language": language,
+                    "strings": strings,
+                    "version": VERSION,
+                    "releases_url": RELEASES_URL,
+                    "releases_api": RELEASES_API_URL,
+                    "items": [
+                        {
+                            "key": calibrator.key,
+                            "label": strings[calibrator.key],
+                            "in_development": calibrator.in_development,
+                            "hidden": calibrator.key not in VISIBLE_KEYS,
+                        }
+                        for calibrator in CALIBRATORS.values()
+                    ],
+                }
+            )
         elif action == "open_releases":
             with suppress(OSError, webbrowser.Error):
                 webbrowser.open_new_tab(RELEASES_URL)
@@ -136,7 +145,11 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             key = message.get("key")
             if isinstance(key, str):
                 self.open_route(key)
-        elif action == "route_message" and self.active_route is not None and message.get("route_id") == self.active_route.id:
+        elif (
+            action == "route_message"
+            and self.active_route is not None
+            and message.get("route_id") == self.active_route.id
+        ):
             payload = message.get("payload")
             if isinstance(payload, dict):
                 ACCURACY_NOTIFICATIONS.remember_locale(payload.get("webview_locale"))
@@ -151,7 +164,8 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
         ACCURACY_NOTIFICATIONS.on_lifecycle_event(event)
         for route in self.routes.values():
             if route is not self.active_route and not (
-                getattr(route.controller, "waiting_for_model", False) and event == orca.LifecycleEvent.ObjectAdded
+                getattr(route.controller, "waiting_for_model", False)
+                and event == orca.LifecycleEvent.ObjectAdded
             ):
                 continue
             callback = getattr(route.controller, "on_lifecycle_event", None)

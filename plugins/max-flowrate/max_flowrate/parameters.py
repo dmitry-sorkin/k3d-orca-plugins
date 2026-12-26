@@ -12,8 +12,12 @@ from .gcode.firmware import FIRMWARES
 FIELDS = (
     Field("firmware", "printer", "choice", choices=tuple(FIRMWARES), default="klipper"),
     # A square bed is only a fallback: the profile normally supplies its polygon.
-    Field("bed_polygon", "printer", "polygon",
-          default=((0.0, 0.0), (220.0, 0.0), (220.0, 220.0), (0.0, 220.0))),
+    Field(
+        "bed_polygon",
+        "printer",
+        "polygon",
+        default=((0.0, 0.0), (220.0, 0.0), (220.0, 220.0), (0.0, 220.0)),
+    ),
     Field("bed_exclusions", "printer", "polygons", default=()),
     Field("nozzle_diameter_mm", "printer", "number", "mm", 0.1, 2, 0.4),
     Field("z_offset_mm", "printer", "number", "mm", -0.5, 0.5, 0),
@@ -46,14 +50,14 @@ FIELDS_BY_KEY = {field.key: field for field in FIELDS}
 """Stable field IDs accepted in draft edit messages."""
 
 
-
 def field_schema() -> list[dict[str, Any]]:
     """Serialize the Max Flowrate form schema for the WebView."""
     return serialize_fields(FIELDS)
 
 
-def resolve_fields(orca_values: dict[str, tuple[Any, str]],
-                   overrides: dict[str, Any]) -> ResolvedFields:
+def resolve_fields(
+    orca_values: dict[str, tuple[Any, str]], overrides: dict[str, Any]
+) -> ResolvedFields:
     """Apply manual values, Orca profile settings and Max Flowrate defaults."""
     return resolve_calibration_fields(FIELDS, orca_values, overrides)
 

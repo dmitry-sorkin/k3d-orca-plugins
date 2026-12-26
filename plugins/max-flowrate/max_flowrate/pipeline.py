@@ -1,4 +1,5 @@
 """Keep the registered pipeline class at its original import path."""
+
 from ..common.pipeline import (
     BODY_NAMES,
     PENDING_NAME,

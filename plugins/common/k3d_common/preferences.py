@@ -61,9 +61,12 @@ class TranslationPreferences:
         """Load stored preferences, falling back to defaults for an unreadable file."""
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
-            if (isinstance(saved, dict) and isinstance(saved.get("custom"), dict)
-                    and isinstance(saved.get("language"), str)):
-                return {"language":saved["language"],"custom":saved["custom"]}
+            if (
+                isinstance(saved, dict)
+                and isinstance(saved.get("custom"), dict)
+                and isinstance(saved.get("language"), str)
+            ):
+                return {"language": saved["language"], "custom": saved["custom"]}
         except (OSError, ValueError):
             pass
         return self.defaults()

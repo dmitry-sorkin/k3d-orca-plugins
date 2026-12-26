@@ -41,7 +41,11 @@ class AccuracyStorage:
 
     def path(self, key: str, suffix: str) -> Path:
         """Return a path for a generated record or artifact inside storage."""
-        if not isinstance(key, str) or len(key) != 32 or any(c not in "0123456789abcdef" for c in key):
+        if (
+            not isinstance(key, str)
+            or len(key) != 32
+            or any(c not in "0123456789abcdef" for c in key)
+        ):
             raise ValueError("Invalid accuracy record identifier")
         return self.root / f"{key}{suffix}"
 
@@ -49,7 +53,9 @@ class AccuracyStorage:
         """Atomically replace a UTF-8 JSON record, without writing partial data."""
         temporary = path.with_name(f".{uuid4().hex}.tmp")
         try:
-            temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            temporary.write_text(
+                json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8"
+            )
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)

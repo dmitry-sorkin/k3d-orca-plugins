@@ -32,7 +32,9 @@ def build_docs(output: Path) -> None:
     orca = SimpleNamespace(
         base=type("PluginBase", (), {}),
         pages=SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {})),
-        slicing=SimpleNamespace(SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {})),
+        slicing=SimpleNamespace(
+            SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {})
+        ),
         plugin=identity,
     )
 
@@ -43,7 +45,10 @@ def build_docs(output: Path) -> None:
         with ZipFile(wheel) as archive:
             archive.extractall(installed)
 
-        with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(installed), *sys.path]):
+        with (
+            patch.dict(sys.modules, {"orca": orca}),
+            patch.object(sys, "path", [str(installed), *sys.path]),
+        ):
             render.configure(docformat="markdown", show_source=False)
             pdoc.pdoc("k3d_kalibrators", output_directory=output)
 

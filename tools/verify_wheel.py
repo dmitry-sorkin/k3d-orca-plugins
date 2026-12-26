@@ -42,7 +42,11 @@ def verify(wheel: Path, tag: str | None = None) -> None:
     info = f"k3d_kalibrators-{version}.dist-info"
     with ZipFile(wheel) as archive:
         metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
-        if metadata["Name"] != name or metadata["Version"] != str(version) or metadata["Requires-Dist"]:
+        if (
+            metadata["Name"] != name
+            or metadata["Version"] != str(version)
+            or metadata["Requires-Dist"]
+        ):
             raise ValueError("Invalid collection metadata or unexpected runtime dependencies")
         if metadata["Requires-Python"] != project["requires-python"]:
             raise ValueError("Unexpected Python version requirement")
@@ -56,5 +60,5 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--tag")
     args = parser.parse_args()
-    wheel_path, = args.directory.glob("*.whl")
+    (wheel_path,) = args.directory.glob("*.whl")
     verify(wheel_path, args.tag)

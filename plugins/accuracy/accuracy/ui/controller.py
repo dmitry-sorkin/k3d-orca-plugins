@@ -32,16 +32,23 @@ VIEW = CalculatorView(ASSETS)
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 METHOD = "https://k3d.tech/calibrations/accuracy/"
 TEST_MODEL = "k3d_accuracy_test_v8.stl"
-DIMENSION_GUIDE = {name: "data:image/png;base64," + b64encode((ASSETS / filename).read_bytes()).decode("ascii")
-                   for name, filename in (("seam", "seam.png"), ("diagram", "measurements.png"))}
+DIMENSION_GUIDE = {
+    name: "data:image/png;base64," + b64encode((ASSETS / filename).read_bytes()).decode("ascii")
+    for name, filename in (("seam", "seam.png"), ("diagram", "measurements.png"))
+}
 
 
 def profile(filament_index: int = 0) -> dict[str, Any]:
     """Copy identifiers and effective tool choice from the active Orca presets."""
     snapshot = read_snapshot(orca.host.preset_bundle(), filament_index=filament_index)
-    return {"printer": snapshot.printer_name, "process": snapshot.process_name,
-            "filament": snapshot.filament_names[snapshot.filament_index], "plate": snapshot.plate_name,
-            "nozzle": snapshot.tool_diameters[snapshot.tool_index], "tool": snapshot.tool_index + 1}
+    return {
+        "printer": snapshot.printer_name,
+        "process": snapshot.process_name,
+        "filament": snapshot.filament_names[snapshot.filament_index],
+        "plate": snapshot.plate_name,
+        "nozzle": snapshot.tool_diameters[snapshot.tool_index],
+        "tool": snapshot.tool_index + 1,
+    }
 
 
 def same_material(first: dict[str, Any], second: dict[str, Any]) -> bool:
@@ -74,12 +81,14 @@ def printable_test(project: Project, plate: int) -> tuple[str, int]:
     """Return the K3D test object's ID and slot for an unscaled baseline."""
     if len(project.instances) != 1 or len(project.plates.get(plate, ())) != 1:
         raise CalibrationError("error.test_model")
-    item, = project.instances.values()
+    (item,) = project.instances.values()
     obj = project.objects[item.object_id]
     name = metadata(obj).get("name", "")
     sources = [metadata(part).get("source_file", "") for part in obj.findall("part")]
-    if not any(Path(value).name.lower().removesuffix(".stl") == TEST_MODEL.removesuffix(".stl")
-               for value in [name, *sources]):
+    if not any(
+        Path(value).name.lower().removesuffix(".stl") == TEST_MODEL.removesuffix(".stl")
+        for value in [name, *sources]
+    ):
         raise CalibrationError("error.test_model")
     # Rotating the test relabels its asymmetrical measuring arms. Require
     # the original orientation and nominal scale, but allow any XY position.
@@ -125,7 +134,6 @@ class AccuracyController:
         else:
             self.apply_to_project(storage, run, action == "apply")
 
-
     def _add_model(self, storage: AccuracyStorage) -> None:
         if orca.host.model().objects():
             message_text = self.catalog["error.occupied"]
@@ -136,8 +144,7 @@ class AccuracyController:
             copyfile(ASSETS / TEST_MODEL, path)
         self.open_file(path)
 
-
-    def _dispatch(self, storage: AccuracyStorage, action: str, message:dict[str,Any]) -> None:
+    def _dispatch(self, storage: AccuracyStorage, action: str, message: dict[str, Any]) -> None:
         if action in {"ready", "refresh", "language", "translation", "clear_translations"}:
             self.state(storage, action, message)
         elif action == "help":
@@ -149,10 +156,15 @@ class AccuracyController:
             self.capture(storage)
         elif action == "new":
             self.pending = None
-            self.send({"type": "reset", "history": self.history(storage), "message": self.catalog["new_run_status"]})
+            self.send(
+                {
+                    "type": "reset",
+                    "history": self.history(storage),
+                    "message": self.catalog["new_run_status"],
+                }
+            )
         elif action in {"load", "delete", "calculate", "verification", "confirm", "plan", "apply"}:
             self._run_action(storage, action, message)
-
 
     def on_message(self, message: Any) -> None:
         """Dispatch UI actions using the current plugin callback's storage."""
@@ -165,15 +177,28 @@ class AccuracyController:
             action = message["type"]
             self._dispatch(storage, action, message)
         except CalibrationError as error:
-            self.send({"type": "error", "message": format_message(self.catalog, error.key, **error.values)})
+            self.send(
+                {
+                    "type": "error",
+                    "message": format_message(self.catalog, error.key, **error.values),
+                }
+            )
         except Exception as error:  # noqa: BLE001 - isolate native host failures at the WebView boundary
-            self.send({"type": "error", "message": format_message(self.catalog, "error.runtime", detail=str(error))})
+            self.send(
+                {
+                    "type": "error",
+                    "message": format_message(self.catalog, "error.runtime", detail=str(error)),
+                }
+            )
 
     def state(self, storage: AccuracyStorage, action: str, payload: dict[str, Any]) -> None:
         """Load locale and project context without resetting an active draft."""
         preferences = TranslationPreferences(orca.host.plugin.storage())
         saved = preferences.read()
-        if action == "language" and payload.get("language") in ["auto", *language_choices(saved["custom"])]:
+        if action == "language" and payload.get("language") in [
+            "auto",
+            *language_choices(saved["custom"]),
+        ]:
             saved["language"] = payload["language"]
             preferences.save(saved)
         if action == "translation":
@@ -188,11 +213,20 @@ class AccuracyController:
         self.catalog = messages(CATALOGS, auto, saved["language"], saved["custom"])
         if action in {"language", "translation", "clear_translations"}:
             notify_language_changed(self)
-        self.send({"type": "state", "strings": self.catalog, "language": saved["language"],
-                   "languages": language_choices(saved["custom"]), "history": self.history(storage),
-                   "profile": profile(), "dimensions": [asdict(item) for item in DIMENSIONS],
-                   "has_translations": bool(saved["custom"]), "methodology_url": METHOD,
-                   **({"images": DIMENSION_GUIDE} if action == "ready" else {})})
+        self.send(
+            {
+                "type": "state",
+                "strings": self.catalog,
+                "language": saved["language"],
+                "languages": language_choices(saved["custom"]),
+                "history": self.history(storage),
+                "profile": profile(),
+                "dimensions": [asdict(item) for item in DIMENSIONS],
+                "has_translations": bool(saved["custom"]),
+                "methodology_url": METHOD,
+                **({"images": DIMENSION_GUIDE} if action == "ready" else {}),
+            }
+        )
 
     def refresh_language(self) -> None:
         """Re-render this open page after another calibrator changed the language."""
@@ -202,9 +236,16 @@ class AccuracyController:
     @staticmethod
     def history(storage: AccuracyStorage) -> list[dict[str, Any]]:
         """List resumable baselines and confirmed calibration runs."""
-        return [{"id": run["id"], "created": run["created"], "profile": run["profile"],
-                 "verified": run["verified"], "calculated": run["correction"] is not None}
-                for run in storage.runs()]
+        return [
+            {
+                "id": run["id"],
+                "created": run["created"],
+                "profile": run["profile"],
+                "verified": run["verified"],
+                "calculated": run["correction"] is not None,
+            }
+            for run in storage.runs()
+        ]
 
     def publish_run(self, run: dict[str, Any], storage: AccuracyStorage | None = None) -> None:
         """Send the selected run and a notes entry once a correction exists."""
@@ -218,27 +259,55 @@ class AccuracyController:
                 correction_error = format_message(self.catalog, error.key, **error.values)
                 # Keep the measurements editable even if this older result
                 # cannot be applied or used to verify the calibration.
-                run = run | {"correction": None, "predicted": {}, "verification": None, "verified": False}
+                run = run | {
+                    "correction": None,
+                    "predicted": {},
+                    "verification": None,
+                    "verified": False,
+                }
         if correction:
             context = run["profile"]
-            note = format_message(self.catalog, "notes.line", date=run["created"][:10],
-                                  printer=context["printer"], filament=context["filament"],
-                                  nozzle=context["nozzle"], x=f"{correction.scale_x:.2%}",
-                                  y=f"{correction.scale_y:.2%}", contour=f"{correction.contour_mm:+.3f}")
-        self.send({"type": "run", "run": run, "note": note,
-                   "orca_correction": asdict(correction) if correction else None,
-                   "correction_error": correction_error,
-                   **({"history": self.history(storage)} if storage is not None else {})})
+            note = format_message(
+                self.catalog,
+                "notes.line",
+                date=run["created"][:10],
+                printer=context["printer"],
+                filament=context["filament"],
+                nozzle=context["nozzle"],
+                x=f"{correction.scale_x:.2%}",
+                y=f"{correction.scale_y:.2%}",
+                contour=f"{correction.contour_mm:+.3f}",
+            )
+        self.send(
+            {
+                "type": "run",
+                "run": run,
+                "note": note,
+                "orca_correction": asdict(correction) if correction else None,
+                "correction_error": correction_error,
+                **({"history": self.history(storage)} if storage is not None else {}),
+            }
+        )
 
     def delete_run(self, storage: AccuracyStorage, run: dict[str, Any]) -> None:
         """Confirm removal of this run's history entry before deleting it."""
-        answer = orca.host.ui.message(self.catalog["delete_prompt"], title=self.catalog["delete_run"],
-                                      buttons="yes_no", icon="question")
+        answer = orca.host.ui.message(
+            self.catalog["delete_prompt"],
+            title=self.catalog["delete_run"],
+            buttons="yes_no",
+            icon="question",
+        )
         if answer != "yes":
             return
         storage.delete_run(run["id"])
         self.pending = None
-        self.send({"type": "reset", "history": self.history(storage), "message": self.catalog["deleted_status"]})
+        self.send(
+            {
+                "type": "reset",
+                "history": self.history(storage),
+                "message": self.catalog["deleted_status"],
+            }
+        )
 
     def open_file(self, path: Path) -> None:
         """Queue an STL or 3MF and give a manual path regardless of delivery.
@@ -266,17 +335,31 @@ class AccuracyController:
             context = profile(slot - 1)
             if not context["nozzle"] or not context["filament"]:
                 raise CalibrationError("error.profile")
-            run: dict[str, Any] = {"id": key, "created": datetime.now(timezone.utc).isoformat(), "profile": context,
-                   "plate_index": plate, "baseline_contour": project.contour(object_id), "verified": False, "applied": False,
-                   "goal": "absolute", "use_contour": True, "before": {}, "after": {}, "predicted": {},
-                   "correction": None, "verification": None}
+            run: dict[str, Any] = {
+                "id": key,
+                "created": datetime.now(timezone.utc).isoformat(),
+                "profile": context,
+                "plate_index": plate,
+                "baseline_contour": project.contour(object_id),
+                "verified": False,
+                "applied": False,
+                "goal": "absolute",
+                "use_contour": True,
+                "before": {},
+                "after": {},
+                "predicted": {},
+                "correction": None,
+                "verification": None,
+            }
             storage.save_run(run)
         except Exception:
             baseline.unlink(missing_ok=True)
             raise
         self.publish_run(run, storage)
 
-    def calculate_run(self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]) -> None:
+    def calculate_run(
+        self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]
+    ) -> None:
         """Calculate workbook results and invalidate any earlier verification.
 
         Orca's contour setting is absolute. In the zero-contour mode, fit
@@ -288,10 +371,21 @@ class AccuracyController:
         calculation = calculate(before, goal, use_contour, baseline)
         correction = calculation.correction
         predicted = calculation.predicted
-        if (before, goal, use_contour, asdict(correction)) != (run["before"], run["goal"], run["use_contour"], run["correction"]):
+        if (before, goal, use_contour, asdict(correction)) != (
+            run["before"],
+            run["goal"],
+            run["use_contour"],
+            run["correction"],
+        ):
             run.update(after={}, verified=False, verification=None, applied=False)
-        run.update(before=before, goal=goal, use_contour=use_contour, predicted=predicted,
-                   correction=asdict(correction), contour_delta=correction.contour_mm - baseline)
+        run.update(
+            before=before,
+            goal=goal,
+            use_contour=use_contour,
+            predicted=predicted,
+            correction=asdict(correction),
+            contour_delta=correction.contour_mm - baseline,
+        )
         storage.save_run(run)
         self.publish_run(run, storage)
 
@@ -314,7 +408,9 @@ class AccuracyController:
                 return
         project = Project(storage.path(run["id"], ".baseline.3mf"))
         _, slot = printable_test(project, run["plate_index"])
-        plan = project.plan(run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1)
+        plan = project.plan(
+            run["plate_index"], {slot}, correction, tool_index=run["profile"].get("tool", 1) - 1
+        )
         changes = plan.changes
         skipped = plan.skipped
         if not changes or skipped:
@@ -329,7 +425,9 @@ class AccuracyController:
         self.publish_run(run)
         self.open_file(path)
 
-    def confirm_run(self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]) -> None:
+    def confirm_run(
+        self, storage: AccuracyStorage, run: dict[str, Any], payload: dict[str, Any]
+    ) -> None:
         """Save all measurements from the second print and confirm the run."""
         if not run["verification"]:
             raise CalibrationError("error.verification")
@@ -338,7 +436,9 @@ class AccuracyController:
         storage.save_run(run)
         self.publish_run(run, storage)
 
-    def apply_to_project(self, storage: AccuracyStorage, run: dict[str, Any], confirmed: bool) -> None:
+    def apply_to_project(
+        self, storage: AccuracyStorage, run: dict[str, Any], confirmed: bool
+    ) -> None:
         """Preview or create a corrected copy of the current plate.
 
         Only slots matching the calibration's printer, filament and nozzle
@@ -349,8 +449,11 @@ class AccuracyController:
         correction = saved_correction(run)
         plate = active_plate()
         project_file = project_path()
-        slots = {index + 1 for index, _ in enumerate(orca.host.preset_bundle().current_filament_preset_names())
-                 if same_material(run["profile"], profile(index))}
+        slots = {
+            index + 1
+            for index, _ in enumerate(orca.host.preset_bundle().current_filament_preset_names())
+            if same_material(run["profile"], profile(index))
+        }
         if not slots:
             raise CalibrationError("error.profile_match")
         key = uuid4().hex
@@ -360,25 +463,50 @@ class AccuracyController:
             receipt = storage.receipt(project_file, project.receipt_id)
             if project.receipt_id is not None and receipt is None:
                 raise CalibrationError("error.receipt_missing")
-            plan = project.plan(plate, slots, correction, receipt, tool_index=run["profile"].get("tool", 1) - 1)
+            plan = project.plan(
+                plate, slots, correction, receipt, tool_index=run["profile"].get("tool", 1) - 1
+            )
             rows = plan.changes
             skipped = plan.skipped
             revision = (run["id"], correction, plate, project_file, project.revision())
-            changed = [row for row in rows if not same_scale(row["current_scale"], row["scale"])
-                       or abs(row["contour"] - row["current_contour"]) > 1e-7]
+            changed = [
+                row
+                for row in rows
+                if not same_scale(row["current_scale"], row["scale"])
+                or abs(row["contour"] - row["current_contour"]) > 1e-7
+            ]
             if not confirmed or revision != self.pending or not changed:
                 self.pending = revision
-                self.send({"type": "plan", "rows": changed, "skipped": skipped, "unchanged": len(rows) - len(changed),
-                           "stale": confirmed and bool(changed)})
+                self.send(
+                    {
+                        "type": "plan",
+                        "rows": changed,
+                        "skipped": skipped,
+                        "unchanged": len(rows) - len(changed),
+                        "stale": confirmed and bool(changed),
+                    }
+                )
                 return
             target = storage.root / f"K3D-Accuracy-Applied-{key}.3mf"
             project.write(target, changed, receipt_id=key)
             # Preserve the receipts for corrections on earlier plates as well.
             replaced = {row["previous_key"] for row in rows}
-            existing = [row for row in (receipt or {}).get("entries", []) if receipt_entry_id(row) not in replaced]
-            updated = [{**{field: value for field, value in row.items() if field != "previous_key"},
-                        "id": uuid4().hex} for row in rows]
-            storage.write(storage.path(key, ".receipt.json"), {"path": str(target), "entries": existing + updated})
+            existing = [
+                row
+                for row in (receipt or {}).get("entries", [])
+                if receipt_entry_id(row) not in replaced
+            ]
+            updated = [
+                {
+                    **{field: value for field, value in row.items() if field != "previous_key"},
+                    "id": uuid4().hex,
+                }
+                for row in rows
+            ]
+            storage.write(
+                storage.path(key, ".receipt.json"),
+                {"path": str(target), "entries": existing + updated},
+            )
             if not run.get("applied"):
                 run["applied"] = True
                 storage.save_run(run)

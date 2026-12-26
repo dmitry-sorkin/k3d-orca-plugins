@@ -11,7 +11,9 @@ from .profiles import OrcaSnapshot, points_from_config
 from .workspace import CollisionVolume, Workspace
 
 
-def _collision_volume(region: str, maximum_z_mm:float, offset: tuple[float,float]) -> CollisionVolume | None:
+def _collision_volume(
+    region: str, maximum_z_mm: float, offset: tuple[float, float]
+) -> CollisionVolume | None:
     lower, upper = 0.0, inf
     coordinates = None
     for part in filter(None, (part.strip() for part in region.split(";"))):
@@ -26,11 +28,15 @@ def _collision_volume(region: str, maximum_z_mm:float, offset: tuple[float,float
     boundary = polygon(points_from_config(coordinates), minimum_area_mm2=0)
     lower, upper = max(lower, 0.0), min(upper, maximum_z_mm)
     if lower < upper:
-        return CollisionVolume(tuple((x + offset[0], y + offset[1]) for x, y in boundary), lower, upper)
+        return CollisionVolume(
+            tuple((x + offset[0], y + offset[1]) for x, y in boundary), lower, upper
+        )
     return None
 
 
-def collision_volumes(spec: str, maximum_z_mm: float, offset: tuple[float, float]) -> tuple[CollisionVolume, ...]:
+def collision_volumes(
+    spec: str, maximum_z_mm: float, offset: tuple[float, float]
+) -> tuple[CollisionVolume, ...]:
     """Decode Orca's pipe/newline-delimited polygons with optional Z ranges.
 
     Missing range endpoints inherit the printer limits. Volumes entirely
@@ -47,7 +53,9 @@ def collision_volumes(spec: str, maximum_z_mm: float, offset: tuple[float, float
     return tuple(regions)
 
 
-def resolve_workspace(snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: float = 0.0) -> Workspace:
+def resolve_workspace(
+    snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: float = 0.0
+) -> Workspace:
     """Intersect editable layout bounds with Orca's selected printer/tool limits.
 
     A zero requested height means use the profile height. Additional form
@@ -58,7 +66,11 @@ def resolve_workspace(snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: flo
     values = snapshot.values
     tool_index = snapshot.tool_index
     machine_height_mm = values.get("printable_height_mm", (inf, ""))[0]
-    maximum_z_mm = min(machine_height_mm, requested_height_mm) if requested_height_mm > 0 else machine_height_mm
+    maximum_z_mm = (
+        min(machine_height_mm, requested_height_mm)
+        if requested_height_mm > 0
+        else machine_height_mm
+    )
     boundaries = list(bed.limiting_polygons_mm)
     exclusions = list(bed.excluded_polygons_mm)
     try:
@@ -70,11 +82,21 @@ def resolve_workspace(snapshot: OrcaSnapshot, bed: Bed, requested_height_mm: flo
             exclusions.extend(polygon(area) for area in values["bed_exclusions"][0])
     except (IndexError, TypeError, ValueError, OverflowError) as error:
         raise CalibrationError("error.orca_geometry") from error
-    return workspace_from_config(Bed(bed.printable_polygon_mm, tuple(dict.fromkeys(exclusions)),
-                                     tuple(dict.fromkeys(boundaries))), maximum_z_mm, config, tool_index)
+    return workspace_from_config(
+        Bed(
+            bed.printable_polygon_mm,
+            tuple(dict.fromkeys(exclusions)),
+            tuple(dict.fromkeys(boundaries)),
+        ),
+        maximum_z_mm,
+        config,
+        tool_index,
+    )
 
 
-def _tool_volumes(config: dict[str,Any], maximum_z_mm:float, tool_index:int) -> tuple[CollisionVolume,...]:
+def _tool_volumes(
+    config: dict[str, Any], maximum_z_mm: float, tool_index: int
+) -> tuple[CollisionVolume, ...]:
     mode = config.get("bed_exclude_volume_mode") or "shared"
     spec = config.get("bed_exclude_volumes") or ""
     offset = (0.0, 0.0)
@@ -97,7 +119,9 @@ def _tool_volumes(config: dict[str,Any], maximum_z_mm:float, tool_index:int) -> 
     return collision_volumes(spec, maximum_z_mm, offset)
 
 
-def workspace_from_config(bed: Bed, maximum_z_mm: float, config: dict[str, Any], tool_index: int) -> Workspace:
+def workspace_from_config(
+    bed: Bed, maximum_z_mm: float, config: dict[str, Any], tool_index: int
+) -> Workspace:
     """Add an Orca tool's printable polygon and collision volumes to a bed."""
     boundaries = list(bed.limiting_polygons_mm)
     try:
@@ -113,5 +137,8 @@ def workspace_from_config(bed: Bed, maximum_z_mm: float, config: dict[str, Any],
         volumes = _tool_volumes(config, maximum_z_mm, tool_index)
     except (IndexError, TypeError, ValueError, OverflowError) as error:
         raise CalibrationError("error.orca_geometry") from error
-    return Workspace(Bed(bed.printable_polygon_mm, bed.excluded_polygons_mm,
-                         tuple(dict.fromkeys(boundaries))), maximum_z_mm, volumes)
+    return Workspace(
+        Bed(bed.printable_polygon_mm, bed.excluded_polygons_mm, tuple(dict.fromkeys(boundaries))),
+        maximum_z_mm,
+        volumes,
+    )

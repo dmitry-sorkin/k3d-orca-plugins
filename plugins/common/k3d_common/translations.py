@@ -16,8 +16,12 @@ def language_choices(custom: dict[str, dict[str, str]]) -> list[str]:
     return sorted({"en", "ru", *custom})
 
 
-def messages(catalogs: dict[str, dict[str, str]], app_language: str,
-             language_override: str, custom: dict[str, dict[str, str]]) -> dict[str, str]:
+def messages(
+    catalogs: dict[str, dict[str, str]],
+    app_language: str,
+    language_override: str,
+    custom: dict[str, dict[str, str]],
+) -> dict[str, str]:
     """Merge English, the built-in base language, and custom base and region overrides."""
     locale = normalize_locale(app_language if language_override == "auto" else language_override)
     base = locale.split("-")[0]
@@ -26,7 +30,9 @@ def messages(catalogs: dict[str, dict[str, str]], app_language: str,
 
 def format_message(catalog: dict[str, str], key: str, **values: Any) -> str:
     """Substitute named tokens in a message, keeping unavailable tokens visible."""
-    return FORMAT_TOKEN.sub(lambda token: str(values.get(token[1], token[0])), catalog.get(key, key))
+    return FORMAT_TOKEN.sub(
+        lambda token: str(values.get(token[1], token[0])), catalog.get(key, key)
+    )
 
 
 def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str, dict[str, str]]:
@@ -43,15 +49,25 @@ def read_translation(catalogs: dict[str, dict[str, str]], raw: str) -> tuple[str
         if not isinstance(data, dict):
             raise TypeError
         locale, strings = data.get("locale"), data.get("strings")
-        if not isinstance(locale, str) or not LOCALE_TAG.fullmatch(locale) or not isinstance(strings, dict):
+        if (
+            not isinstance(locale, str)
+            or not LOCALE_TAG.fullmatch(locale)
+            or not isinstance(strings, dict)
+        ):
             raise ValueError
         validated = {}
         for key, translated in strings.items():
-            if key not in catalogs["en"] or not isinstance(translated, str) or not translated.strip():
+            if (
+                key not in catalogs["en"]
+                or not isinstance(translated, str)
+                or not translated.strip()
+            ):
                 raise ValueError
-            if set(FORMAT_TOKEN.findall(translated)) != set(FORMAT_TOKEN.findall(catalogs["en"][key])):
+            if set(FORMAT_TOKEN.findall(translated)) != set(
+                FORMAT_TOKEN.findall(catalogs["en"][key])
+            ):
                 raise ValueError
             validated[key] = translated
         return normalize_locale(locale), validated
-    except (ValueError,TypeError) as error:
+    except (ValueError, TypeError) as error:
         raise CalibrationError("error.translation") from error
