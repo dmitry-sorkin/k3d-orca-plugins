@@ -10,6 +10,7 @@ from check_project import check_annotations, check_layer, dependencies, translat
 @pytest.mark.parametrize(
     ("package", "source"),
     [
+        ("k3d_kalibrators.common", "import k3d_kalibrators"),
         ("k3d_kalibrators.common", "from ..max_flowrate import parameters"),
         ("k3d_kalibrators.retraction.gcode", "from ...pressure_advance import parameters"),
         ("k3d_kalibrators.accuracy.calculation", "import orca.host"),

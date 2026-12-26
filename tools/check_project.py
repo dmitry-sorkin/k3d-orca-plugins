@@ -27,7 +27,9 @@ def check_layer(source: str, dependency: str, components: set[str]) -> None:
     target = dependency.split(".")
     if len(parts) < 2 or parts[1] not in components:
         return
-    if target[0] == "k3d_kalibrators" and target[1] not in {parts[1], "common"}:
+    if target[0] == "k3d_kalibrators" and (
+        len(target) == 1 or target[1] not in {parts[1], "common"}
+    ):
         raise ValueError(f"{source} imports another component: {dependency}")
     if len(parts) < 3 or parts[2] not in {"domain", "gcode", "calculation"}:
         return
