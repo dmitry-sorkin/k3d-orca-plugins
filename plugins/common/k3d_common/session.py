@@ -1,6 +1,5 @@
 """Share a confirmed Orca snapshot and validated manual edits across calculator views."""
 
-import json
 from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
 
@@ -74,14 +73,8 @@ class CalibrationSession:
 
     @staticmethod
     def _validate_draft_value(field: Field, raw: bool | str) -> None:
-        """Decode polygon text before validating the same field as final calculation."""
-        value = raw
-        if field.kind in {"polygon", "polygons"}:
-            try:
-                value = json.loads(raw)
-            except (ValueError, RecursionError) as error:
-                raise CalibrationError("error.polygon", field.key) from error
-        parse_field(field, value)
+        """Validate draft text with the same polygon decoding as final calculation."""
+        parse_field(field, raw)
 
     def state_message(self, kind: str = "state", translation_loaded: bool = False) -> dict[str, Any]:
         """Combine a confirmed snapshot with a copy of the current manual draft."""

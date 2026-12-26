@@ -1,10 +1,12 @@
 """Validate calculator forms with a shared schema and override precedence."""
 
+import json
 from dataclasses import asdict, dataclass
 from math import isfinite
 
 from .errors import CalibrationError
 from .geometry import Polygon, polygon_edges, segment_crossings
+from .profiles import points_from_config
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,35 @@ def polygon(value: object, *, minimum_area_mm2: float = 0.5) -> Polygon:
     return boundary
 
 
+def _decode_point_list(value: object) -> object:
+    """Decode JSON or Orca's ``XxY,XxY`` point serialization into a point list."""
+    if isinstance(value, str):
+        try:
+            decoded = json.loads(value.strip())
+        except (ValueError, RecursionError):
+            return points_from_config(value)
+        if isinstance(decoded, str):
+            return points_from_config(decoded)
+        value = decoded
+    if (isinstance(value, (list, tuple)) and value
+            and all(isinstance(point, str) for point in value)):
+        return points_from_config(value)
+    return value
+
+
+def _decode_polygons(value: object) -> object:
+    """Decode one or more polygons, including a flat single-polygon Orca list."""
+    value = _decode_point_list(value)
+    if isinstance(value, (list, tuple)) and value:
+        first = value[0]
+        if (isinstance(first, (list, tuple)) and len(first) == 2
+                and not isinstance(first[0], (list, tuple))
+                and not isinstance(first[1], (list, tuple))):
+            return (value,)
+        return tuple(_decode_point_list(points) for points in value)
+    return value
+
+
 def parse_field(field: Field, value: object) -> object:
     """Normalize and validate a single value according to its schema.
 
@@ -91,7 +122,8 @@ def parse_field(field: Field, value: object) -> object:
     if field.kind in {"polygon", "polygons"}:
         try:
             if field.kind == "polygon":
-                return polygon(value)
+                return polygon(_decode_point_list(value))
+            value = _decode_polygons(value)
             if not isinstance(value, (list, tuple)) or len(value) > 32:
                 raise ValueError
             return tuple(polygon(points) for points in value)

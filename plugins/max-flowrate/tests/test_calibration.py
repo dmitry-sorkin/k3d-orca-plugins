@@ -278,6 +278,40 @@ class IntegrationContractTests(unittest.TestCase):
         })
         self.assertEqual([(error.field, error.key) for error in errors], [("bed_polygon", "error.polygon")])
 
+    def test_accepts_orca_encoded_manual_polygons(self):
+        profile = read_snapshot(Bundle())
+        expected = ((0.0, 0.0), (235.0, 0.0), (235.0, 235.0), (0.0, 235.0))
+        for value in ("0x0,235x0,235x235,0x235",
+                      " 0x0, 235x0, 235x235, 0x235 ",
+                      ["0x0", "235x0", "235x235", "0x235"],
+                      '"0x0,235x0,235x235,0x235"'):
+            with self.subTest(value=value):
+                values, errors = resolve_fields(profile.values, {"bed_polygon": value})
+                self.assertEqual(errors, [])
+                self.assertEqual(values["bed_polygon"], expected)
+
+        exclusion_text = "10x10,20x10,20x20,10x20"
+        exclusion = ((10.0, 10.0), (20.0, 10.0), (20.0, 20.0), (10.0, 20.0))
+        for value in (exclusion_text, exclusion_text.split(",")):
+            with self.subTest(exclusion=value):
+                values, errors = resolve_fields(profile.values, {"bed_exclusions": value})
+                self.assertEqual(errors, [])
+                self.assertEqual(values["bed_exclusions"], (exclusion,))
+
+        # JSON polygons and a single flat JSON polygon are still accepted.
+        for value in (
+            [[[10, 10], [20, 10], [20, 20], [10, 20]]],
+            [[10, 10], [20, 10], [20, 20], [10, 20]],
+            [["10x10", "20x10", "20x20", "10x20"]],
+        ):
+            with self.subTest(json_value=value):
+                values, errors = resolve_fields(profile.values, {"bed_exclusions": value})
+                self.assertEqual(errors, [])
+                self.assertEqual(values["bed_exclusions"], (exclusion,))
+
+        _, errors = resolve_fields(profile.values, {"bed_polygon": "0x0,40x40,0x50,50x0"})
+        self.assertEqual([(error.field, error.key) for error in errors], [("bed_polygon", "error.polygon")])
+
     def test_travel_does_not_cross_a_concave_cutout(self):
         bed = Bed(((0, 0), (100, 0), (100, 100), (60, 100), (60, 40), (40, 40), (40, 100), (0, 100)))
         workspace = resolve_workspace(read_snapshot(Bundle()), bed)

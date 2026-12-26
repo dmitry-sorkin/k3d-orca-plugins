@@ -461,6 +461,14 @@ class CollectionTests(unittest.TestCase):
                 flow_page.on_message(live_edit | {"key": "bed_polygon", "value": "[[0,0],[220,0],[220,220],[0,220]]",
                                                   "edit_id": 4})
                 self.assertIsNone(flow_page.messages[-1]["error"])
+                flow_page.on_message(live_edit | {"key": "bed_polygon",
+                                                  "value": "0x0,220x0,220x220,0x220",
+                                                  "edit_id": 5})
+                self.assertIsNone(flow_page.messages[-1]["error"])
+                flow_page.on_message(live_edit | {"key": "bed_exclusions",
+                                                  "value": '["10x10","20x10","20x20","10x20"]',
+                                                  "edit_id": 6})
+                self.assertIsNone(flow_page.messages[-1]["error"])
 
                 flow_page.on_message({"type": "clear_draft"})
                 self.assertEqual(router.messages[-1]["payload"], {"type": "draft", "draft": {}, "draft_errors": {}})
