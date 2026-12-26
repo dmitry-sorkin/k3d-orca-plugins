@@ -6,18 +6,33 @@ Orca loads [one plugin](../plugins/k3d-kalibrators/k3d_kalibrators/__init__.py) 
 
 The [Hatchling hook](../plugins/k3d-kalibrators/hatch_build.py) maps the [component directories](../plugins/k3d-kalibrators/pyproject.toml) into sibling packages under `k3d_kalibrators`. For example, `plugins/max-flowrate/max_flowrate/ui/controller.py` becomes `k3d_kalibrators.max_flowrate.ui.controller`. Tests, pdoc and Import Linter use this assembled layout.
 
+Imports flow downward and may skip layers. The [import contracts](../pyproject.toml) cover indirect and type-only imports too.
+
+### Collection
+
 ```text
-Collection                       Inside a calibrator
-UI / router                      UI
-    ↓                                ↓
-Catalog                          parameters | integration | pipeline
-    ↓                                ↓
-Independent calibrators          gcode
-    ↓                                ↓
-common                           domain | calculation
+UI / router
+ ↓
+Catalog
+ ↓
+Independent calibrators
+ ↓
+common
 ```
 
-Arrows show allowed import direction. Imports may skip layers. Peers separated by `|` are independent. Some layers are optional. The [import contracts](../pyproject.toml) also cover indirect and type-only imports.
+### Inside a calibrator
+
+Some layers are optional. The `|` separates modules that cannot import one another.
+
+```text
+UI
+ ↓
+parameters | integration | pipeline
+ ↓
+gcode
+ ↓
+domain | calculation
+```
 
 ## Page and session lifetime
 
@@ -29,7 +44,13 @@ Each G-code calibrator keeps its confirmed profile, selected tool and manual edi
 
 ## From profile to output
 
-For G-code tests, the controller passes the preset bundle and selected tool to a [profile reader](../plugins/common/k3d_common/profiles.py). The form resolves defaults, profile values and manual edits into validated inputs. The [workspace adapter](../plugins/common/k3d_common/orca_workspace.py) combines printer, tool and form limits. The result table and renderer use the same plan. [MotionWriter](../plugins/common/k3d_common/motion.py) checks rounded test moves against the workspace.
+### G-code planning
+
+1. The controller passes the preset bundle and tool selection to the [profile reader](../plugins/common/k3d_common/profiles.py).
+2. The form resolves defaults, profile values and manual edits into validated inputs. The [workspace adapter](../plugins/common/k3d_common/orca_workspace.py) applies printer, tool and form limits.
+3. The table and renderer share one plan. [MotionWriter](../plugins/common/k3d_common/motion.py) checks rounded moves against the workspace.
+
+### Output by calibrator
 
 - **Max Flowrate and Pressure Advance** prepare a placeholder and a pending calibration body. At `psGCodePostProcess`, the [shared pipeline](../plugins/common/k3d_common/pipeline.py) uses [slice markers](../plugins/common/k3d_common/slicer.py) to replace model motion while preserving Orca's expanded start and end commands. Missing markers leave the export untouched. A successful splice consumes the body. The [Max Flowrate wrapper](../plugins/max-flowrate/max_flowrate/pipeline.py) preserves the registered class path.
 - **Retraction** uses its [standalone renderer](../plugins/retraction/retraction/gcode/renderer.py) to expand supported template tokens and produce a complete job.
@@ -37,7 +58,12 @@ For G-code tests, the controller passes the preset bundle and selected tool to a
 
 ## Adding a calibrator
 
-- Create `plugins/<name>/<package>/`. Add the package to `tool.k3d-wheel.components` and the import contracts. Add its controller, view and translated label to the catalog. Add the key to `VISIBLE_KEYS` when ready to expose it.
-- For a standard form, follow [Retraction](../plugins/retraction/retraction/ui/controller.py). Declare fields in `parameters.py`, use `Field.when` for conditional inputs and set `methodology_url`. Implement `CalibrationController.build_output()` to return a `CalibrationOutput` with G-code, tables and notes.
-- For a slicing wizard, follow [Pressure Advance](../plugins/pressure-advance/pressure_advance/ui/controller.py). Include the pending body filename in `common.pipeline.BODY_NAMES`.
-- For a custom view, follow [Accuracy](../plugins/accuracy/accuracy/ui/assets). Keep the HTML fragment, CSS and JavaScript separate. Use `<!-- calibration heading -->`, scope styles with `:host` and return a cleanup function from `mountPage(root, bridge)`.
+1. Create `plugins/<name>/<package>/` and register it in `tool.k3d-wheel.components` and the import contracts.
+2. Register the controller, view and translated label in the catalog.
+3. Add the key to `VISIBLE_KEYS` when the tab is ready to show.
+
+### Implementation examples
+
+- **Standard form** — follow [Retraction](../plugins/retraction/retraction/ui/controller.py). Declare fields in `parameters.py`, use `Field.when` for conditional inputs and set `methodology_url`. Implement `CalibrationController.build_output()` to return a `CalibrationOutput` with G-code, tables and notes.
+- **Slicing wizard** — follow [Pressure Advance](../plugins/pressure-advance/pressure_advance/ui/controller.py). Include the pending body filename in `common.pipeline.BODY_NAMES`.
+- **Custom view** — follow [Accuracy](../plugins/accuracy/accuracy/ui/assets). Keep the HTML fragment, CSS and JavaScript separate. Use `<!-- calibration heading -->`, scope styles with `:host` and return a cleanup function from `mountPage(root, bridge)`.

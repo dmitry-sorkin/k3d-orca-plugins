@@ -16,17 +16,17 @@
 
 | Что читаем | Ключи |
 | --- | --- |
-| Стол и прошивка | printable_area, bed_exclude_area, gcode_flavor |
-| Инструмент | nozzle_diameter, z_offset, filament_map |
-| Поверхность и нагрев | curr_bed_type, default_bed_type, соответствующий *_temp_initial_layer, nozzle_temperature_initial_layer, chamber_temperature |
-| Перемещения | travel_speed, initial_layer_acceleration, default_acceleration |
-| Экструзия | filament_diameter, use_relative_e_distances, use_firmware_retraction |
-| Ретракт | retraction_length, retraction_speed, deretraction_speed и их варианты filament_* |
-| Старт и остановка | machine_start_gcode, machine_end_gcode |
+| Стол и прошивка | `printable_area`, `bed_exclude_area`, `gcode_flavor` |
+| Инструмент | `nozzle_diameter`, `z_offset`, `filament_map` |
+| Поверхность и нагрев | `curr_bed_type`, `default_bed_type`, соответствующий `*_temp_initial_layer`, `nozzle_temperature_initial_layer`, `chamber_temperature` |
+| Перемещения | `travel_speed`, `initial_layer_acceleration`, `default_acceleration` |
+| Экструзия | `filament_diameter`, `use_relative_e_distances`, `use_firmware_retraction` |
+| Ретракт | `retraction_length`, `retraction_speed`, `deretraction_speed` и их варианты `filament_*` |
+| Старт и остановка | `machine_start_gcode`, `machine_end_gcode` |
 
 Скорость печати и диапазон расхода задаёт методика. Лимит расхода из пресета Orca не ограничивает тест. Перед движениями теста генератор сбрасывает множители скорости и экструзии прошивки до 100 %.
 
-По умолчанию форма использует первый слот филамента и его инструмент из `filament_map`. Без сопоставления форма выбирает T0. При явном выборе инструмента форма читает настройки этого инструмента и соответствующего материала. Недоступный инструмент вызывает `error.tool`. На принтерах с несколькими инструментами тест выбирает нужный командой `T{n}` после стартового G-code.
+По умолчанию форма использует первый слот филамента и его инструмент из `filament_map`. Без сопоставления форма выбирает `T0`. При явном выборе инструмента форма читает настройки этого инструмента и соответствующего материала. Недоступный инструмент вызывает `error.tool`. На принтерах с несколькими инструментами тест выбирает нужный командой `T{n}` после стартового G-code.
 
 ## Подготовка и экспорт
 
