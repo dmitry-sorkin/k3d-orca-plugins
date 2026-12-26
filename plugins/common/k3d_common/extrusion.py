@@ -3,10 +3,13 @@
 from dataclasses import dataclass
 from math import pi
 
+from .compat import override
+
 
 @dataclass(frozen=True)
 class Bead:
     """An extruded track with nominal width, layer height, and commanded XY speed."""
+
     width_mm: float
     height_mm: float
     speed_mm_s: float
@@ -25,6 +28,7 @@ class RectangularBead(Bead):
     deposition_factor: float = 1.0
 
     @property
+    @override
     def area_mm2(self) -> float:
         """Return commanded filament volume per millimeter of XY motion."""
         return self.width_mm * self.height_mm * self.deposition_factor

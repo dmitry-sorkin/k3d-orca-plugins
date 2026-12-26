@@ -24,7 +24,7 @@ try {
 
     Push-Location -LiteralPath $projectRoot
     try {
-        $wheelPath = & python -B tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/k3d-kalibrators
+        $wheelPath = & uv run --frozen python -B tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/k3d-kalibrators
         if ($LASTEXITCODE -ne 0) { throw "Wheel build failed with exit code $LASTEXITCODE." }
         $wheel = Get-Item -LiteralPath $wheelPath
     } finally {

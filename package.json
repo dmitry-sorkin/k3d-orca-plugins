@@ -1,0 +1,20 @@
+{
+  "name": "k3d-webview-tests",
+  "private": true,
+  "scripts": {
+    "lint": "eslint plugins tests && stylelint \"plugins/**/*.css\" && prettier --check \"plugins/**/*.{css,js,json}\" \"tests/**/*.mjs\"",
+    "test": "node --test tests/webview.test.mjs",
+    "test:packaged": "uv run --frozen python tools/render_webview.py && npm test",
+    "test:browser": "playwright test tests/layout.spec.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "stylelint": "17.16.0",
+    "stylelint-config-recommended": "18.0.0"
+  }
+}

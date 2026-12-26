@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-
 SHARED_VIEW_DIRECTORY = Path(__file__).with_name("calibration_view")
 """Location of the common calculator form and its reusable header."""
 
@@ -44,6 +43,8 @@ class CalculatorView:
     directory: Path
     """Location of page.html, page.css and page.js inside the wheel."""
 
+    wizard: bool = False
+
     def template(self, key: str) -> str:
         """Return an inert template for the selected calculator's markup and CSS."""
         markup = (self.directory / "page.html").read_text(encoding="utf-8")
@@ -52,12 +53,18 @@ class CalculatorView:
         if heading_marker in markup:
             heading = (SHARED_VIEW_DIRECTORY / "heading.html").read_text(encoding="utf-8")
             markup = markup.replace(heading_marker, heading.strip(), 1)
-            style = (SHARED_VIEW_DIRECTORY / "heading.css").read_text(encoding="utf-8") + "\n" + style
+            style = (
+                (SHARED_VIEW_DIRECTORY / "heading.css").read_text(encoding="utf-8") + "\n" + style
+            )
         return f'<template id="calculator-{escape(key, quote=True)}"><style>\n{style}</style>{markup}</template>'
 
     def script(self) -> str:
         """Read the calculator's authored mount function from the wheel."""
-        return (self.directory / "page.js").read_text(encoding="utf-8")
+        script = (self.directory / "page.js").read_text(encoding="utf-8")
+        if self.wizard:
+            steps = (SHARED_VIEW_DIRECTORY / "steps.js").read_text(encoding="utf-8")
+            return f"{steps}\n{script}"
+        return script
 
     def document(self) -> str:
         """Render a full Orca tab which mounts the same component as the catalog."""

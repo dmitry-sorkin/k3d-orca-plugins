@@ -3,10 +3,10 @@
 from dataclasses import replace
 from typing import Any
 
-from .profiles import OrcaSnapshot, at, nullable_number_at, read_snapshot
+from .profiles import OrcaSnapshot, PresetSource, at, nullable_number_at, read_snapshot
 
 
-def read_tower_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnapshot:
+def read_tower_snapshot(bundle: PresetSource, tool_index: int | None = None) -> OrcaSnapshot:
     """Add shared tower profile defaults to the shared merged configuration.
 
     Cool the tower with the selected filament's maximum fan setting and
@@ -20,7 +20,7 @@ def read_tower_snapshot(bundle: Any, tool_index: int | None = None) -> OrcaSnaps
     def config(key: str) -> Any:
         return bundle.full_config_value(key)
 
-    def include(field: str, key: str, value: object) -> None:
+    def include(field: str, key: str, value: Any) -> None:
         if value is not None:
             values[field] = (value, key)
 

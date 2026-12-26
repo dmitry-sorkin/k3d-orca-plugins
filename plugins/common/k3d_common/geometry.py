@@ -2,9 +2,9 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 
 from .errors import CalibrationError
-
 
 Point = tuple[float, float]
 """One XY position in millimeters in the printer coordinate system."""
@@ -16,6 +16,7 @@ Polygon = tuple[Point, ...]
 @dataclass(frozen=True)
 class Rectangle:
     """Axis-aligned bounds in printer XY millimeters, including both edges."""
+
     min_x: float
     min_y: float
     max_x: float
@@ -33,19 +34,28 @@ class Rectangle:
 
     def corners(self) -> tuple[Point, Point, Point, Point]:
         """Visit vertices counterclockwise from the minimum X and Y corner."""
-        return ((self.min_x, self.min_y), (self.max_x, self.min_y),
-                (self.max_x, self.max_y), (self.min_x, self.max_y))
+        return (
+            (self.min_x, self.min_y),
+            (self.max_x, self.min_y),
+            (self.max_x, self.max_y),
+            (self.min_x, self.max_y),
+        )
 
 
 def bounds(points: tuple[Point, ...], padding_mm: float) -> Rectangle:
     """Return an XY bounding box expanded by the bead radius."""
-    x, y = zip(*points)
-    return Rectangle(min(x) - padding_mm, min(y) - padding_mm, max(x) + padding_mm, max(y) + padding_mm)
+    x, y = zip(*points, strict=True)
+    return Rectangle(
+        min(x) - padding_mm,
+        min(y) - padding_mm,
+        max(x) + padding_mm,
+        max(y) + padding_mm,
+    )
 
 
 def polygon_edges(points: Polygon) -> Iterator[tuple[Point, Point]]:
     """Iterate adjacent vertex pairs, closing the last edge back to the first."""
-    return zip(points, (*points[1:], points[0]))
+    return zip(points, (*points[1:], points[0]), strict=True)
 
 
 def contains_point(points: Polygon, x: float, y: float) -> bool:
@@ -57,15 +67,23 @@ def contains_point(points: Polygon, x: float, y: float) -> bool:
     inside = False
     for (ax, ay), (bx, by) in polygon_edges(points):
         cross_product = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
-        if (abs(cross_product) < 1e-8 and min(ax, bx) <= x <= max(ax, bx)
-                and min(ay, by) <= y <= max(ay, by)):
+        if (
+            abs(cross_product) < 1e-8
+            and min(ax, bx) <= x <= max(ax, bx)
+            and min(ay, by) <= y <= max(ay, by)
+        ):
             return True
         if (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay):
             inside = not inside
     return inside
 
 
-def segment_crossings(start: Point, end: Point, edge_start: Point, edge_end: Point) -> tuple[float, ...]:
+def segment_crossings(
+    start: Point,
+    end: Point,
+    edge_start: Point,
+    edge_end: Point,
+) -> tuple[float, ...]:
     """Return the fractions along a segment where it intersects a closed edge.
 
     A collinear overlap contributes both ends of the overlap. Closed
@@ -96,17 +114,33 @@ def contains_segment(polygon: Polygon, start: Point, end: Point) -> bool:
         return False
     if start == end:
         return True
-    fractions = sorted({0.0, 1.0, *(fraction for edge in polygon_edges(polygon)
-                                   for fraction in segment_crossings(start, end, *edge))})
+    fractions = sorted(
+        {
+            0.0,
+            1.0,
+            *(
+                fraction
+                for edge in polygon_edges(polygon)
+                for fraction in segment_crossings(start, end, *edge)
+            ),
+        },
+    )
     dx, dy = end[0] - start[0], end[1] - start[1]
-    return all(contains_point(polygon, start[0] + dx * (left + right) / 2, start[1] + dy * (left + right) / 2)
-               for left, right in zip(fractions, fractions[1:]))
+    return all(
+        contains_point(
+            polygon,
+            start[0] + dx * (left + right) / 2,
+            start[1] + dy * (left + right) / 2,
+        )
+        for left, right in pairwise(fractions)
+    )
 
 
 def touches_rectangle(polygon: Polygon, rectangle: Rectangle) -> bool:
     """Return whether a polygon overlaps or touches a closed rectangle."""
-    return (contains_point(polygon, rectangle.min_x, rectangle.min_y)
-            or any(segment_touches_rectangle(a, b, rectangle) for a, b in polygon_edges(polygon)))
+    return contains_point(polygon, rectangle.min_x, rectangle.min_y) or any(
+        segment_touches_rectangle(a, b, rectangle) for a, b in polygon_edges(polygon)
+    )
 
 
 def segment_touches_rectangle(start: Point, end: Point, rectangle: Rectangle) -> bool:
@@ -116,7 +150,11 @@ def segment_touches_rectangle(start: Point, end: Point, rectangle: Rectangle) ->
     """
     enter, leave = 0.0, 1.0
     for origin, target, lower, upper in zip(
-        start, end, (rectangle.min_x, rectangle.min_y), (rectangle.max_x, rectangle.max_y)
+        start,
+        end,
+        (rectangle.min_x, rectangle.min_y),
+        (rectangle.max_x, rectangle.max_y),
+        strict=True,
     ):
         delta = target - origin
         if delta == 0:
@@ -137,6 +175,7 @@ class Bed:
     The field schema normalizes rim vertices before construction. A caller
     using the domain directly should supply valid, nonempty polygons.
     """
+
     printable_polygon_mm: Polygon
     excluded_polygons_mm: tuple[Polygon, ...] = ()
     limiting_polygons_mm: tuple[Polygon, ...] = ()
@@ -153,16 +192,28 @@ class Bed:
         The outer polygon may touch the rectangle. A keep-out zone may neither
         overlap nor touch it. Edge intersections account for concave cutouts.
         """
-        if not all(contains_point(polygon, *corner)
-                   for polygon in self.boundaries for corner in rectangle.corners()):
+        if not all(
+            contains_point(polygon, *corner)
+            for polygon in self.boundaries
+            for corner in rectangle.corners()
+        ):
             return False
         # Checking only the corners misses a notch cutting into a rectangular footprint.
-        inset = Rectangle(rectangle.min_x + 1e-6, rectangle.min_y + 1e-6,
-                          rectangle.max_x - 1e-6, rectangle.max_y - 1e-6)
-        if any(segment_touches_rectangle(a, b, inset)
-               for polygon in self.boundaries for a, b in polygon_edges(polygon)):
+        inset = Rectangle(
+            rectangle.min_x + 1e-6,
+            rectangle.min_y + 1e-6,
+            rectangle.max_x - 1e-6,
+            rectangle.max_y - 1e-6,
+        )
+        if any(
+            segment_touches_rectangle(a, b, inset)
+            for polygon in self.boundaries
+            for a, b in polygon_edges(polygon)
+        ):
             return False
-        return not any(touches_rectangle(polygon, rectangle) for polygon in self.excluded_polygons_mm)
+        return not any(
+            touches_rectangle(polygon, rectangle) for polygon in self.excluded_polygons_mm
+        )
 
     def working_area(self) -> Rectangle:
         """Find a usable rectangle for the K3D lane layout.
@@ -174,8 +225,12 @@ class Bed:
         guarantee of a global optimum.
         """
         envelopes = tuple(bounds(polygon, 0) for polygon in self.boundaries)
-        limits = Rectangle(max(bound.min_x for bound in envelopes), max(bound.min_y for bound in envelopes),
-                           min(bound.max_x for bound in envelopes), min(bound.max_y for bound in envelopes))
+        limits = Rectangle(
+            max(bound.min_x for bound in envelopes),
+            max(bound.min_y for bound in envelopes),
+            min(bound.max_x for bound in envelopes),
+            min(bound.max_y for bound in envelopes),
+        )
         if min(limits.width_mm, limits.depth_mm) <= 0:
             raise CalibrationError("error.bed_fit")
         # Keep standard K3D coordinates on rectangular beds. On other shapes,
@@ -193,8 +248,12 @@ class Bed:
                     scale = (lower + upper) / 2
                     half_width = scale * limits.width_mm / 2
                     half_depth = scale * limits.depth_mm / 2
-                    candidate = Rectangle(center_x - half_width, center_y - half_depth,
-                                          center_x + half_width, center_y + half_depth)
+                    candidate = Rectangle(
+                        center_x - half_width,
+                        center_y - half_depth,
+                        center_x + half_width,
+                        center_y + half_depth,
+                    )
                     if self.contains(candidate):
                         lower = scale
                         area_mm2 = candidate.width_mm * candidate.depth_mm

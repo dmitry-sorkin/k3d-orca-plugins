@@ -1,0 +1,124 @@
+#:schema https://www.schemastore.org/prek.json
+default_install_hook_types = [
+    "pre-commit",
+    "pre-push",
+]
+default_stages = ["pre-commit"]
+
+# Built-ins ship with the exact prek version in uv.lock.
+[[repos]]
+repo = "builtin"
+hooks = [
+    { id = "check-json" },
+    { id = "check-toml" },
+    { id = "check-yaml" },
+    { id = "check-case-conflict" },
+    { id = "check-merge-conflict", args = ["--assume-in-merge"] },
+    { id = "check-added-large-files", args = ["--maxkb=1024"] },
+    { id = "detect-private-key" },
+    { id = "mixed-line-ending", args = ["--fix=no"] },
+    { id = "end-of-file-fixer" },
+    { id = "trailing-whitespace" },
+]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "uv-lock"
+name = "Check locked Python dependencies"
+language = "system"
+entry = "uv lock --check"
+files = '^(uv\.lock|pyproject\.toml)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "ruff"
+name = "Lint Python"
+language = "system"
+entry = "uv run --frozen ruff check"
+# COM812 - require multiline trailing commas before Ruff can collapse short expressions.
+args = ["--extend-select=COM812"]
+types_or = [
+    "python",
+    "pyi",
+]
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "Check Python formatting"
+language = "system"
+entry = "uv run --frozen ruff format --check"
+types_or = [
+    "python",
+    "pyi",
+]
+
+[[repos.hooks]]
+id = "typos"
+name = "Check spelling"
+language = "system"
+entry = "uv run --frozen typos"
+types = ["text"]
+exclude = '^(uv\.lock|package-lock\.json)$'
+
+[[repos.hooks]]
+id = "project"
+name = "Check boundaries, translations, annotations and documentation links"
+language = "system"
+entry = "uv run --frozen python tools/check_project.py"
+pass_filenames = false
+always_run = true
+
+[[repos.hooks]]
+id = "web-lint"
+name = "Check WebView JavaScript, CSS and formatting"
+language = "system"
+entry = "npm run lint"
+files = '\.(js|mjs|css|json)$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "imports"
+name = "Check wheel layers, dependency cycles and private imports"
+language = "system"
+entry = "uv run --frozen python tools/check_imports.py"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "types"
+name = "Type check Python for Linux, macOS and Windows"
+language = "system"
+entry = "uv run --frozen python tools/check_types.py"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "complexity"
+name = "Check cognitive complexity"
+language = "system"
+entry = "uv run --frozen complexipy --plain --failed --exclude tests --max-complexity-allowed 20 plugins tools"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "tests"
+name = "Test the wheel and check line and branch coverage"
+language = "system"
+entry = "uv run --frozen python tools/check_coverage.py"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "web-tests"
+name = "Run jsdom tests on the packaged catalog"
+language = "system"
+entry = "npm run test:packaged"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]

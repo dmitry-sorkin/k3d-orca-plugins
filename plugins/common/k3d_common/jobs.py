@@ -5,7 +5,6 @@ from uuid import uuid4
 
 from .errors import CalibrationError
 
-
 MAX_TOWER_WALL_LINES = 100_000
 """Ceiling for the estimated generated wall lines in an Orca UI callback."""
 
@@ -19,8 +18,13 @@ def require_tower_budget(layer_count: int, lines_per_wall_layer: int) -> None:
     """
     estimated_lines = (layer_count - 1) * lines_per_wall_layer
     if estimated_lines > MAX_TOWER_WALL_LINES:
-        raise CalibrationError("error.tower_budget", "segment_count",
-                               layers=layer_count, lines=estimated_lines, limit=MAX_TOWER_WALL_LINES)
+        raise CalibrationError(
+            "error.tower_budget",
+            "segment_count",
+            layers=layer_count,
+            lines=estimated_lines,
+            limit=MAX_TOWER_WALL_LINES,
+        )
 
 
 def save_job(storage: str | Path, gcode: str, filename_prefix: str) -> Path:

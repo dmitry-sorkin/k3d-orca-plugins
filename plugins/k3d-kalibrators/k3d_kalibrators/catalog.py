@@ -42,10 +42,20 @@ class Calibrator:
     """Whether the catalog shows a placeholder status alongside the entry."""
 
 
-MAX_FLOWRATE = Calibrator("max-flowrate", "K3D Max Flowrate", MaxFlowrateController, MAX_FLOWRATE_VIEW)
+MAX_FLOWRATE = Calibrator(
+    "max-flowrate",
+    "K3D Max Flowrate",
+    MaxFlowrateController,
+    MAX_FLOWRATE_VIEW,
+)
 """The volumetric-flow calculator and its printable G-code generator."""
 
-PRESSURE_ADVANCE = Calibrator("pressure-advance", "K3D Pressure Advance", PressureAdvanceController, PRESSURE_ADVANCE_VIEW)
+PRESSURE_ADVANCE = Calibrator(
+    "pressure-advance",
+    "K3D Pressure Advance",
+    PressureAdvanceController,
+    PRESSURE_ADVANCE_VIEW,
+)
 """The Pressure Advance tower calculator and its additional calibration goals."""
 
 RETRACTION = Calibrator("retraction", "K3D Retraction", RetractionController, RETRACTION_VIEW)
@@ -54,7 +64,10 @@ RETRACTION = Calibrator("retraction", "K3D Retraction", RetractionController, RE
 ACCURACY = Calibrator("accuracy", "K3D Accuracy", AccuracyController, ACCURACY_VIEW)
 """The K3D v8 dimensional calibration and project compensation workflow."""
 
-CALIBRATORS = {calibrator.key: calibrator for calibrator in (PRESSURE_ADVANCE, MAX_FLOWRATE, RETRACTION, ACCURACY)}
+CALIBRATORS = {
+    calibrator.key: calibrator
+    for calibrator in (PRESSURE_ADVANCE, MAX_FLOWRATE, RETRACTION, ACCURACY)
+}
 """Catalog order and route lookup, using the same stable keys."""
 
 VISIBLE_KEYS = (PRESSURE_ADVANCE.key, MAX_FLOWRATE.key)

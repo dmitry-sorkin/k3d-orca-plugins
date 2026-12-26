@@ -1,21 +1,23 @@
 """Persist a calculator's locale override and uploaded translations."""
 
 import json
-from pathlib import Path
-from typing import TypedDict
 import weakref
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, TypedDict
 
+from .translations import language_choices, read_translation
 
-_LANGUAGE_LISTENERS: "weakref.WeakSet[object]" = weakref.WeakSet()
+_LANGUAGE_LISTENERS: "weakref.WeakSet[Any]" = weakref.WeakSet()
 """Live pages that should receive a language change made in another page."""
 
 
-def register_language_listener(listener: object) -> None:
+def register_language_listener(listener: Any) -> None:
     """Register a page controller for cross-calibrator locale updates."""
     _LANGUAGE_LISTENERS.add(listener)
 
 
-def notify_language_changed(source: object | None = None) -> None:
+def notify_language_changed(source: Any | None = None) -> None:
     """Refresh every other open page after a shared language change."""
     source_session = getattr(source, "session", None)
     for listener in list(_LANGUAGE_LISTENERS):
@@ -27,10 +29,9 @@ def notify_language_changed(source: object | None = None) -> None:
         refresh = getattr(listener, "refresh_language", None)
         if refresh is None:
             continue
-        try:
+        # A hidden page must not break the active one
+        with suppress(Exception):
             refresh()
-        except Exception:  # noqa: BLE001 - a hidden page must not break the active one
-            pass
 
 
 class TranslationState(TypedDict):
@@ -62,12 +63,43 @@ class TranslationPreferences:
         """Load stored preferences, falling back to defaults for an unreadable file."""
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
-            if (isinstance(saved, dict) and isinstance(saved.get("custom"), dict)
-                    and isinstance(saved.get("language"), str)):
-                return saved
+            if (
+                isinstance(saved, dict)
+                and isinstance(saved.get("custom"), dict)
+                and isinstance(saved.get("language"), str)
+            ):
+                return {"language": saved["language"], "custom": saved["custom"]}
         except (OSError, ValueError):
             pass
         return self.defaults()
+
+    def apply_action(
+        self,
+        preferences: TranslationState,
+        action: str,
+        message: dict[str, Any],
+        catalogs: dict[str, dict[str, str]],
+    ) -> bool:
+        """Save explicit language changes once and report a successful import."""
+        custom = preferences["custom"]
+        if action == "language":
+            requested = message.get("language")
+            if not isinstance(requested, str) or requested not in [
+                "auto",
+                *language_choices(custom),
+            ]:
+                return False
+            preferences["language"] = requested
+        elif action == "translation":
+            translation = read_translation(catalogs, message.get("text", ""))
+            custom[translation.locale] = translation.strings
+            preferences["language"] = translation.locale
+        elif action == "clear_translations":
+            preferences.update(self.defaults())
+        else:
+            return False
+        self.save(preferences)
+        return action == "translation"
 
     def save(self, preferences: TranslationState) -> None:
         """Replace the previous file only after the new JSON has been written."""

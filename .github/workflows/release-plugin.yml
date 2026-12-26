@@ -1,55 +1,93 @@
-name: Build plugin release
+name: Validate and build plugin
 
 on:
+  pull_request:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ["v*"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Test and build wheel
-    runs-on: windows-latest
-    timeout-minutes: 10
+  quality:
+    name: Python, WebView and documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
-          python-version: '3.11'
+          version: "0.13.8"
+          enable-cache: false
+      - run: uv sync --locked --python 3.11
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: uv run --frozen prek run --all-files
+      - run: uv run --frozen prek run --all-files --stage pre-push
+      - run: npx --no-install playwright install --with-deps chromium --only-shell
+      - run: npm run test:browser
+      - run: uv run --frozen python -W error::UserWarning tools/build_docs.py
+      - name: Audit WebView dependencies
+        run: npm audit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wheel-coverage
+          path: build/coverage.json
+          if-no-files-found: error
 
-      - name: Verify release tag
-        if: github.ref_type == 'tag'
+  build:
+    name: Wheel, installer and workflow checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.13.8"
+          enable-cache: false
+      - run: uv sync --locked --python 3.11
+      - name: Lint GitHub Actions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Audit workflows
+        run: uv run --frozen --group audit zizmor --offline .github/workflows
+      - name: Check the PowerShell installer in a temporary profile
+        shell: pwsh
+        run: |
+          $findings = Invoke-ScriptAnalyzer -Path tools/build_and_install_orca.ps1 -Severity Error
+          if ($findings) { throw ($findings | Out-String) }
+          $plugins = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'test-plugins')
+          ./tools/build_and_install_orca.ps1 -PluginsRoot $plugins.FullName
+          $installed = Join-Path $plugins.FullName 'k3d_kalibrators'
+          uv run --frozen python tools/verify_wheel.py $installed
+      - name: Build, verify and load the wheel in Python 3.10
         shell: bash
         run: |
-          python - <<'PY'
-          import os
-          import tomllib
-          from pathlib import Path
-
-          config = tomllib.loads(Path("plugins/k3d-kalibrators/pyproject.toml").read_text(encoding="utf-8"))
-          expected = f"v{config['project']['version']}"
-          tag = os.environ["GITHUB_REF_NAME"]
-          if tag != expected:
-              raise SystemExit(f"Tag {tag!r} does not match the plugin version. Expected {expected!r}.")
-          PY
-
-      - name: Test Max Flowrate
-        run: python -B -m unittest discover -s plugins/max-flowrate/tests -v
-
-      - name: Test the calibrator collection
-        run: python -B -m unittest discover -s plugins/k3d-kalibrators/tests -v
-
-      - name: Build wheel
-        run: python -B tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release
-
-      - name: Upload wheel
-        uses: actions/upload-artifact@v7
+          uv run --frozen python tools/build_wheel.py plugins/k3d-kalibrators --out build/wheels/release
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            args+=(--tag "$GITHUB_REF_NAME")
+          fi
+          uv run --frozen python tools/verify_wheel.py build/wheels/release "${args[@]}"
+          uv run --no-project --python 3.10 --with build/wheels/release/*.whl python -I tools/smoke_plugin.py
+      - name: Verify the isolated Hatchling build
+        run: |
+          uv build --wheel --python 3.11 --out-dir build/wheels/isolated plugins/k3d-kalibrators
+          uv run --frozen python tools/verify_wheel.py build/wheels/isolated
+      - name: Upload the tested release wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: k3d-kalibrators-wheel
           path: build/wheels/release/*.whl
@@ -58,13 +96,15 @@ jobs:
   release:
     name: Create draft GitHub release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs:
+      - quality
+      - build
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: k3d-kalibrators-wheel
           path: release-assets
@@ -74,7 +114,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          wheel="release-assets/k3d_kalibrators-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          wheels=(release-assets/*.whl)
+          test "${#wheels[@]}" -eq 1
+          wheel="${wheels[0]}"
           test -f "$wheel"
           gh release create "$GITHUB_REF_NAME" "$wheel" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes

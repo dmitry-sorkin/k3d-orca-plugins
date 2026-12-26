@@ -2,13 +2,14 @@
 
 import json
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from ...common.errors import CalibrationError
 from ..calculation import Correction, correction_for_orca, measurements
 
 
-def saved_correction(run: dict) -> Correction:
+def saved_correction(run: dict[str, Any]) -> Correction:
     """Recheck a stored result before offering or applying its Orca settings.
 
     Older builds could save corrections that collapse a measured dimension.
@@ -34,30 +35,37 @@ class AccuracyStorage:
     prior record. Project paths saved in a run are stored as relative names.
     """
 
-    def __init__(self, storage: str | Path):
+    def __init__(self, storage: str | Path) -> None:
         self.root = Path(storage) / "accuracy-v1"
         self.root.mkdir(parents=True, exist_ok=True)
 
     def path(self, key: str, suffix: str) -> Path:
         """Return a path for a generated record or artifact inside storage."""
-        if not isinstance(key, str) or len(key) != 32 or any(c not in "0123456789abcdef" for c in key):
+        if (
+            not isinstance(key, str)
+            or len(key) != 32
+            or any(c not in "0123456789abcdef" for c in key)
+        ):
             raise ValueError("Invalid accuracy record identifier")
         return self.root / f"{key}{suffix}"
 
-    def write(self, path: Path, value: dict) -> None:
+    def write(self, path: Path, value: dict[str, Any]) -> None:
         """Atomically replace a UTF-8 JSON record, without writing partial data."""
         temporary = path.with_name(f".{uuid4().hex}.tmp")
         try:
-            temporary.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            temporary.write_text(
+                json.dumps(value, ensure_ascii=False, allow_nan=False),
+                encoding="utf-8",
+            )
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
 
-    def run(self, key: str) -> dict:
+    def run(self, key: str) -> dict[str, Any]:
         """Read a run or raise if the requested record has disappeared."""
         return json.loads(self.path(key, ".run.json").read_text(encoding="utf-8"))
 
-    def save_run(self, run: dict) -> None:
+    def save_run(self, run: dict[str, Any]) -> None:
         """Persist the current phase, measurements and settings for a run."""
         self.write(self.path(run["id"], ".run.json"), run)
 
@@ -69,17 +77,17 @@ class AccuracyStorage:
         """
         self.path(key, ".run.json").unlink(missing_ok=True)
 
-    def runs(self) -> list[dict]:
+    def runs(self) -> list[dict[str, Any]]:
         """Read saved runs newest first, ignoring unreadable records."""
         runs = []
         for path in self.root.glob("*.run.json"):
             try:
                 runs.append(self.run(path.name.split(".", 1)[0]))
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # noqa: PERF203 - skip individual unreadable history files
                 continue
         return sorted(runs, key=lambda run: run["created"], reverse=True)
 
-    def receipt(self, project_path: str, receipt_id: str | None = None) -> dict | None:
+    def receipt(self, project_path: str, receipt_id: str | None = None) -> dict[str, Any] | None:
         """Find a receipt by embedded ID or by the exact path of a legacy copy."""
         path = Path(project_path)
         prefix = "K3D-Accuracy-Applied-"

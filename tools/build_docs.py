@@ -2,17 +2,9 @@
 
 import argparse
 from pathlib import Path
-import sys
-from tempfile import TemporaryDirectory
-from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
-from zipfile import ZipFile
 
-from build_wheel import build
-
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-"""Location of the project sources and default documentation output."""
+from build_wheel import ROOT
+from plugin_fixture import installed_plugin
 
 
 def build_docs(output: Path) -> None:
@@ -26,25 +18,12 @@ def build_docs(output: Path) -> None:
     import pdoc
     from pdoc import render
 
-    orca = ModuleType("orca")
-    orca.base = type("PluginBase", (), {})
-    orca.pages = SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {}))
-    orca.slicing = SimpleNamespace(SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}))
-    orca.plugin = lambda cls: cls
-
-    with TemporaryDirectory() as temporary_directory:
-        temporary = Path(temporary_directory)
-        installed = temporary / "site-packages"
-        wheel = build(PROJECT_ROOT / "plugins" / "k3d-kalibrators", temporary)
-        with ZipFile(wheel) as archive:
-            archive.extractall(installed)
-
-        with patch.dict(sys.modules, {"orca": orca}), patch.object(sys, "path", [str(installed), *sys.path]):
-            render.configure(docformat="markdown", show_source=False)
-            pdoc.pdoc("k3d_kalibrators", output_directory=output)
+    with installed_plugin():
+        render.configure(docformat="markdown", show_source=False)
+        pdoc.pdoc("k3d_kalibrators", output_directory=output)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "build" / "api")
+    parser.add_argument("--out", type=Path, default=ROOT / "build" / "api")
     build_docs(parser.parse_args().out)

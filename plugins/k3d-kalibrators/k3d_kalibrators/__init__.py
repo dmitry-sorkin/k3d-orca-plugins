@@ -2,6 +2,7 @@
 
 import orca
 
+from .common.compat import override
 from .max_flowrate.pipeline import MaxFlowratePipeline
 from .ui.router import CalibratorsPage
 
@@ -15,6 +16,7 @@ class K3DKalibratorsPlugin(orca.base):
     is not a tab: it completes an exported plate with the calibrator's body.
     """
 
+    @override
     def register_capabilities(self) -> None:
         """Register the collection page and the Max Flowrate slicing step.
 

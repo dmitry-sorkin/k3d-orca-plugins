@@ -1,4 +1,13 @@
 /build/
-/.venv-docs/
 __pycache__/
 *.py[cod]
+/.venv/
+/.venv-*/
+/node_modules/
+.coverage*
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.complexipy_cache/
+/test-results/
+/playwright-report/

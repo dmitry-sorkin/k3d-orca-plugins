@@ -1,7 +1,7 @@
 """Firmware-specific preparatory commands and retract/recover operations."""
 
+from .compat import override
 from .geometry import Rectangle
-
 
 PRESSURE_ADVANCE_DECIMAL_PLACES = 6
 
@@ -18,19 +18,31 @@ class Firmware:
     and retract/recover use defaults shared by the supported dialects.
     """
 
-    def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:
+    def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Return optional object metadata before the machine's start G-code."""
         return ()
 
-    def prepare_motion(self, acceleration_mm_s2: float, flow_percent: float = 100) -> tuple[str, ...]:
+    def prepare_motion(
+        self,
+        acceleration_mm_s2: float,
+        flow_percent: float = 100,
+    ) -> tuple[str, ...]:
         """Initialize cooling and overrides. A zero acceleration keeps the start setting."""
-        acceleration = (f"M204 S{acceleration_mm_s2:g} ; Set test acceleration in mm/s^2",) if acceleration_mm_s2 else ()
+        acceleration = (
+            (f"M204 S{acceleration_mm_s2:g} ; Set test acceleration in mm/s^2",)
+            if acceleration_mm_s2
+            else ()
+        )
         return (
             "M107 ; Turn off part cooling for the calibration",
             *acceleration,
             "M220 S100 ; Reset the firmware feedrate multiplier",
-            f"M221 S{flow_percent:g} ; " + ("Reset the firmware extrusion multiplier"
-                                           if flow_percent == 100 else "Set the firmware extrusion multiplier"),
+            f"M221 S{flow_percent:g} ; "
+            + (
+                "Reset the firmware extrusion multiplier"
+                if flow_percent == 100
+                else "Set the firmware extrusion multiplier"
+            ),
         )
 
     def pressure_advance(self, coefficient: float) -> str:
@@ -45,6 +57,7 @@ class Firmware:
 class Marlin(Firmware):
     """Marlin's Linear Advance uses M900 with a K coefficient."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set Linear Advance on the active extruder."""
         return f"M900 K{pressure_advance_value(coefficient)}"
@@ -53,6 +66,7 @@ class Marlin(Firmware):
 class RepRapFirmware(Firmware):
     """Use RRF's pressure advance setting for drive zero."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set PA for drive D0. The PA controller requires the default tool."""
         return f"M572 D0 S{pressure_advance_value(coefficient)}"
@@ -61,6 +75,7 @@ class RepRapFirmware(Firmware):
 class Klipper(Firmware):
     """Support Klipper PA, smoothing and optional adaptive mesh metadata."""
 
+    @override
     def pressure_advance(self, coefficient: float) -> str:
         """Set Klipper PA on the active extruder."""
         return f"SET_PRESSURE_ADVANCE ADVANCE={pressure_advance_value(coefficient)}"
@@ -69,17 +84,25 @@ class Klipper(Firmware):
         """Set Klipper's pressure advance smoothing window in seconds."""
         return f"SET_PRESSURE_ADVANCE SMOOTH_TIME={seconds:g}"
 
+    @override
     def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:
         """Declare the actual print envelope when the user opts in to adaptive mesh."""
         corners = area.corners()
         polygon = ",".join(f"[{x:.3f},{y:.3f}]" for x, y in (*corners, corners[0]))
         center_x = (area.min_x + area.max_x) / 2
         center_y = (area.min_y + area.max_y) / 2
-        return (f"EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={center_x:.3f},{center_y:.3f} POLYGON=[{polygon}]",)
+        return (
+            f"EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={center_x:.3f},{center_y:.3f} POLYGON=[{polygon}]",
+        )
 
 
 FIRMWARES = {"marlin": Marlin(), "klipper": Klipper(), "rrf": RepRapFirmware()}
 """Supported form IDs and their stateless command adapters."""
 
-ORCA_FIRMWARE_IDS = {"marlin": "marlin", "marlin2": "marlin", "klipper": "klipper", "reprapfirmware": "rrf"}
+ORCA_FIRMWARE_IDS = {
+    "marlin": "marlin",
+    "marlin2": "marlin",
+    "klipper": "klipper",
+    "reprapfirmware": "rrf",
+}
 """Map Orca gcode_flavor values to the form's stable adapter IDs."""

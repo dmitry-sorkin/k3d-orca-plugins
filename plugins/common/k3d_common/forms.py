@@ -3,10 +3,50 @@
 import json
 from dataclasses import asdict, dataclass
 from math import isfinite
+from typing import Any, Generic, TypeVar, cast
 
 from .errors import CalibrationError
-from .geometry import Polygon, polygon_edges, segment_crossings
-from .profiles import points_from_config
+from .geometry import Bed, Polygon, polygon_edges, segment_crossings
+
+FieldValue = str | bool | int | float | Polygon | tuple[Polygon, ...] | None
+Values = dict[str, FieldValue]
+_S = TypeVar("_S")
+_V = TypeVar("_V", str, int, float, bool)
+
+
+@dataclass(frozen=True)
+class ResolvedFields:
+    values: Values
+    errors: list[CalibrationError]
+
+
+@dataclass(frozen=True)
+class CalibrationInputs(Generic[_S]):
+    settings: _S
+    bed: Bed
+    klipper_object_definition: bool = False
+
+
+class ValidatedFields:
+    """Read the schema's normalized values and detect schema/constructor drift."""
+
+    def __init__(self, values: Values) -> None:
+        self.values = values
+
+    def get(self, key: str, expected: type[_V]) -> _V:
+        value = self.values[key]
+        if expected is float and type(value) is int:
+            value = float(value)
+        if not isinstance(value, expected):
+            raise CalibrationError("error.required", key)
+        return value
+
+    def bed(self) -> Bed:
+        # The polygon parser has already checked every coordinate and edge.
+        return Bed(
+            cast("Polygon", self.values["bed_polygon"]),
+            cast("tuple[Polygon, ...]", self.values["bed_exclusions"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -25,18 +65,18 @@ class Field:
     unit: str = ""
     minimum: float | None = None
     maximum: float | None = None
-    default: object = None
+    default: FieldValue = None
     choices: tuple[str, ...] = ()
     when: tuple[tuple[str, tuple[str | bool, ...]], ...] = ()
     allow_zero: bool = False
 
 
-def field_schema(fields: tuple[Field, ...]) -> list[dict[str, object]]:
+def field_schema(fields: tuple[Field, ...]) -> list[dict[str, Any]]:
     """Serialize the ordered field schema for the WebView state message."""
     return [asdict(field) for field in fields]
 
 
-def polygon(value: object, *, minimum_area_mm2: float = 0.5) -> Polygon:
+def polygon(value: Any, *, minimum_area_mm2: float = 0.5) -> Polygon:
     """Validate raw XY coordinates and remove an optional closing duplicate.
 
     Reject duplicate vertices, crossing edges, and areas below the supplied
@@ -58,21 +98,38 @@ def polygon(value: object, *, minimum_area_mm2: float = 0.5) -> Polygon:
     if len(points) < 3 or len(set(points)) != len(points):
         raise ValueError
     boundary = tuple(points)
-    twice_area_mm2 = sum(
-        a[0] * b[1] - b[0] * a[1] for a, b in polygon_edges(boundary)
-    )
+    twice_area_mm2 = sum(a[0] * b[1] - b[0] * a[1] for a, b in polygon_edges(boundary))
     if not twice_area_mm2 or abs(twice_area_mm2) < 2 * minimum_area_mm2:
         raise ValueError
+    _check_crossings(boundary)
+    return boundary
+
+
+def _check_crossings(boundary: Polygon) -> None:
     edges = tuple(polygon_edges(boundary))
     for index, (start, end) in enumerate(edges):
         # Adjacent edges intentionally share a vertex, including across the seam.
         last = len(edges) - 1 if index == 0 else len(edges)
-        if any(segment_crossings(start, end, *edge) for edge in edges[index + 2:last]):
+        if any(segment_crossings(start, end, *edge) for edge in edges[index + 2 : last]):
             raise ValueError
-    return boundary
 
 
-def _decode_point_list(value: object) -> object:
+def points_from_config(value: Any) -> list[list[float]]:
+    """The bindings may return point tuples or the serialized XxY vector."""
+    if isinstance(value, str):
+        return (
+            [[float(coordinate) for coordinate in point.split("x")] for point in value.split(",")]
+            if value.strip()
+            else []
+        )
+    if isinstance(value, (list, tuple)):
+        if value and isinstance(value[0], str):
+            return points_from_config(",".join(value))
+        return [list(point) for point in value]
+    return []
+
+
+def _decode_point_list(value: Any) -> Any:
     """Decode JSON or Orca's ``XxY,XxY`` point serialization into a point list."""
     if isinstance(value, str):
         try:
@@ -82,26 +139,32 @@ def _decode_point_list(value: object) -> object:
         if isinstance(decoded, str):
             return points_from_config(decoded)
         value = decoded
-    if (isinstance(value, (list, tuple)) and value
-            and all(isinstance(point, str) for point in value)):
+    if (
+        isinstance(value, (list, tuple))
+        and value
+        and all(isinstance(point, str) for point in value)
+    ):
         return points_from_config(value)
     return value
 
 
-def _decode_polygons(value: object) -> object:
+def _decode_polygons(value: Any) -> Any:
     """Decode one or more polygons, including a flat single-polygon Orca list."""
     value = _decode_point_list(value)
     if isinstance(value, (list, tuple)) and value:
         first = value[0]
-        if (isinstance(first, (list, tuple)) and len(first) == 2
-                and not isinstance(first[0], (list, tuple))
-                and not isinstance(first[1], (list, tuple))):
+        if (
+            isinstance(first, (list, tuple))
+            and len(first) == 2
+            and not isinstance(first[0], (list, tuple))
+            and not isinstance(first[1], (list, tuple))
+        ):
             return (value,)
         return tuple(_decode_point_list(points) for points in value)
     return value
 
 
-def parse_field(field: Field, value: object) -> object:
+def parse_field(field: Field, value: Any) -> FieldValue:
     """Normalize and validate a single value according to its schema.
 
     Decimal form input accepts a comma or period. Integer fields reject
@@ -120,48 +183,79 @@ def parse_field(field: Field, value: object) -> object:
             raise CalibrationError("error.required", field.key)
         return value
     if field.kind in {"polygon", "polygons"}:
-        try:
-            if field.kind == "polygon":
-                return polygon(_decode_point_list(value))
-            value = _decode_polygons(value)
-            if not isinstance(value, (list, tuple)) or len(value) > 32:
-                raise ValueError
-            return tuple(polygon(points) for points in value)
-        except (TypeError, ValueError, OverflowError) as error:
-            raise CalibrationError("error.polygon", field.key) from error
+        return _parse_polygons(field, value)
     if field.kind == "code":
-        if not isinstance(value, str) or len(value) > 200000 or "\x00" in value:
-            raise CalibrationError("error.required", field.key)
-        if field.key == "start_gcode" and not any(line.split(";")[0].strip() for line in value.splitlines()):
-            raise CalibrationError("error.start_gcode", field.key)
-        return value
+        return _parse_code(field, value)
+    return _parse_number(field, value)
+
+
+def _parse_polygons(field: Field, value: Any) -> Polygon | tuple[Polygon, ...]:
+    try:
+        if field.kind == "polygon":
+            return polygon(_decode_point_list(value))
+        value = _decode_polygons(value)
+        if not isinstance(value, (list, tuple)) or len(value) > 32:
+            raise ValueError
+        return tuple(polygon(points) for points in value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise CalibrationError("error.polygon", field.key) from error
+
+
+def _parse_code(field: Field, value: Any) -> str:
+    if not isinstance(value, str) or len(value) > 200000 or "\x00" in value:
+        raise CalibrationError("error.required", field.key)
+    if field.key == "start_gcode" and not any(
+        line.split(";")[0].strip() for line in value.splitlines()
+    ):
+        raise CalibrationError("error.start_gcode", field.key)
+    return value
+
+
+def _parse_number(field: Field, value: Any) -> float | int:
     try:
         number = float(str(value).replace(",", "."))
     except (TypeError, ValueError, OverflowError) as error:
         key = "error.range_or_zero" if field.allow_zero else "error.range"
-        raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum,
-                               format=True) from error
-    if not isfinite(number) or not (field.minimum <= number <= field.maximum or field.allow_zero and number == 0):
+        raise CalibrationError(
+            key,
+            field.key,
+            minimum=field.minimum,
+            maximum=field.maximum,
+            format=True,
+        ) from error
+    within_range = (field.minimum is None or field.minimum <= number) and (
+        field.maximum is None or number <= field.maximum
+    )
+    if not isfinite(number) or not (within_range or (field.allow_zero and number == 0)):
         key = "error.range_or_zero" if field.allow_zero else "error.range"
         raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum)
     if field.kind == "integer":
         if not number.is_integer():
             key = "error.range_or_zero" if field.allow_zero else "error.range"
-            raise CalibrationError(key, field.key, minimum=field.minimum, maximum=field.maximum,
-                                   format=True)
+            raise CalibrationError(
+                key,
+                field.key,
+                minimum=field.minimum,
+                maximum=field.maximum,
+                format=True,
+            )
         return int(number)
     return number
 
 
-def resolve_fields(fields: tuple[Field, ...], orca_values: dict[str, tuple[object, str]],
-                   overrides: dict[str, object]) -> tuple[dict[str, object], list[CalibrationError]]:
+def resolve_fields(
+    fields: tuple[Field, ...],
+    orca_values: dict[str, tuple[Any, str]],
+    overrides: dict[str, Any],
+) -> ResolvedFields:
     """Resolve manual overrides, merged Orca values, and defaults in that order.
 
     Orca values carry both the value and the source config key. Return the
     normalized values and all field errors so the UI can mark every issue.
     Callers should only construct a test when the error list is empty.
     """
-    values, errors = {}, []
+    values: Values = {}
+    errors: list[CalibrationError] = []
     for field in fields:
         if any(values.get(key) not in choices for key, choices in field.when):
             values[field.key] = field.default
@@ -171,4 +265,4 @@ def resolve_fields(fields: tuple[Field, ...], orca_values: dict[str, tuple[objec
             values[field.key] = parse_field(field, value)
         except CalibrationError as error:
             errors.append(error)
-    return values, errors
+    return ResolvedFields(values, errors)

@@ -1,0 +1,86 @@
+"""Export catalog and standalone pages with real protocol responses from a temporary wheel."""
+
+import json
+from importlib import import_module
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+from build_wheel import ROOT
+from plugin_fixture import RecordingPage, installed_plugin
+
+
+def render() -> None:
+    output = ROOT / "build"
+    output.mkdir(exist_ok=True)
+    with TemporaryDirectory() as directory, installed_plugin() as orca:
+        printer = "K3D"
+        process = "0.2 mm"
+        filaments = ["PLA", "PETG"]
+        selected_tool = 1
+        inputs = {
+            "printer": printer,
+            "process": process,
+            "filaments": filaments.copy(),
+            "selectedTool": selected_tool,
+        }
+        bundle = Mock()
+        bundle.current_printer_preset.return_value.name = printer
+        bundle.current_process_preset.return_value.name = process
+        bundle.current_filament_preset_names.return_value = filaments
+        config: dict[str, Any] = {
+            "nozzle_diameter": [0.4, 0.6],
+            "filament_map": [1, 2],
+            "filament_diameter": [1.75, 1.75],
+            "nozzle_temperature_initial_layer": [215, 235],
+            "gcode_flavor": "klipper",
+            "printable_area": "0x0,235x0,235x235,0x235",
+        }
+        bundle.full_config_value.side_effect = config.get
+        orca.host = SimpleNamespace(
+            plugin=SimpleNamespace(storage=Mock(return_value=directory)),
+            preset_bundle=Mock(return_value=bundle),
+        )
+        orca.pages.PagesPluginCapabilityBase = RecordingPage
+        page = import_module("k3d_kalibrators.ui.router").CalibratorsPage()
+        (output / "webview.html").write_text(page.get_ui(), encoding="utf-8")
+        messages: list[dict[str, Any]] = page.messages
+
+        def exercise(key: str, *actions: dict[str, Any]) -> None:
+            page.on_message({"type": "open", "key": key})
+            route = messages[-1]["route_id"]
+            for payload in actions:
+                page.on_message({"type": "route_message", "route_id": route, "payload": payload})
+
+        ready = {"type": "ready", "locale": "en-US"}
+        refresh = {"type": "refresh"}
+        page.on_message(ready)
+        standalone: dict[str, str] = {}
+        for key, name in (
+            ("pressure-advance", "PressureAdvancePage"),
+            ("max-flowrate", "MaxFlowratePage"),
+            ("retraction", "RetractionPage"),
+            ("accuracy", "AccuracyPage"),
+        ):
+            module = import_module(f"k3d_kalibrators.{key.replace('-', '_')}.ui.page")
+            standalone[key] = getattr(module, name)().get_ui()
+            if key == "accuracy":
+                exercise(key, {"type": "ready"})
+            else:
+                exercise(key, refresh, {"type": "select_tool", "tool": selected_tool})
+        (output / "standalone.json").write_text(json.dumps(standalone), encoding="utf-8")
+
+        # Reopen both wizards after the selected second tool disappears.
+        page.on_message(ready)
+        config.update(nozzle_diameter=[0.4], filament_map=[1])
+        bundle.current_filament_preset_names.return_value = filaments[:1]
+        for key in ("pressure-advance", "max-flowrate"):
+            exercise(key, refresh, refresh)
+        page.on_unload()
+        fixture = {"inputs": inputs, "messages": messages}
+        (output / "messages.json").write_text(json.dumps(fixture), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    render()

@@ -68,12 +68,18 @@ PLACEHOLDER_HEIGHT_MM = 1.0
 """Default height for calibrations that do not supply a tower height."""
 
 BOX_FACES = (
-    ("000", "110", "100"), ("000", "010", "110"),   # bottom
-    ("001", "101", "111"), ("001", "111", "011"),   # top
-    ("000", "100", "101"), ("000", "101", "001"),   # front
-    ("100", "110", "111"), ("100", "111", "101"),   # right
-    ("110", "010", "011"), ("110", "011", "111"),   # back
-    ("010", "000", "001"), ("010", "001", "011"),   # left
+    ("000", "110", "100"),
+    ("000", "010", "110"),  # bottom
+    ("001", "101", "111"),
+    ("001", "111", "011"),  # top
+    ("000", "100", "101"),
+    ("000", "101", "001"),  # front
+    ("100", "110", "111"),
+    ("100", "111", "101"),  # right
+    ("110", "010", "011"),
+    ("110", "011", "111"),  # back
+    ("010", "000", "001"),
+    ("010", "001", "011"),  # left
 )
 """Twelve triangles of a closed box, wound outwards."""
 
@@ -89,26 +95,50 @@ def name_token(value: float) -> str:
     return f"{value:g}".replace(".", "p").replace("-", "m")
 
 
-def box_triangles(min_x_mm: float, min_y_mm: float, max_x_mm: float, max_y_mm: float,
-                  height_mm: float = PLACEHOLDER_HEIGHT_MM,
-                  base_z_mm: float = 0.0) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
+def box_triangles(
+    min_x_mm: float,
+    min_y_mm: float,
+    max_x_mm: float,
+    max_y_mm: float,
+    height_mm: float = PLACEHOLDER_HEIGHT_MM,
+    base_z_mm: float = 0.0,
+) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
     """Return the box vertices and triangles in printer coordinates."""
     x0, y0, x1, y1 = min_x_mm, min_y_mm, max_x_mm, max_y_mm
     z0, z1 = base_z_mm, base_z_mm + height_mm
     corners = {
-        "000": (x0, y0, z0), "100": (x1, y0, z0), "110": (x1, y1, z0), "010": (x0, y1, z0),
-        "001": (x0, y0, z1), "101": (x1, y0, z1), "111": (x1, y1, z1), "011": (x0, y1, z1),
+        "000": (x0, y0, z0),
+        "100": (x1, y0, z0),
+        "110": (x1, y1, z0),
+        "010": (x0, y1, z0),
+        "001": (x0, y0, z1),
+        "101": (x1, y0, z1),
+        "111": (x1, y1, z1),
+        "011": (x0, y1, z1),
     }
-    order = ["000", "100", "110", "010", "001", "101", "111", "011"]
+    order = [
+        "000",
+        "100",
+        "110",
+        "010",
+        "001",
+        "101",
+        "111",
+        "011",
+    ]
     index = {key: position for position, key in enumerate(order)}
     vertices = [corners[key] for key in order]
     triangles = [(index[a], index[b], index[c]) for a, b, c in BOX_FACES]
     return vertices, triangles
 
 
-def write_placeholder(storage: str | Path, name: str, footprint: tuple[float, float, float, float],
-                      extruder_slot: int = 1,
-                      height_mm: float = PLACEHOLDER_HEIGHT_MM) -> Path:
+def write_placeholder(
+    storage: str | Path,
+    name: str,
+    footprint: tuple[float, float, float, float],
+    extruder_slot: int = 1,
+    height_mm: float = PLACEHOLDER_HEIGHT_MM,
+) -> Path:
     """Write a 3MF placeholder carrying the object name and its extruder slot.
 
     ``name`` is used both as the file stem and as the object name, so the plate
@@ -124,8 +154,13 @@ def write_placeholder(storage: str | Path, name: str, footprint: tuple[float, fl
     triangle_text = "\n".join(
         f'          <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles
     )
-    model = MODEL_TEMPLATE.format(title=name, name=name, vertices=vertex_text, triangles=triangle_text)
-    settings = SETTINGS_TEMPLATE.format(name=name, extruder=max(1, int(extruder_slot)))
+    model = MODEL_TEMPLATE.format(
+        title=name,
+        name=name,
+        vertices=vertex_text,
+        triangles=triangle_text,
+    )
+    settings = SETTINGS_TEMPLATE.format(name=name, extruder=max(1, extruder_slot))
     # The object name may already end with .3mf: that tail is a marker the
     # slicer trims from the export name, so the file keeps one extension.
     stem = name[:-4] if name.lower().endswith(".3mf") else name

@@ -1,11 +1,18 @@
 """Plan the shared K3D zigzag infill in absolute printer XY."""
 
+from dataclasses import dataclass
 from math import sqrt
 
 from .geometry import Point
 
 
-def diagonal_zigzag(center: Point, side_mm: float, nominal_width_mm: float) -> tuple[tuple[Point, ...], float]:
+@dataclass(frozen=True)
+class Infill:
+    points: tuple[Point, ...]
+    line_width_mm: float
+
+
+def diagonal_zigzag(center: Point, side_mm: float, nominal_width_mm: float) -> Infill:
     """Return a zigzag and its actual spacing perpendicular to the lines.
 
     Sample an odd number of points on each edge at an interval derived
@@ -26,8 +33,13 @@ def diagonal_zigzag(center: Point, side_mm: float, nominal_width_mm: float) -> t
         + [(max_x - spacing_mm * index, min_y) for index in range(1, count)]
         + [(min_x, min_y + spacing_mm * index) for index in range(1, count - 1)]
     )
-    path = [ring[0], ring[-1], ring[1], ring[2]]
+    path = [
+        ring[0],
+        ring[-1],
+        ring[1],
+        ring[2],
+    ]
     for offset in range(4, len(ring), 4):
         half = offset // 2
         path.extend((ring[-half], ring[-half - 1], ring[half + 1], ring[half + 2]))
-    return tuple(path), spacing_mm / sqrt(2)
+    return Infill(tuple(path), spacing_mm / sqrt(2))

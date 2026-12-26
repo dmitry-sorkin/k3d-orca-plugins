@@ -1,8 +1,8 @@
 function mountPage(root, orcaBridge) {
   "use strict";
   const lifetime = new AbortController();
-  const {signal} = lifetime;
-  const element = id => root.getElementById(id);
+  const { signal } = lifetime;
+  const element = (id) => root.getElementById(id);
   const overrides = Object.create(null);
   const fieldErrors = new Map();
   const editors = new Map();
@@ -17,7 +17,10 @@ function mountPage(root, orcaBridge) {
   let dismissedSettingsRevision;
 
   function text(key, values = {}) {
-    return (state?.catalog[key] || key).replace(/\{(\w+)\}/g, (token, name) => values[name] ?? token);
+    return (state?.catalog[key] || key).replace(
+      /\{(\w+)\}/g,
+      (token, name) => values[name] ?? token,
+    );
   }
 
   function add(parent, tag, value, cssClass) {
@@ -55,17 +58,18 @@ function mountPage(root, orcaBridge) {
   function useDraft(draft, errors) {
     for (const key of Object.keys(overrides)) delete overrides[key];
     for (const field of state.fields) {
-      if (Object.hasOwn(draft, field.key)) overrides[field.key] = {kind: field.kind, value: draft[field.key]};
+      if (Object.hasOwn(draft, field.key))
+        overrides[field.key] = { kind: field.kind, value: draft[field.key] };
     }
     pendingDraftEdits.clear();
-    draftErrors = {...errors};
+    draftErrors = { ...errors };
   }
 
   function shareFieldEdit(key, value) {
     const editID = ++nextDraftEdit;
     pendingDraftEdits.set(key, editID);
     delete draftErrors[key];
-    orcaBridge.postMessage({type: "edit_draft", key, value, edit_id: editID});
+    orcaBridge.postMessage({ type: "edit_draft", key, value, edit_id: editID });
   }
 
   function scheduleSettingsCheck() {
@@ -73,45 +77,55 @@ function mountPage(root, orcaBridge) {
     clearTimeout(settingsCheckTimer);
     settingsCheckTimer = setTimeout(() => {
       if (!requestType && !document.hidden && !root.host.hidden) {
-        orcaBridge.postMessage({type: "check_settings", base_revision: state.settings_revision});
+        orcaBridge.postMessage({ type: "check_settings", base_revision: state.settings_revision });
       }
     }, 200);
   }
 
   function showSettingsCheck(message) {
     if (!state || message.base_revision !== state.settings_revision) return;
-    pendingSettingsRevision = message.revision === state.settings_revision ? undefined : message.revision;
+    pendingSettingsRevision =
+      message.revision === state.settings_revision ? undefined : message.revision;
     if (message.requires_refresh) {
       enableControls();
       status("");
     }
-    element("settings-notice").hidden = !pendingSettingsRevision ||
+    element("settings-notice").hidden =
+      !pendingSettingsRevision ||
       (!message.requires_refresh && pendingSettingsRevision === dismissedSettingsRevision);
   }
 
   function request(type, extra = {}) {
     if (signal.aborted || requestType) return;
     requestType = type;
-    for (const control of root.querySelectorAll("button, select, input, textarea")) control.disabled = true;
+    for (const control of root.querySelectorAll("button, select, input, textarea"))
+      control.disabled = true;
     status(state ? text("working") : "…");
     const validOverrides = {};
     for (const [key, entry] of Object.entries(overrides)) {
       if (entry.kind === "polygon" || entry.kind === "polygons") {
-        try { validOverrides[key] = JSON.parse(entry.value); }
-        catch { validOverrides[key] = entry.value; }
+        try {
+          validOverrides[key] = JSON.parse(entry.value);
+        } catch {
+          validOverrides[key] = entry.value;
+        }
       } else {
         validOverrides[key] = entry.value;
       }
     }
     orcaBridge.postMessage({
-      type, webview_locale: navigator.language, base_revision: state?.settings_revision,
-      overrides: validOverrides, ...extra
+      type,
+      webview_locale: navigator.language,
+      base_revision: state?.settings_revision,
+      overrides: validOverrides,
+      ...extra,
     });
   }
 
   function enableControls() {
     requestType = undefined;
-    for (const control of root.querySelectorAll("button, select, input, textarea")) control.disabled = false;
+    for (const control of root.querySelectorAll("button, select, input, textarea"))
+      control.disabled = false;
     syncReset();
   }
 
@@ -120,11 +134,17 @@ function mountPage(root, orcaBridge) {
   }
 
   function syncField(field) {
-    const {input, sourceKind, sourceKey, restore} = editors.get(field.key);
+    const { input, sourceKind, sourceKey, restore } = editors.get(field.key);
     const manual = overrides[field.key];
     const inherited = state.values[field.key];
-    const value = manual ? manual.value : inherited?.[0] ?? field.default;
-    const origin = manual ? "manual" : inherited ? "orca" : field.default != null ? "default" : "missing";
+    const value = manual ? manual.value : (inherited?.[0] ?? field.default);
+    const origin = manual
+      ? "manual"
+      : inherited
+        ? "orca"
+        : field.default != null
+          ? "default"
+          : "missing";
     if (field.kind === "boolean") input.checked = value === true;
     else if ((field.kind === "polygon" || field.kind === "polygons") && value != null && !manual) {
       input.value = JSON.stringify(value);
@@ -139,9 +159,10 @@ function mountPage(root, orcaBridge) {
   }
 
   function syncFieldError(key) {
-    const {input, error} = editors.get(key);
+    const { input, error } = editors.get(key);
     const draftError = draftErrors[key];
-    error.textContent = fieldErrors.get(key) || (draftError ? text(draftError.key, draftError.values) : "");
+    error.textContent =
+      fieldErrors.get(key) || (draftError ? text(draftError.key, draftError.values) : "");
     if (error.textContent) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
   }
@@ -152,7 +173,9 @@ function mountPage(root, orcaBridge) {
     const wrapper = add(parent, "div", undefined, isLong ? "field field-wide" : "field");
     const label = add(wrapper, "label", undefined, isToggle ? "toggle-label" : undefined);
     label.htmlFor = field.key;
-    const control = isToggle ? label : add(wrapper, "div", undefined, field.unit ? "control has-unit" : "control");
+    const control = isToggle
+      ? label
+      : add(wrapper, "div", undefined, field.unit ? "control has-unit" : "control");
     const input = add(control, isLong ? "textarea" : field.kind === "choice" ? "select" : "input");
     add(label, "span", text("field." + field.key));
     input.id = field.key;
@@ -161,7 +184,11 @@ function mountPage(root, orcaBridge) {
     if (field.kind === "number" || field.kind === "integer") input.inputMode = "decimal";
     if (field.kind === "choice") {
       const prefix = field.key === "firmware" ? "firmware." : "choice." + field.key + ".";
-      options(input, [["", text("source.missing")], ...field.choices.map(key => [key, text(prefix + key)])], "");
+      options(
+        input,
+        [["", text("source.missing")], ...field.choices.map((key) => [key, text(prefix + key)])],
+        "",
+      );
     }
 
     const help = add(wrapper, "small", text("help." + field.key));
@@ -183,11 +210,11 @@ function mountPage(root, orcaBridge) {
       descriptions.push("flow-guidance");
     }
     input.setAttribute("aria-describedby", descriptions.join(" "));
-    editors.set(field.key, {wrapper, input, sourceKind, sourceKey, restore, error});
+    editors.set(field.key, { wrapper, input, sourceKind, sourceKey, restore, error });
     syncField(field);
 
     input.addEventListener("input", () => {
-      overrides[field.key] = {kind: field.kind, value: isToggle ? input.checked : input.value};
+      overrides[field.key] = { kind: field.kind, value: isToggle ? input.checked : input.value };
       shareFieldEdit(field.key, overrides[field.key].value);
       clearValidation();
       syncField(field);
@@ -218,7 +245,9 @@ function mountPage(root, orcaBridge) {
   function renderFields(fields) {
     const form = element("form");
     // A profile refresh rebuilds the editor controls. Keep the user's open groups.
-    const expanded = new Set([...form.querySelectorAll("details[open]")].map(group => group.dataset.group));
+    const expanded = new Set(
+      [...form.querySelectorAll("details[open]")].map((group) => group.dataset.group),
+    );
     form.replaceChildren();
     editors.clear();
     const groups = new Map([["test", []]]);
@@ -229,8 +258,18 @@ function mountPage(root, orcaBridge) {
 
     for (const [key, groupFields] of groups) {
       const isTest = key === "test";
-      const group = add(form, isTest ? "section" : "details", undefined, isTest ? "panel test-panel" : "panel advanced");
-      const groupTitle = add(group, isTest ? "h2" : "summary", text("group." + key), isTest ? "panel-heading" : undefined);
+      const group = add(
+        form,
+        isTest ? "section" : "details",
+        undefined,
+        isTest ? "panel test-panel" : "panel advanced",
+      );
+      const groupTitle = add(
+        group,
+        isTest ? "h2" : "summary",
+        text("group." + key),
+        isTest ? "panel-heading" : undefined,
+      );
       if (isTest) {
         groupTitle.id = "test-heading";
         group.setAttribute("aria-labelledby", groupTitle.id);
@@ -256,9 +295,12 @@ function mountPage(root, orcaBridge) {
     for (const control of toolOnly) control.hidden = count < 2;
     if (count < 2) return;
     const diameters = next.tool_diameters ?? [];
-    const choices = Array.from({length: count}, (_, index) => {
+    const choices = Array.from({ length: count }, (_, index) => {
       const diameter = diameters[index];
-      return [String(index), diameter == null ? "T" + index : "T" + index + " · " + diameter + " mm"];
+      return [
+        String(index),
+        diameter == null ? "T" + index : "T" + index + " · " + diameter + " mm",
+      ];
     });
     options(element("tool-select"), choices, String(next.tool_index));
   }
@@ -269,14 +311,21 @@ function mountPage(root, orcaBridge) {
     useDraft(next.draft ?? {}, next.draft_errors);
     pendingSettingsRevision = dismissedSettingsRevision = undefined;
     element("settings-notice").hidden = true;
-    for (const label of root.querySelectorAll("[data-message]")) label.textContent = text(label.dataset.message);
+    for (const label of root.querySelectorAll("[data-message]"))
+      label.textContent = text(label.dataset.message);
     const methodology = element("methodology");
     if (next.methodology_url) methodology.href = next.methodology_url;
     else methodology.removeAttribute("href");
     methodology.hidden = !next.methodology_url;
     element("profile").textContent = next.profile.filter(Boolean).join(" · ");
-    options(element("language"), [["auto", text(next.auto_language_label)], ...next.languages.map(key =>
-      [key, ({ru: "Русский", en: "English"})[key] || key])], next.language);
+    options(
+      element("language"),
+      [
+        ["auto", text(next.auto_language_label)],
+        ...next.languages.map((key) => [key, { ru: "Русский", en: "English" }[key] || key]),
+      ],
+      next.language,
+    );
     element("profile-filament").textContent = next.filament_name || text("view.filament_missing");
     element("profile-material-note").hidden = !next.multiple_filaments;
     renderToolChoice(next);
@@ -293,7 +342,8 @@ function mountPage(root, orcaBridge) {
     const body = add(table, "tbody");
     for (const values of rows) {
       const row = add(body, "tr");
-      for (const value of values) add(row, "td", typeof value === "number" ? Number(value.toFixed(3)) : text(value));
+      for (const value of values)
+        add(row, "td", typeof value === "number" ? Number(value.toFixed(3)) : text(value));
     }
   }
 
@@ -309,21 +359,22 @@ function mountPage(root, orcaBridge) {
     element("results").hidden = false;
     const omitted = element("omitted");
     const warnings = [...message.warnings];
-    if (message.omitted) warnings.unshift(text("result.omitted", {count: message.omitted}));
+    if (message.omitted) warnings.unshift(text("result.omitted", { count: message.omitted }));
     omitted.hidden = !warnings.length;
     omitted.textContent = warnings.join("\n");
     element("generate").textContent = message.omitted ? text("generate.partial") : text("generate");
     acceptedPlan = message.requires_confirmation ? message.plan_id : undefined;
   }
 
-  orcaBridge.onMessage(message => {
+  orcaBridge.onMessage((message) => {
     if (message.type === "state") {
       renderState(message);
       if (!["inspect", "generate"].includes(requestType)) {
         enableControls();
         status(message.translation_loaded ? text("translation.ok") : "");
       } else {
-        for (const control of root.querySelectorAll("button, select, input, textarea")) control.disabled = true;
+        for (const control of root.querySelectorAll("button, select, input, textarea"))
+          control.disabled = true;
       }
     } else if (message.type === "shared_state") {
       clearValidation();
@@ -336,7 +387,11 @@ function mountPage(root, orcaBridge) {
       syncVisibility();
       syncReset();
     } else if (message.type === "draft_validation") {
-      if (!pendingDraftEdits.has(message.field) || pendingDraftEdits.get(message.field) !== message.edit_id) return;
+      if (
+        !pendingDraftEdits.has(message.field) ||
+        pendingDraftEdits.get(message.field) !== message.edit_id
+      )
+        return;
       pendingDraftEdits.delete(message.field);
       if (message.error) draftErrors[message.field] = message.error;
       syncFieldError(message.field);
@@ -357,7 +412,7 @@ function mountPage(root, orcaBridge) {
           firstInvalid ??= editor.input;
         }
       }
-      status(message.items.map(item => item.message).join("\n"), true);
+      status(message.items.map((item) => item.message).join("\n"), true);
       enableControls();
       // A rejected tool choice must not stay in the selector.
       if (state) renderToolChoice(state);
@@ -366,7 +421,7 @@ function mountPage(root, orcaBridge) {
       status("");
       renderSamples(message);
       if (requestType === "inspect" || message.requires_confirmation) {
-        element("results").scrollIntoView({block: "nearest"});
+        element("results").scrollIntoView({ block: "nearest" });
       }
       enableControls();
     } else if (message.type === "status") {
@@ -375,17 +430,23 @@ function mountPage(root, orcaBridge) {
     }
   });
 
-  element("methodology").onclick = event => {
+  element("methodology").onclick = (event) => {
     event.preventDefault();
-    orcaBridge.postMessage({type: "open_methodology"});
+    orcaBridge.postMessage({ type: "open_methodology" });
   };
-  element("inspect").onclick = () => { clearValidation(); request("inspect"); };
+  element("inspect").onclick = () => {
+    clearValidation();
+    request("inspect");
+  };
   element("generate").onclick = () => {
     const plan = acceptedPlan;
     clearValidation();
-    request("generate", {accepted_plan_id: plan});
+    request("generate", { accepted_plan_id: plan });
   };
-  element("refresh").onclick = () => { clearValidation(); request("refresh"); };
+  element("refresh").onclick = () => {
+    clearValidation();
+    request("refresh");
+  };
   element("settings-update").onclick = element("refresh").onclick;
   element("settings-later").onclick = () => {
     dismissedSettingsRevision = pendingSettingsRevision;
@@ -393,36 +454,44 @@ function mountPage(root, orcaBridge) {
   };
   element("reset").onclick = () => {
     useDraft({}, {});
-    orcaBridge.postMessage({type: "clear_draft"});
+    orcaBridge.postMessage({ type: "clear_draft" });
     clearValidation();
     for (const field of state.fields) syncField(field);
     syncVisibility();
     syncReset();
   };
-  element("language").onchange = event => { clearValidation(); request("language", {language: event.target.value}); };
-  element("tool-select").onchange = event => {
+  element("language").onchange = (event) => {
     clearValidation();
-    request("select_tool", {tool: Number(event.target.value)});
+    request("language", { language: event.target.value });
   };
-  element("clear-translations").onclick = () => { clearValidation(); request("clear_translations"); };
+  element("tool-select").onchange = (event) => {
+    clearValidation();
+    request("select_tool", { tool: Number(event.target.value) });
+  };
+  element("clear-translations").onclick = () => {
+    clearValidation();
+    request("clear_translations");
+  };
   element("translation").onclick = () => element("translation-file").click();
-  element("translation-file").onchange = async event => {
+  element("translation-file").onchange = async (event) => {
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
     try {
       if (file.size > 128000) throw new Error();
       clearValidation();
-      request("translation", {text: new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer())});
+      request("translation", {
+        text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()),
+      });
     } catch {
       if (!signal.aborted) status(text("error.translation"), true);
     }
   };
-  window.addEventListener("focus", scheduleSettingsCheck, {signal});
-  document.addEventListener("visibilitychange", scheduleSettingsCheck, {signal});
+  window.addEventListener("focus", scheduleSettingsCheck, { signal });
+  document.addEventListener("visibilitychange", scheduleSettingsCheck, { signal });
   // Some Orca builds leave the native tab button focused when showing a page.
-  root.host.addEventListener("pointerenter", scheduleSettingsCheck, {signal});
-  root.host.addEventListener("calculator-activated", scheduleSettingsCheck, {signal});
+  root.host.addEventListener("pointerenter", scheduleSettingsCheck, { signal });
+  root.host.addEventListener("calculator-activated", scheduleSettingsCheck, { signal });
   request("resume");
   return () => {
     lifetime.abort();

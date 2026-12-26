@@ -1,0 +1,3 @@
+[default.extend-words]
+# Existing analysis field and translation key.
+mor = "mor"

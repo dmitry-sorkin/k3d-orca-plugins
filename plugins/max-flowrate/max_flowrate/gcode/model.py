@@ -12,5 +12,4 @@ def model_name(start_flow_mm3_s: float, end_flow_mm3_s: float, flow_step_mm3_s: 
     """
     # Orca trims the exported name at its last dot, so real dots stay in the
     # name and a throwaway suffix after the final dot takes the cut instead.
-    return (f"{MODEL_PREFIX}_{start_flow_mm3_s:g}-{end_flow_mm3_s:g}"
-            f"_d{flow_step_mm3_s:g}.3mf")
+    return f"{MODEL_PREFIX}_{start_flow_mm3_s:g}-{end_flow_mm3_s:g}_d{flow_step_mm3_s:g}.3mf"

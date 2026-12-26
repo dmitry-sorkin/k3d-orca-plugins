@@ -1,91 +1,80 @@
-# AGENTS.md
+# Working on K3D Kalibrators
 
-## Область
+Keep agent instructions here. See [Architecture](docs/ARCHITECTURE.md) for extension points and [Development](DEVELOPMENT.md) for setup, runtime compatibility and checks.
 
-Эти инструкции действуют в проекте orca-plugins. Для сверки методик используйте [исходный сайт K3D](https://github.com/dmitry-sorkin/k3d-site). Сборке wheel отдельная копия сайта не нужна.
+## Required workflow for features and bug fixes
 
-## Структура и поведение
+1. Before coding, define what the user should observe, the acceptance criteria and the relevant boundaries or failure cases.
+2. Add or identify a [behavioral test](docs/TESTING.md). When feasible, run it before the change and confirm it fails for the expected reason.
+3. Implement the change and run the test. Show what failed before and passes now, or explain why a baseline was impractical.
 
-- Храните каждый калибратор в отдельном каталоге `plugins/<название-теста>`. [Max Flowrate](plugins/max-flowrate) показывает структуру одного калибровщика.
-- В OrcaSlicer выпускаем один установочный пакет **K3D Kalibrators**. Регистрируем ровно одну возможность типа **Pages** — страницу каталога; каждый калибратор становится подвкладкой внутри неё. Отдельные страницы на калибровщик не регистрируем, иначе Orca покажет лишние вкладки. Сейчас в каталоге показывается только Max Flowrate; остальные калибраторы остаются в коде и wheel, их видимость задаёт `VISIBLE_KEYS` в [catalog.py](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py).
-- Поиск **Пробел → K3D** показывает калибраторы внутри этой страницы. Выбранный результат переключает основное окно Orca на вкладку каталога.
-- Стартовый и конечный G-code не пишем сами: отдаём слайсеру нарезку и заменяем движения объекта на шаге `psGCodePostProcess` ([pipeline.py](plugins/max-flowrate/max_flowrate/pipeline.py)). Склейка идёт по маркерам `; EXECUTABLE_BLOCK_START` / `; EXECUTABLE_BLOCK_END`, поэтому профильные шаблоны разворачивает сам Orca, а не наш подстановщик.
-- Инструмент выбирается на общей странице и живёт в сеансе (`CalibrationSession.tool_index`). Все векторные ключи профиля читаем через `read_snapshot(..., tool_index=...)`, а рендерер при `tool_count > 1` пишет `T{n} ; Select the calibration tool` до движений теста. Если инструмента в профиле нет — отдаём `error.tool`, без тихой подмены на другой.
-- Имена зарегистрированных возможностей держим стабильными между версиями, чтобы Orca сохраняла их состояние.
-- [Общий пакет](plugins/k3d-kalibrators) подключает модули из соседних каталогов через список компонентов в `pyproject.toml`. Для нового калибратора определяем контроллер формы и запись в каталоге; новые Pages-возможности не регистрируем. Общая страница создаёт вкладки по записям в реестре, впервые загружает форму при открытии и сохраняет её до выгрузки страницы.
-- При сборке wheel каталоги компонентов становятся соседними подпакетами внутри точки входа плагина. Например, `plugins/max-flowrate/max_flowrate/ui/controller.py` импортируется как `k3d_kalibrators.max_flowrate.ui.controller`. Дерево пакетов pdoc отражает этот wheel.
-- Для G-code-калибраторов `orca_workspace` объединяет ограничения принтера, выбранного инструмента и формы. Ручной контур и высота могут сузить рабочую область, а запретные полигоны из профиля сохраняются. `MotionWriter` проверяет округлённые координаты и пересечение с зонами столкновения до записи файла. Проверка охватывает движения самого теста. Стартовый и конечный G-code выполняются по правилам профиля принтера.
-- Планировщики Pressure Advance и Retraction проверяют верхнюю оценку количества строк G-code для стенок до построения траекторий. При оценке свыше 100 000 строк форма предлагает уменьшить тест. Лимит применяется и при нажатии кнопки расчёта.
-- Точность разделяет формулы таблицы, работу с архивом 3MF и WebView. `export_3mf_copy()` фиксирует активный проект с несохранёнными переопределениями. Масштаб экземпляра и контур объекта записываются в копию. Расчёт проверяет прогноз по формуле K3D и по округлённым настройкам Orca. Сохранённые результаты проходят повторную проверку перед применением. Страница **K3D Calibrators** передаёт события проекта в общий обработчик `AccuracyNotifications`, который показывает одну плашку на текущий набор расхождений.
+## Mandatory test rule
 
-## Компоненты и ответственность
+Declare every value you supply and later check **once**, then reuse the same named variable, parameter or fixture field in setup and assertions. This includes mock calls and serialized data. See [test examples](docs/TESTING.md#reuse-test-values).
 
-| Компонент | Ответственность |
-| --- | --- |
-| `domain/` | Геометрия, параметры плана и расчёт. Входы передаются явно. |
-| `gcode/` | Запись траекторий и метаданных G-code конкретного теста. |
-| `parameters.py` | Схема полей, единицы, умолчания и валидация. |
-| `integration/` | Чтение профилей Orca, привязка полей теста к ключам профиля, хранение прогонов и работа с проектами. |
-| `ui/controller.py` | Контроллер формы, общий для представлений. |
-| `ui/page.py` | Pages-обёртка для тестов и отдельного подключения; в основном плагине отдельные страницы не регистрируются. |
-| `ui/session.py`, `ui/preferences.py` | Общий черновик представлений и сохраняемые настройки перевода, если они нужны тесту. |
-| `ui/assets/` | Раздельные `page.html`, `page.css` и `page.js` для страниц со своей разметкой. Калибраторы с обычной формой используют общие ресурсы в `common/calibration_view/`. |
-| `ui/i18n/` | Стабильные ключи интерфейса, подсказок и ошибок в `en.json` и `ru.json`. |
-| `plugins/common/k3d_common/` | Общие форма и контроллер, геометрия, адаптеры прошивок, профиль и операции с Orca. |
-| `DEVELOPMENT.md` | Технические заметки с единицами, формулами и ограничениями. |
+~~~python
+# Wrong
+flow.send("select_tool", tool=1)
+assert flow.latest("state")["tool_index"] == 1
 
-## Соглашения по именам, расчётам и интеграции
-
-- Имена пишем по-английски. Используем предметный смысл и единицы: **nominal_flow_mm3_s**, **retract_length_mm**, **nozzle_temperature_c**. Длину траектории, длину поданного прутка, площадь сечения и объём обозначаем разными именами.
-- Привязку к формату G-code делаем на границе вывода. В расчёте скорость в **mm/s**, а **G1 F** принимает **mm/min**. Переменная или английский комментарий возле команды должны объяснять, что именно меняется. Например, **M221 S100** сбрасывает множитель экструзии прошивки.
-- Параметры, приходящие из Orca, связываем с ключом профиля в одном месте. Для каждого поля фиксируем, откуда берётся автоматическое значение, что означают ноль и пустое значение и применяется ли значение к инструменту, материалу или всему проекту.
-- Стабильный ключ параметра используется и в форме, и в сообщении валидации. Подсказку, ошибку и единицы берём из схемы и каталогов перевода. Код, комментарии и docstring — на английском.
-- Расчёт принимает конфигурацию и возвращает план. Генератор и таблица берут параметры из этого плана. Параметры прошивки оформляем небольшими адаптерами с контрактом, описанным рядом с кодом. Общий модуль выделяем, когда второй плагин действительно использует тот же контракт.
-- Переносы сверяем с веб-версией на воспроизводимых входах. Для расчёта проверяем границы диапазона и физические величины. Для интеграции проверяем два маршрута в Orca: пустой проект и проект с моделями.
-
-## Как добавить калибратор
-
-1. Создайте каталог под `plugins/` и Python-пакет в нём. Используйте [Pressure Advance](plugins/pressure-advance/pressure_advance) как пример расчёта, генератора и привязки к профилям.
-2. Добавьте компонент в [pyproject.toml](plugins/k3d-kalibrators/pyproject.toml). Сборщик поместит его под пакет установленного плагина рядом с `common`. Для доступа к общим функциям используйте относительный импорт.
-3. Опишите контроллер с методами `get_ui` и `on_message`, добавьте запись в [каталог](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py), переведите название и при необходимости добавьте ключ в `VISIBLE_KEYS`. Страница каталога остаётся единственной зарегистрированной Pages-возможностью.
-4. Для обычной формы наследуйте `CalibrationController`, объявляйте поля в `parameters.py` и реализуйте `build_output`. В `methodology_url` укажите страницу методики K3D для общей шапки. Используйте `Field.when` для условных полей. Контроллер публикует таблицу, дополнительную таблицу и заметки из `CalibrationOutput`. Для страницы со своими ассетами храните HTML фрагментом, используйте `:host` в CSS и определите в `page.js` функцию `mountPage(root, bridge)`, возвращающую функцию очистки. Вставьте `<!-- calibration heading -->` для общей шапки. Пример собственной формы — калибратор точности.
-5. Обновляйте docstring вместе с сигнатурой, форматом сообщения или источником параметра. Перед сборкой обновите справку pdoc и проверьте новые модули.
-
-## Документация и публикации
-
-- В корне репозитория только два README: основной `README.md` на английском и вспомогательный `README.ru.md` на русском. Отдельные README в папках плагинов и документации не ведём; технические заметки храним в `DEVELOPMENT.md`, отличия от эталонных реализаций — в [docs/ORCA_DIFFERENCES.md](docs/ORCA_DIFFERENCES.md).
-- Все названия, описания и тексты коммитов, pull request'ов, релизов и других публикаций на GitHub пишите на английском языке.
-- Единственный файл инструкций для агентов — этот `AGENTS.md`.
-- При изменении Python API пересобирайте pdoc. Сборка справки помещает HTML в `build/api/`, а сборка wheel сохраняет пакеты в `build/wheels/`.
-
-## Проверка
-
-Запускайте команды из папки orca-plugins на Python 3.11 или новее.
-
-~~~powershell
-python -B -m unittest discover -s plugins/max-flowrate/tests -v
-python -B -m unittest discover -s plugins/k3d-kalibrators/tests -v
-python -B tools/build_wheel.py plugins/k3d-kalibrators
+# Right
+selected_tool = 1
+flow.send("select_tool", tool=selected_tool)
+assert flow.latest("state")["tool_index"] == selected_tool
 ~~~
 
-При правках общего кода запускайте оба набора тестов. Тесты Max Flowrate собирают общий collection wheel во временной папке и проверяют те же пути пакетов, что и Orca. Тесты загружают содержимое wheel и подставляют тестовый Orca API: проверяют расчёт, G-code, обработку профилей, переключение между страницами, переводы и комплектность HTML-ресурсов. Тесты точности сверяют расчёт с таблицей K3D, проверяют сохранение расстановки в 3MF, применение без проверочной печати и действия с историей. Для проверки интерфейса проверьте роутер и форму Max Flowrate, смену материала, синхронизацию ручных значений и оформление на обеих темах. Для проверки импорта достаточно открыть сгенерированный файл в Preview.
+## Project constraints
 
-### Сборка справки API
+- Keep calibrators independent in `plugins/<name>/`. Only the router and catalog combine them. Use relative imports and register new top-level modules in the [import layers](pyproject.toml). Share code in [common](plugins/common/k3d_common) when a second calibrator needs the same contract.
+- Keep calculations and G-code independent of Orca, UI and profile adapters. Pass host data explicitly to adapters and field schemas. Validate dynamic inputs at the boundary and use concrete types internally.
+- Ship one wheel with one catalog Pages capability and one slicing capability. Preserve registered names, public re-exports, saved settings and formats, route keys and **Space → K3D** navigation. Set visibility in [`VISIBLE_KEYS`](plugins/k3d-kalibrators/k3d_kalibrators/catalog.py).
+- Name quantities by meaning and unit. Distinguish path length, filament length, cross section and volume. Convert mm/s to mm/min at `G1 F` output. Explain non-obvious firmware commands in the adapter.
+- Map each profile field once. Document its source, scope and handling of zero and empty values. Keep units in the schema, use the field key for validation and match translation keys and placeholders across locales.
 
-Из корня orca-plugins на Windows. Нужен Python 3.11+.
+## K3D reference methodology
 
-~~~powershell
-python -m venv .venv-docs
-.\.venv-docs\Scripts\python.exe -m pip install -r docs/requirements.txt
-.\.venv-docs\Scripts\python.exe tools/build_docs.py
-~~~
+Follow the original [K3D methodology](https://github.com/dmitry-sorkin/k3d-site) when adding a calibrator, verifying an existing implementation or changing calibration logic. Compare results on identical, reproducible inputs. Unrelated changes need no upstream research.
 
-Откройте **build/api/index.html** из корня репозитория. pdoc берёт сигнатуры и английские docstring из собранного wheel и связывает классы, модули и параметры. Скрипт подставляет минимальный модуль orca для импорта классов страниц, поэтому запущенный слайсер не требуется. Зависимости документации устанавливаются только в виртуальное окружение.
+Site paths are relative to [docs/calibrations/](https://github.com/dmitry-sorkin/k3d-site/tree/main/docs/calibrations) in `k3d-site`. Retraction has a separate Go generator.
 
-## Сборка, установка и версии
+| Calibrator | Reference | What to verify |
+| --- | --- | --- |
+| Max Flowrate | [max_flowrate/main.go](https://github.com/dmitry-sorkin/k3d-site/blob/main/docs/calibrations/max_flowrate/main.go) | Flow steps, extrusion geometry, speeds and sample layout |
+| Pressure Advance | [la/main.go](https://github.com/dmitry-sorkin/k3d-site/blob/main/docs/calibrations/la/main.go) | Test modes, segment values, tower geometry and firmware commands |
+| Retraction | [retractions/](https://github.com/dmitry-sorkin/k3d-site/tree/main/docs/calibrations/retractions) and [k3d_rct/main.go](https://github.com/dmitry-sorkin/k3d_rct/blob/d3984b54db54f630d38a0166197a838319a7ce58/main.go) | Retraction sweeps, tower order and travel paths |
+| Accuracy | [accuracy/releases/](https://github.com/dmitry-sorkin/k3d-site/tree/main/docs/calibrations/accuracy/releases) | Workbook v3.0 (`Расчёт` sheet), corrections, predicted dimensions and model v8 |
 
-При пересборке основного плагина для проверки пользователем запускайте `.\tools\build_and_install_orca.ps1`. Команда собирает общий wheel и кладёт его в каталог `k3d_kalibrators` внутри `%APPDATA%\OrcaSlicer\orca_plugins`. Предыдущий wheel переносится в резервную папку; при закрытой Orca туда же переносится распакованный кэш. При открытой Orca новая сборка лежит на диске, а активная форма сохраняет свой черновик до перезагрузки плагина. Когда готовы переключиться, откройте контекстное меню k3d-kalibrators в менеджере плагинов и выберите **Очистить кэш и перезагрузить**. Если Orca запущена, оставляйте активную страницу с её черновиком до явной перезагрузки плагина.
+For each web calibrator, consult these files where available.
 
-Для сборки релиза и тестов используйте обычный `tools/build_wheel.py`. Просьба «собери плагин» по умолчанию означает сборку и установку: запускайте `.\tools\build_and_install_orca.ps1`, а не один `build_wheel.py`. Отдельно про сборку без установки говорится только явно.
+- `index.md` — methodology, usage and interpretation of results.
+- `calibrator.md` — form and available parameters.
+- `assets/js/lib.js` — browser behavior, input handling and presentation.
+- `main.go` — calculations, validation, geometry and G-code generation.
 
-Версия состоит из двух чисел X.Y. Первое число меняется только по явному запросу пользователя; второе увеличивается перед пушем только при изменениях в самих калибраторах. Изменения только в README и других сопроводительных материалах версию не увеличивают. Версия объявлена в `plugins/k3d-kalibrators/pyproject.toml` (`project.version`). Номер сборки вида `build-ДДММГГГГЧЧММ` формируется автоматически в `tools/build_wheel.py` и показывается в правом нижнем углу страницы Max Flowrate.
+Check [documented deviations](docs/ORCA_DIFFERENCES.md) first. Record intentional differences and their rationale there.
+
+**Exercise independent judgment.** References can contain errors or limitations. Report suspected defects to the user in this conversation with reproducible inputs, expected and actual behavior, supporting evidence and a proposed resolution. Never silently copy or fix a suspected defect. Report it externally only on explicit request.
+
+## Calibration behavior
+
+- Use one plan for tables and G-code. Pass `CalibrationSession.tool_index` to the snapshot reader. Reject unavailable tools with `error.tool`. On multi-tool printers, select `T{n}` before the first test move.
+- Manual bounds may only narrow the workspace. Preserve exclusions and check rounded moves with `MotionWriter`. Enforce the [tower wall limit](plugins/common/k3d_common/jobs.py) before planning Pressure Advance or Retraction paths, even for calculation alone.
+- Slicing wizards use the [shared pipeline](plugins/common/k3d_common/pipeline.py). Preserve the [registered class path](plugins/max-flowrate/max_flowrate/pipeline.py). Replace only model motion so Orca’s expanded start and end commands survive export.
+- For Accuracy, preserve unsaved overrides and placement in the 3MF copy. Check predictions with both K3D and rounded Orca values. Revalidate saved corrections before applying them.
+
+## Documentation and releases
+
+- Keep only the root [English](README.md) and [Russian](README.ru.md) READMEs. Keep calibrator formulas, units, limits and implementation details in `plugins/<name>/DEVELOPMENT.md`. Write code, comments, docstrings, commits and GitHub publications in English.
+- “Build the plugin” means [build and install](DEVELOPMENT.md#local-installation) unless the user requests a wheel only. Preserve active Orca drafts until the user reloads.
+- Use `X.Y` with an optional prerelease suffix in [`project.version`](plugins/k3d-kalibrators/pyproject.toml). Change `X` only on request. Increment `Y` before pushing calibrator changes. Skip version changes for docs or tooling alone.
+
+## Final checklist
+
+Do not mark work complete until all applicable items pass.
+
+- [ ] Each acceptance criterion has evidence from a test or observed result, including [K3D comparisons](#k3d-reference-methodology) where applicable.
+- [ ] Tests cover regressions, relevant boundaries and meaningful failures.
+- [ ] Every asserted input has one named source. Tests tolerate behavior-preserving refactors.
+- [ ] All [applicable checks](DEVELOPMENT.md#choose-checks) pass without weakening any gate.
+- [ ] Affected documentation and docstrings reflect the change.
+- [ ] The report separates simulated checks from native Orca results and identifies any unverified Orca behavior.

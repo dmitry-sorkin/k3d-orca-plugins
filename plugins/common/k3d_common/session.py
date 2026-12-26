@@ -1,15 +1,18 @@
 """Share a confirmed Orca snapshot and validated manual edits across calculator views."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from weakref import WeakSet
 
 from .build_info import BUILD_ID
 from .errors import CalibrationError
 from .forms import Field, parse_field
-from .profiles import OrcaSnapshot
 
 if TYPE_CHECKING:
-    from .calibrator import CalibrationController
+    from .profiles import OrcaSnapshot
+
+
+class SessionView(Protocol):
+    def post_message(self, message: dict[str, Any], /) -> None: ...
 
 
 class CalibrationSession:
@@ -28,16 +31,22 @@ class CalibrationSession:
         self.form_state: dict[str, Any] = {}
         self.draft: dict[str, bool | str] = {}
         self.draft_errors: dict[str, dict[str, Any]] = {}
-        self.views: WeakSet[CalibrationController] = WeakSet()
+        self.views: WeakSet[SessionView] = WeakSet()
 
-    def notify_other_views(self, origin: "CalibrationController", message: dict[str, Any]) -> None:
+    def notify_other_views(self, origin: SessionView, message: dict[str, Any]) -> None:
         """Send the state to other open WebViews, excluding the source of the edit."""
         for view in tuple(self.views):
             if view is not origin:
                 view.post_message(message)
 
-    def edit_draft(self, origin: "CalibrationController", action: str, key: object, value: object,
-                   edit_id: object = None) -> None:
+    def edit_draft(
+        self,
+        origin: SessionView,
+        action: str,
+        key: Any,
+        value: Any,
+        edit_id: Any = None,
+    ) -> None:
         """Store a raw input edit, remove a single override, or reset the draft.
 
         Keep the raw text, including incomplete values, and report errors
@@ -52,31 +61,38 @@ class CalibrationSession:
             if field is None:
                 return
             if value is None:
-                self.draft.pop(key, None)
-            elif field.kind == "boolean" and type(value) is bool:
-                self.draft[key] = value
-            elif field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000:
-                self.draft[key] = value
+                self.draft.pop(field.key, None)
+            elif (field.kind == "boolean" and type(value) is bool) or (
+                field.kind != "boolean" and isinstance(value, str) and len(value) <= 200000
+            ):
+                self.draft[field.key] = value
             else:
                 return
             self.draft_errors.pop(field.key, None)
             if value is not None:
                 try:
-                    self._validate_draft_value(field, value)
+                    parse_field(field, value)
                 except CalibrationError as error:
                     self.draft_errors[field.key] = {"key": error.key, "values": error.values}
             if type(edit_id) is int:
-                origin.post_message({"type": "draft_validation", "field": field.key, "edit_id": edit_id,
-                                     "error": self.draft_errors.get(field.key)})
-        self.notify_other_views(origin, {"type": "draft", "draft": dict(self.draft),
-                                         "draft_errors": dict(self.draft_errors)})
+                origin.post_message(
+                    {
+                        "type": "draft_validation",
+                        "field": field.key,
+                        "edit_id": edit_id,
+                        "error": self.draft_errors.get(field.key),
+                    },
+                )
+        self.notify_other_views(
+            origin,
+            {"type": "draft", "draft": dict(self.draft), "draft_errors": dict(self.draft_errors)},
+        )
 
-    @staticmethod
-    def _validate_draft_value(field: Field, raw: bool | str) -> None:
-        """Validate draft text with the same polygon decoding as final calculation."""
-        parse_field(field, raw)
-
-    def state_message(self, kind: str = "state", translation_loaded: bool = False) -> dict[str, Any]:
+    def state_message(
+        self,
+        kind: str = "state",
+        translation_loaded: bool = False,
+    ) -> dict[str, Any]:
         """Combine a confirmed snapshot with a copy of the current manual draft."""
         return self.form_state | {
             "type": kind,
