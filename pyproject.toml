@@ -30,7 +30,7 @@ audit = ["pip-audit", "zizmor"]
 [tool.pytest.ini_options]
 testpaths = ["plugins", "tests"]
 addopts = "--strict-markers --strict-config"
-pythonpath = ["tools"]
+pythonpath = [".", "tools"]
 
 [tool.ruff]
 target-version = "py310"

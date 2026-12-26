@@ -1,36 +1,17 @@
 """Check the splice that replaces sliced motion with the calibration body."""
 
 import importlib
-import runpy
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 from zipfile import ZipFile
 
 from typing_extensions import override
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-with (
-    tempfile.TemporaryDirectory() as test_root,
-    patch.dict(
-        sys.modules,
-        {
-            "orca": SimpleNamespace(
-                base=object,
-                plugin=lambda cls: cls,
-                pages=SimpleNamespace(PagesPluginCapabilityBase=object),
-                slicing=SimpleNamespace(SlicingPipelineCapabilityBase=object),
-            )
-        },
-    ),
-    patch.object(sys, "path", [test_root, *sys.path]),
-):
-    builder = runpy.run_path(str(PLUGIN_ROOT.parents[1] / "tools/build_wheel.py"))["build"]
-    with ZipFile(builder(PLUGIN_ROOT.parent / "k3d-kalibrators", Path(test_root))) as archive:
-        archive.extractall(test_root)
+from tools.plugin_fixture import installed_plugin
+
+with installed_plugin():
     from k3d_kalibrators.common.placeholder import box_triangles, write_placeholder
     from k3d_kalibrators.common.slicer import (
         EXECUTABLE_END,
@@ -191,26 +172,10 @@ class PipelineTests(unittest.TestCase):
         self.storage = tempfile.TemporaryDirectory()
         self.addCleanup(self.storage.cleanup)
         self.storage_path = Path(self.storage.name)
-        fake_orca = SimpleNamespace(
-            base=object,
-            plugin=lambda cls: cls,
-            pages=SimpleNamespace(PagesPluginCapabilityBase=object),
-            host=SimpleNamespace(plugin=SimpleNamespace(storage=lambda: str(self.storage_path))),
-            slicing=SimpleNamespace(
-                Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-                SlicingPipelineCapabilityBase=object,
-            ),
-            ExecutionResult=SimpleNamespace(success=lambda: "success"),
-        )
-        builder = runpy.run_path(str(PLUGIN_ROOT.parents[1] / "tools/build_wheel.py"))["build"]
-        with ZipFile(builder(PLUGIN_ROOT.parent / "k3d-kalibrators", self.storage_path)) as wheel:
-            wheel.extractall(self.storage_path)
-        with (
-            patch.dict(sys.modules, {"orca": fake_orca}),
-            patch.object(sys, "path", [str(self.storage_path), *sys.path]),
-        ):
-            sys.modules.pop("k3d_kalibrators.max_flowrate.pipeline", None)
-            self.pipeline_module = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
+        orca = self.enterContext(installed_plugin())
+        orca.host = SimpleNamespace(plugin=SimpleNamespace(storage=lambda: str(self.storage_path)))
+        orca.ExecutionResult = SimpleNamespace(success=lambda: "success")
+        self.pipeline_module = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
         self.pipeline = self.pipeline_module.MaxFlowratePipeline()
 
     def test_splices_the_pending_body_and_clears_it(self):

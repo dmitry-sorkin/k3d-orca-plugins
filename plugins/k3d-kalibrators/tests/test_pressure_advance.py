@@ -3,7 +3,6 @@
 import importlib
 import os
 import re
-import runpy
 import sys
 import tempfile
 import unittest
@@ -18,50 +17,27 @@ from zipfile import ZipFile
 
 from typing_extensions import override
 
+from tools.plugin_fixture import installed_plugin
+
 
 class PressureAdvanceTests(unittest.TestCase):
     @classmethod
     @override
     def setUpClass(cls):
-        plugin_directory = Path(__file__).resolve().parents[1]
-        builder = runpy.run_path(str(plugin_directory.parents[1] / "tools" / "build_wheel.py"))[
-            "build"
-        ]
-        installation = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(installation.cleanup)
-        extracted = Path(installation.name)
-        with ZipFile(builder(plugin_directory, extracted)) as archive:
-            archive.extractall(extracted)
-        fake_orca = SimpleNamespace(
-            base=object,
-            plugin=lambda cls: cls,
-            pages=SimpleNamespace(PagesPluginCapabilityBase=object),
-            slicing=SimpleNamespace(
-                SlicingPipelineCapabilityBase=object,
-                Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-            ),
+        cls.enterClassContext(installed_plugin())
+        cls.tower = importlib.import_module("k3d_kalibrators.pressure_advance.domain.calibration")
+        cls.renderer = importlib.import_module("k3d_kalibrators.pressure_advance.gcode.renderer")
+        cls.error = importlib.import_module("k3d_kalibrators.common.errors").CalibrationError
+        forms = importlib.import_module("k3d_kalibrators.common.forms")
+        parameters = importlib.import_module("k3d_kalibrators.pressure_advance.parameters")
+        cls.controller_module = importlib.import_module(
+            "k3d_kalibrators.pressure_advance.ui.controller"
         )
-        with (
-            patch.dict(sys.modules, {"orca": fake_orca}),
-            patch.object(sys, "path", [str(extracted), *sys.path]),
-        ):
-            cls.tower = importlib.import_module(
-                "k3d_kalibrators.pressure_advance.domain.calibration"
-            )
-            cls.renderer = importlib.import_module(
-                "k3d_kalibrators.pressure_advance.gcode.renderer"
-            )
-            cls.error = importlib.import_module("k3d_kalibrators.common.errors").CalibrationError
-            forms = importlib.import_module("k3d_kalibrators.common.forms")
-            parameters = importlib.import_module("k3d_kalibrators.pressure_advance.parameters")
-            cls.controller_module = importlib.import_module(
-                "k3d_kalibrators.pressure_advance.ui.controller"
-            )
-            cls.router = importlib.import_module("k3d_kalibrators.ui.router")
-            cls.pipeline = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
-            cls.placeholder = importlib.import_module("k3d_kalibrators.common.placeholder")
-            cls.forms = forms
-            cls.parameters = parameters
+        cls.router = importlib.import_module("k3d_kalibrators.ui.router")
+        cls.pipeline = importlib.import_module("k3d_kalibrators.max_flowrate.pipeline")
+        cls.placeholder = importlib.import_module("k3d_kalibrators.common.placeholder")
+        cls.forms = forms
+        cls.parameters = parameters
         profile = {
             "firmware": "klipper",
             "bed_polygon": ((0, 0), (220, 0), (220, 220), (0, 220)),

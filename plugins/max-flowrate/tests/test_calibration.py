@@ -59,7 +59,10 @@ try:
         )
         from k3d_kalibrators.max_flowrate.domain.errors import CalibrationError
         from k3d_kalibrators.max_flowrate.domain.geometry import Bed
-        from k3d_kalibrators.max_flowrate.gcode.renderer import generate_gcode, render_body
+        from k3d_kalibrators.max_flowrate.gcode.renderer import (
+            generate_gcode,
+            render_body,
+        )
         from k3d_kalibrators.max_flowrate.gcode.templates import render_template
         from k3d_kalibrators.max_flowrate.integration.orca_settings import (
             machine_gcode,

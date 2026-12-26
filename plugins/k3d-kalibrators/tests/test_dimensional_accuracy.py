@@ -1,8 +1,6 @@
 """Test workbook equivalence and safe Orca project round trips."""
 
 import json
-import runpy
-import sys
 from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
@@ -14,34 +12,17 @@ from zipfile import ZipFile
 
 from typing_extensions import override
 
+from tools.plugin_fixture import installed_plugin
+
 
 class AccuracyTests(TestCase):
     @classmethod
     @override
     def setUpClass(cls):
-        package = Path(__file__).resolve().parents[1]
-        build = runpy.run_path(str(package.parents[1] / "tools" / "build_wheel.py"))["build"]
-        installation = TemporaryDirectory()
-        cls.addClassCleanup(installation.cleanup)
-        path = Path(installation.name)
-        with ZipFile(build(package, path)) as archive:
-            archive.extractall(path)
-        orca = SimpleNamespace(
-            base=object,
-            plugin=lambda entry: entry,
-            pages=SimpleNamespace(PagesPluginCapabilityBase=object),
-            slicing=SimpleNamespace(
-                SlicingPipelineCapabilityBase=object,
-                Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
-            ),
-        )
-        with (
-            patch.dict(sys.modules, {"orca": orca}),
-            patch.object(sys, "path", [str(path), *sys.path]),
-        ):
-            cls.calc = import_module("k3d_kalibrators.accuracy.calculation")
-            cls.project = import_module("k3d_kalibrators.accuracy.integration.project")
-            cls.controller = import_module("k3d_kalibrators.accuracy.ui.controller")
+        cls.enterClassContext(installed_plugin())
+        cls.calc = import_module("k3d_kalibrators.accuracy.calculation")
+        cls.project = import_module("k3d_kalibrators.accuracy.integration.project")
+        cls.controller = import_module("k3d_kalibrators.accuracy.ui.controller")
 
     def test_contour_cancels_in_depth_and_beam_width_uses_the_other_axis(self):
         readings = {}

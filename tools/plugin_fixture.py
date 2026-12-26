@@ -9,7 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from build_wheel import build
+if __package__:
+    from .build_wheel import build
+else:
+    from build_wheel import build
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 """Location of the project sources and default documentation output."""
@@ -27,6 +30,7 @@ def installed_plugin() -> Generator[SimpleNamespace, None, None]:
         ExecutionResult=type("ExecutionResult", (), {}),
         pages=SimpleNamespace(PagesPluginCapabilityBase=type("PagesPluginCapabilityBase", (), {})),
         slicing=SimpleNamespace(
+            Step=SimpleNamespace(psGCodePostProcess="psGCodePostProcess"),
             SlicingPipelineContext=type("SlicingPipelineContext", (), {}),
             SlicingPipelineCapabilityBase=type("SlicingPipelineCapabilityBase", (), {}),
         ),
@@ -44,4 +48,7 @@ def installed_plugin() -> Generator[SimpleNamespace, None, None]:
             patch.dict(sys.modules, {"orca": orca}),
             patch.object(sys, "path", [str(installed), *sys.path]),
         ):
+            for module in list(sys.modules):
+                if module == "k3d_kalibrators" or module.startswith("k3d_kalibrators."):
+                    del sys.modules[module]
             yield orca
