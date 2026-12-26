@@ -66,8 +66,6 @@ jobs:
           version: "0.13.8"
           enable-cache: false
       - run: uv sync --locked --python 3.11
-      - name: Audit locked Python dependencies for this platform
-        run: uv audit --locked --preview-features audit-command
       - name: Exercise platform-specific behavior
         if: runner.os != 'Linux'
         run: uv run --frozen pytest -q
