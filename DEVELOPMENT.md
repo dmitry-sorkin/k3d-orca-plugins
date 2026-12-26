@@ -23,8 +23,9 @@ The commit stage checks staged files, whitespace, structured data, spelling, imp
 
 | Task | Command |
 | --- | --- |
+| Add missing multiline commas | `uv run --frozen ruff check --select COM812 --fix` |
 | Format Python | `uv run --frozen ruff format` |
-| Lint Python | `uv run --frozen ruff check` |
+| Lint Python | `uv run --frozen ruff check --extend-select COM812` |
 | Check wheel architecture | `uv run --frozen python tools/check_imports.py` |
 | Check types | `uv run --frozen python tools/check_types.py` |
 | Check imports, translations and local links | `uv run --frozen python tools/check_project.py` |
@@ -34,6 +35,8 @@ The commit stage checks staged files, whitespace, structured data, spelling, imp
 | Check WebView assets | `npm run lint` |
 | Exercise the packaged catalog | `npm run test:packaged` |
 | Build API documentation | `uv run --frozen python tools/build_docs.py` |
+
+Keep multi-item configuration arrays one item per line. In Python, a trailing comma tells Ruff to keep a call, import or collection expanded even when it fits on one line. Short coordinates can stay compact. Run the comma fix before formatting. The commit hook adds COM812 to the lint command so the formatter can run with its own compatible settings.
 
 Pytest collects the original unittest cases alongside the property and packaging tests. The coverage runner combines execution paths from every temporary wheel, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches. Complexipy caps cognitive complexity at 20 in the plugin and tools. Ruff limits cyclomatic complexity to 10.
 

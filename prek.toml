@@ -37,6 +37,8 @@ id = "ruff"
 name = "Lint Python"
 language = "system"
 entry = "uv run --frozen ruff check"
+# COM812 - require multiline trailing commas before Ruff can collapse short expressions.
+args = ["--extend-select=COM812"]
 types_or = [
     "python",
     "pyi",

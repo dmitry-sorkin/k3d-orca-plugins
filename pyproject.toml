@@ -63,6 +63,7 @@ docstring-code-format = true
 
 [tool.ruff.lint]
 allowed-confusables = ["–"]  # Localized numeric ranges use an en dash.
+# The lint hook also enables COM812 (missing-trailing-comma) only for ruff check.
 select = [
     "E4",      # pycodestyle - put imports at the top and on separate lines.
     "E7",      # pycodestyle - reject ambiguous names, comparisons and compound statements.
