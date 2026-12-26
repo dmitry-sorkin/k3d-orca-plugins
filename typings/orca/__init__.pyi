@@ -14,7 +14,12 @@ def register_capability(
     capability: type[pages.PagesPluginCapabilityBase | slicing.SlicingPipelineCapabilityBase],
 ) -> None: ...
 
+class PluginResult:
+    RecoverableError: PluginResult
+
 class ExecutionResult:
+    @staticmethod
+    def failure(status: PluginResult, message: str, data: str = ...) -> ExecutionResult: ...
     @staticmethod
     def success(message: str = ...) -> ExecutionResult: ...
 

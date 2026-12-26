@@ -28,7 +28,28 @@ At the high end of the flow range the planner may widen the tower to provide roo
 
 The renderer sets `M221` to 100% and applies the multiplier to deposited material in its E coordinates, preserving configured E-only retract and recovery moves.
 
-## Native PA preview after Slice plate
+## Bambu Lab
+
+The PA wizard recognizes Marlin-compatible Bambu Lab models from `printer_model`. A missing model falls back to the preset name. Renaming a preset keeps the model binding. The [Bambu adapter](pressure_advance/gcode/firmware.py) turns off part cooling with `M106 S0` and sends [Orca's linear PA command](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/libslic3r/GCodeWriter.cpp#L599-L607) `M900 K… L1000 M10` before the first wall of each segment. Standard PA, volumetric flow and acceleration are available. Smoothing time requires Klipper.
+
+The automatic flow range uses the nozzle, filament flow ratio and the selected filament's `filament_max_volumetric_speed`. An empty or zero limit keeps the usual 20 mm³/s upper bound. A positive limit can lower the upper bound and the standard fast speed. The planner adjusts the slow speed and lower bound to leave four distinct face flows with at least 20 mm/s contrast. The wizard compares the peak commanded wall flow on the four faces to the selected filament's positive limit in all three modes. For example, a 15–25 mm³/s sweep on Generic PLA with a 12 mm³/s limit can produce under-extrusion. The settings and review steps show a warning. Choose **Defaults** to reset the settings or **Prepare above limit** for an intentional override. Confirmation belongs to the displayed plan and its material limit. The export checker reports over-limit flow separately from structural errors.
+
+### Verify a sliced plate
+
+1. Start with an empty plate, a stock Bambu Lab 0.4 mm profile, Generic PLA and a 0.20 mm process. Put **K3D Kalibrators** last under **Process → Others → Slicing Pipeline Plugin**.
+2. On dual-tool printers, manually map the filament to the intended nozzle in Orca. Select that tool in **K3D Kalibrators → Pressure Advance**. A Bambu `T` command selects the zero-based filament slot. Orca's one-based `filament_map` determines the physical tool.
+3. Choose **Volumetric flow**, keep the other defaults, click **Next → Prepare slicing** and wait for **Slicing prepared**. Click **Slice plate** once. [OrcaSlicer 2.5.3 runs Bambu post-processing during slicing](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/slic3r/GUI/BackgroundSlicingProcess.cpp#L288-L300). The normal Preview should show a hollow tower with a raft. Stop if it shows the solid placeholder in the toolpath view. Orca reloads the moves and line offsets, so the thumbnail and total time and material estimates can still describe the placeholder.
+4. Export the sliced plate locally as G-code or a single-plate G-code 3MF. From the repository root, run the [read-only checker](../../tools/check_bambu_pa.py) with `python3 tools/check_bambu_pa.py "/path/to/plate.gcode.3mf"`. Expect 110 layers, 33 mm and 11 segments from K0 to K0.1 in steps of 0.01. The first PA change follows the raft. A successful slice consumes the preparation. Prepare a fresh test before slicing again.
+
+If the final printer, material, flow limit, nozzle, tool assignment or single labeled placeholder differs, the plugin rejects the slice and keeps the pending job. It also checks the original maximum layer height before replacing the motion because Orca has already expanded the machine end moves. Correct the assignment or reset and prepare again.
+
+After a reset or successful slice, the pipeline rejects a fresh slice of the labeled Bambu PA placeholder. Remove it and prepare another test on an empty plate. Keep object labels and the pipeline enabled so Orca passes the model identity to the plugin.
+
+### Confirm the printer applies K
+
+The file check verifies commands and placement. Firmware behavior requires a physical test. For a print on the matching printer, [disable automatic flow calibration](https://github.com/OrcaSlicer/OrcaSlicer/wiki/pressure_advance_calib) in the print dialog. Compare the speed transitions on the same face from bottom to top using the [K3D guide](https://k3d.tech/calibrations/la/). Repeat with a narrower range around the most even segment, keeping the filament, nozzle and temperatures fixed. If the segments look identical, leave the saved K unchanged and check the printer's calibration settings and firmware.
+
+## Separate PA preview for non-Bambu printers
 
 1. Start with an empty plate. Choose the printer, filament and process first, for example **Creality K1 SE 0.4 nozzle**, **Generic PLA** and **0.20mm Standard**.
 2. Under **Process → Others → Slicing Pipeline Plugin**, add **K3D Kalibrators** last. Open **K3D Kalibrators → Pressure Advance**.

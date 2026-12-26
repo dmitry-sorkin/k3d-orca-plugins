@@ -1,11 +1,12 @@
 """Print the planned K3D tower with explicit firmware and Preview metadata."""
 
 from ...common.extrusion import Bead
-from ...common.firmware import FIRMWARES, Klipper, pressure_advance_value
+from ...common.firmware import Klipper, pressure_advance_value
 from ...common.motion import FixedRetractionMotionWriter, layer_tags, motion_setup
 from ...common.templates import render_template
 from ...common.workspace import Workspace
 from ..domain.calibration import MAX_SEPARATOR_OFFSET_MM, Goal, Plan, Settings, rounded
+from .firmware import PA_FIRMWARES
 
 
 def header_lines(settings: Settings, plan: Plan) -> list[str]:
@@ -34,6 +35,7 @@ def render_body(
     plan: Plan,
     *,
     tool_index: int,
+    filament_index: int = 0,
     workspace: Workspace | None = None,
     tool_count: int = 1,
 ) -> str:
@@ -41,12 +43,14 @@ def render_body(
 
     The machine start and end G-code are left out on purpose. A job that Orca
     slices already carries the profile's own start and end blocks, and this
-    body replaces the sliced object motion between them.
+    body replaces the sliced object motion between them. Bambu tool selection
+    must use the same zero-based filament index as the placeholder.
     """
     return _render(
         settings,
         plan,
         tool_index=tool_index,
+        filament_index=filament_index,
         workspace=workspace,
         tool_count=tool_count,
         machine_code=False,
@@ -168,7 +172,7 @@ def _render(
     machine_code: bool = True,
 ) -> str:
     """Render the tower, with or without the profile's machine start and end code."""
-    firmware = FIRMWARES[settings.firmware]
+    firmware = PA_FIRMWARES[settings.firmware]
     lines = header_lines(settings, plan)
     if settings.klipper_object_definition:
         lines.extend(firmware.object_definition("K3D_PA", plan.envelope))
@@ -183,7 +187,10 @@ def _render(
                 flow_percent=settings.flow_percent,
             ),
         )
-    lines.extend(motion_setup(tool_index, tool_count, settings.relative_extrusion))
+    # Bambu remaps logical T numbers to filament slots during machine startup.
+    # A physical nozzle index here could select an unrelated AMS material.
+    selector = filament_index if settings.firmware == "bambu" else tool_index
+    lines.extend(motion_setup(selector, tool_count, settings.relative_extrusion))
     # M221 also affects E-only moves. Apply flow to deposition in the writer so
     # the requested retract and recovery distances reach the firmware unchanged.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
@@ -232,7 +239,7 @@ def generate_gcode(
     Machine start code homes and selects the tool. The first tower layer
     sets PA after the raft. Each separator layer emits the next PA before
     its perimeter and temporarily increases the wall width of the tower.
-    The body selects tool_index itself on a multi-tool printer.
+    Multi-tool selection uses the filament index on Bambu and the tool index elsewhere.
     """
     return _render(
         settings,
