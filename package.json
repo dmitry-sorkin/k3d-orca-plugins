@@ -4,6 +4,7 @@
   "scripts": {
     "lint": "eslint plugins tests && stylelint \"plugins/**/*.css\" && prettier --check \"plugins/**/*.{css,js,json}\" \"tests/**/*.mjs\"",
     "test": "node --test tests/webview.test.mjs",
+    "test:packaged": "uv run --frozen python tools/render_webview.py && npm test",
     "test:browser": "playwright test tests/layout.spec.mjs"
   },
   "devDependencies": {

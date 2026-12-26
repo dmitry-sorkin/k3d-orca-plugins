@@ -39,6 +39,7 @@ extend-exclude = ["build", "node_modules"]
 
 [tool.ruff.per-file-target-version]
 "tools/**/*.py" = "py311"
+"tools/smoke_plugin.py" = "py310"
 "**/tests/**/*.py" = "py311"
 "**/hatch_build.py" = "py311"
 
