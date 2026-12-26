@@ -31,14 +31,20 @@ def wizard(request: pytest.FixtureRequest) -> View[MaxFlowratePage | PressureAdv
 
 
 @pytest.mark.parametrize("step", ["plate", "pipeline"])
-@pytest.mark.parametrize("condition", ["ready", "blocked", "unavailable"])
+@pytest.mark.parametrize(
+    ("condition", "ready"),
+    [("ready", True), ("blocked", False), ("unavailable", False)],
+)
 def test_wizard_checks(
     wizard: View[MaxFlowratePage | PressureAdvancePage],
     host: Mock,
     profile: dict[str, Any],
     step: str,
     condition: str,
+    ready: bool,
 ) -> None:
+    token = 23
+    host_error = "busy"
     if condition == "blocked":
         if step == "plate":
             host.model.return_value.objects.return_value = [SimpleNamespace(name="part.3mf")]
@@ -46,15 +52,15 @@ def test_wizard_checks(
             profile["slicing_pipeline_plugin"] = ["Other step"]
     elif condition == "unavailable":
         source = host.model if step == "plate" else host.preset_bundle
-        source.side_effect = RuntimeError("busy")
-    reply = wizard.send(f"check_{step}", check_token=23)
+        source.side_effect = RuntimeError(host_error)
+    reply = wizard.send(f"check_{step}", check_token=token)
     assert reply["type"] == "wizard_check"
-    assert reply["check_token"] == 23
+    assert reply["check_token"] == token
     assert reply["step"] == step
-    assert reply["ok"] is (condition == "ready")
-    assert bool(reply["hint"]) == (condition != "ready")
+    assert reply["ok"] is ready
+    assert bool(reply["hint"]) is not ready
     if condition == "unavailable":
-        assert "busy" in reply["hint"]
+        assert host_error in reply["hint"]
 
 
 @pytest.fixture
@@ -64,14 +70,15 @@ def pa_view() -> View[PressureAdvancePage]:
     return view
 
 
-def test_pa_profile(pa_view: View[PressureAdvancePage]) -> None:
+def test_pa_profile(pa_view: View[PressureAdvancePage], profile: dict[str, Any]) -> None:
     state = pa_view.latest("state")
     assert "Pressure Advance" in state["catalog"]["title"]
     values = state["values"]
-    assert values["nozzle_temperature_c"][0] == 210
+    assert values["nozzle_temperature_c"][0] == profile["nozzle_temperature_initial_layer"][0]
     assert values["acceleration_mm_s2"] == [3000, "outer_wall_acceleration"]
     assert values["flow_percent"] == [98, "filament_flow_ratio"]
-    assert values["fan_percent"] == [75, "fan_max_speed"]
+    fan_key = "fan_max_speed"
+    assert values["fan_percent"] == [profile[fan_key][0], fan_key]
 
 
 @pytest.mark.parametrize("step", ["plate", "pipeline"])
@@ -164,13 +171,17 @@ def test_pa_placeholder_height(
     assert placeholder_height(path) == pytest.approx(height, abs=5e-8)
 
 
+FLOW_START, FLOW_END = 10, 20
+ACCELERATION = "acceleration"
+
+
 @pytest.mark.parametrize(
     ("goal", "extra", "expected"),
     [
         ("none", [], ["0.04"]),
         ("smooth_time", [], ["0.02, 0.03, 0.04, 0.05"]),
-        ("acceleration", ["acceleration"], ["0.04", "1000, 4000, 7000, 10000"]),
-        ("flow", ["goal_flow"], ["0.04", "10, 13.333, 16.667, 20"]),
+        (ACCELERATION, [ACCELERATION], ["0.04", "1000, 4000, 7000, 10000"]),
+        ("flow", ["goal_flow"], ["0.04", f"{FLOW_START}, 13.333, 16.667, {FLOW_END}"]),
     ],
 )
 def test_pa_result_columns(
@@ -181,7 +192,7 @@ def test_pa_result_columns(
 ) -> None:
     overrides = {"goal": goal, "bed_temperature_c": 60}
     if goal == "flow":
-        overrides.update(flow_start_mm3_s=10, flow_end_mm3_s=20)
+        overrides.update(flow_start_mm3_s=FLOW_START, flow_end_mm3_s=FLOW_END)
     result = pa_view.send("inspect", webview_locale="ru-RU", overrides=overrides)
     assert result["columns"] == ["segment", "pa", "smooth_time", *extra, "height"]
     assert result["rows"][0][2:-1] == expected
@@ -193,10 +204,11 @@ def test_pa_result_columns(
 
 
 def test_pa_reachable_speed(pa_view: View[PressureAdvancePage], profile: dict[str, Any]) -> None:
-    profile["machine_max_speed_x"] = [90, 30]
+    x_limit = 90
+    profile["machine_max_speed_x"] = [x_limit, 30]
     result = pa_view.send("inspect", webview_locale="ru-RU", overrides={"bed_temperature_c": 60})
     assert result["secondary"]["columns"][-1] == "reachable_speed"
-    assert [face[-1] for face in result["secondary"]["rows"]] == [90, 100, 90, 100]
+    assert [face[-1] for face in result["secondary"]["rows"]] == [x_limit, 100, x_limit, 100]
     assert any("расчётного пика" in note for note in result["notes"])
 
 
@@ -210,10 +222,13 @@ def model(path: Path, slot: int = 1) -> SimpleNamespace:
     )
 
 
+AUTOMATIC_VERSION = "2.5.3"
+
+
 @pytest.fixture
 def mac_import(host: Mock, monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(sys, "platform", "darwin")
-    host.app_info.return_value = {"mode": "editor", "version": "2.5.3"}
+    host.app_info.return_value = {"mode": "editor", "version": AUTOMATIC_VERSION}
     send = Mock()
     monkeypatch.setattr(preview, "_send_macos_message", send)
     monkeypatch.setattr(
@@ -224,7 +239,7 @@ def mac_import(host: Mock, monkeypatch: pytest.MonkeyPatch) -> Mock:
     return send
 
 
-@pytest.mark.parametrize("version", ["2.5.3", "2.5.2"], ids=["automatic", "manual"])
+@pytest.mark.parametrize("version", [AUTOMATIC_VERSION, "2.5.2"], ids=["automatic", "manual"])
 def test_matching_import_arms_original_plan_once(
     prepared: Path,
     pa_view: View[PressureAdvancePage],
@@ -240,7 +255,7 @@ def test_matching_import_arms_original_plan_once(
     assert path.read_bytes() == body
     pa_view.send("reset_preparation")
     pa_view.page.on_message(GENERATION)
-    if version == "2.5.3":
+    if version == AUTOMATIC_VERSION:
         mac_import.assert_called_once_with(preview.orca_argument_list("OrcaSlicer", str(prepared)))
     else:
         mac_import.assert_not_called()
@@ -249,7 +264,7 @@ def test_matching_import_arms_original_plan_once(
     assert not path.exists()
     pa_view.page.on_message(GENERATION)
     assert pa_view.last["type"] == "errors"
-    assert mac_import.call_count == int(version == "2.5.3")
+    assert mac_import.call_count == int(version == AUTOMATIC_VERSION)
     host.model.return_value.objects.return_value = [model(prepared)]
     pa_view.page.on_lifecycle_event(orca.LifecycleEvent.ObjectAdded, None)
     assert pa_view.last["type"] == "wizard_done"

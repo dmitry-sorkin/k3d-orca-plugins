@@ -11,6 +11,11 @@ from k3d_kalibrators.retraction.gcode import renderer as retract_renderer
 _Settings = TypeVar("_Settings", pressure.Settings, retract.Settings)
 
 
+def invalid_setting(field: str, value: float, **other: float) -> tuple[dict[str, float], str]:
+    """Pair a bad input with the field that should report the error."""
+    return ({field: value, **other}, field)
+
+
 class TowerCase(CalibrationInputs[_Settings]):
     def render(self, settings: pressure.Settings | retract.Settings, *, tool_count: int = 1) -> str:
         if isinstance(settings, pressure.Settings):

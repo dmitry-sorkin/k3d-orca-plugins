@@ -23,6 +23,7 @@ from k3d_kalibrators.ui.router import CalibratorsPage
 from plugin_fixture import View
 
 RU = "ru-RU"
+FLOW_KEY = "max-flowrate"
 
 
 class Catalog(View[CalibratorsPage]):
@@ -85,7 +86,7 @@ def test_catalog_choices_and_releases(catalog: Catalog) -> None:
     assert choices["type"] == "choices"
     assert [(item["key"], item["hidden"]) for item in choices["items"]] == [
         ("pressure-advance", False),
-        ("max-flowrate", False),
+        (FLOW_KEY, False),
         ("retraction", True),
         ("accuracy", True),
     ]
@@ -93,14 +94,15 @@ def test_catalog_choices_and_releases(catalog: Catalog) -> None:
     assert choices["strings"]["title"] == "K3D Kalibrators"
     assert choices["strings"]["update.available"] == "Есть обновление"
     assert choices["version"] == version
-    assert choices["releases_url"] == "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases"
+    releases_url = "https://github.com/dmitry-sorkin/k3d-orca-plugins/releases"
+    assert choices["releases_url"] == releases_url
     assert (
         choices["releases_api"]
         == "https://api.github.com/repos/dmitry-sorkin/k3d-orca-plugins/releases?per_page=100"
     )
     with patch("webbrowser.open_new_tab", return_value=True) as opened:
         catalog.page.on_message({"type": "open_releases"})
-    opened.assert_called_once_with(choices["releases_url"])
+    opened.assert_called_once_with(releases_url)
 
 
 def test_accuracy_language() -> None:
@@ -114,7 +116,7 @@ def test_accuracy_language() -> None:
     ("key", "page_type", "article", "field", "value"),
     [
         ("pressure-advance", PressureAdvancePage, "la", "goal", "flow"),
-        ("max-flowrate", MaxFlowratePage, "max_flowrate", "nozzle_temperature_c", "215"),
+        (FLOW_KEY, MaxFlowratePage, "max_flowrate", "nozzle_temperature_c", "215"),
         ("retraction", RetractionPage, "retractions", "retract_length_top_mm", "0"),
     ],
 )
@@ -130,7 +132,8 @@ def test_routes_share_drafts_and_use_fixed_methodology_links(
     route = catalog.open(key)
     state = catalog.route(route, "resume", webview_locale=RU)
     assert state["type"] == "state"
-    assert state["methodology_url"] == f"https://k3d.tech/calibrations/{article}/"
+    article_url = f"https://k3d.tech/calibrations/{article}/"
+    assert state["methodology_url"] == article_url
     with patch("webbrowser.open_new_tab", return_value=True) as opened:
         catalog.page.on_message(
             {
@@ -139,7 +142,7 @@ def test_routes_share_drafts_and_use_fixed_methodology_links(
                 "payload": {"type": "open_methodology", "url": "https://example.com"},
             },
         )
-    opened.assert_called_once_with(state["methodology_url"])
+    opened.assert_called_once_with(article_url)
     catalog.page.on_message(
         {
             "type": "route_message",
@@ -155,14 +158,15 @@ def test_routes_share_drafts_and_use_fixed_methodology_links(
 def test_retraction_keeps_zero_override(catalog: Catalog) -> None:
     route = catalog.open("retraction")
     catalog.route(route, "resume", webview_locale=RU)
+    top_length_mm = 0
     results = catalog.route(
         route,
         "inspect",
         webview_locale=RU,
-        overrides={"bed_temperature_c": 60, "retract_length_top_mm": "0"},
+        overrides={"bed_temperature_c": 60, "retract_length_top_mm": str(top_length_mm)},
     )
     assert results["columns"] == ["segment", "z", "retract_length", "retract_speed"]
-    assert results["rows"][-1] == [10, 27.25, 0, 30]
+    assert results["rows"][-1] == [10, 27.25, top_length_mm, 30]
 
 
 @pytest.mark.parametrize("reload_catalog", [False, True], ids=["inactive", "stale"])
@@ -170,14 +174,14 @@ def test_hidden_and_stale_routes_cannot_refresh_or_edit_the_draft(
     catalog: Catalog,
     reload_catalog: bool,
 ) -> None:
-    route = catalog.open("max-flowrate")
+    route = catalog.open(FLOW_KEY)
     catalog.route(route, "refresh")
     flow = View(MaxFlowratePage())
     flow.send("resume")
     catalog.open("accuracy")
     if reload_catalog:
         catalog.send("ready", locale=RU)
-        assert catalog.open("max-flowrate") != route
+        assert catalog.open(FLOW_KEY) != route
     field = "nozzle_temperature_c"
     count = len(catalog.messages)
     for payload in (
@@ -191,16 +195,17 @@ def test_hidden_and_stale_routes_cannot_refresh_or_edit_the_draft(
 
 
 def test_inactive_route_receives_shared_drafts_only_until_reload(catalog: Catalog) -> None:
-    route = catalog.open("max-flowrate")
+    route = catalog.open(FLOW_KEY)
     catalog.route(route, "refresh")
     flow = View(MaxFlowratePage())
     flow.send("resume")
     catalog.open("pressure-advance")
-    draft = {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "245"}
+    field, temperature = "nozzle_temperature_c", "245"
+    draft = {"type": "edit_draft", "key": field, "value": temperature}
     flow.page.on_message(draft)
     assert catalog.last["route_id"] == route
-    assert catalog.last["payload"]["draft"] == {"nozzle_temperature_c": "245"}
-    assert catalog.open("max-flowrate") == route
+    assert catalog.last["payload"]["draft"] == {field: temperature}
+    assert catalog.open(FLOW_KEY) == route
     catalog.send("ready", locale=RU)
     count = len(catalog.messages)
     flow.page.on_message({**draft, "value": "260"})
@@ -209,33 +214,38 @@ def test_inactive_route_receives_shared_drafts_only_until_reload(catalog: Catalo
 
 def test_flow_refresh_keeps_manual_draft(
     catalog: Catalog,
+    host: Mock,
     profile: dict[str, Any],
 ) -> None:
+    printer = host.preset_bundle.return_value.current_printer_preset.return_value.name
+    initial_temperature = profile["nozzle_temperature_initial_layer"][0]
+    field, manual_temperature = "nozzle_temperature_c", "215"
+    new_temperature = 240
     flow = View(MaxFlowratePage())
-    route = catalog.open("max-flowrate")
+    route = catalog.open(FLOW_KEY)
     state = catalog.route(route, "refresh", webview_locale=RU)
     assert state["type"] == "state"
-    assert state["profile"][0] == "Test Printer"
+    assert state["profile"][0] == printer
     assert state["firmwares"] == ["marlin", "klipper", "rrf"]
-    draft = {"nozzle_temperature_c": "215"}
+    draft = {field: manual_temperature}
     flow.send("resume", webview_locale=RU)
     catalog.page.on_message(
         {
             "type": "route_message",
             "route_id": route,
-            "payload": {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "215"},
+            "payload": {"type": "edit_draft", "key": field, "value": manual_temperature},
         },
     )
-    profile["nozzle_temperature_initial_layer"] = [240]
+    profile["nozzle_temperature_initial_layer"] = [new_temperature]
     check = flow.send("resume", webview_locale=RU)
-    assert flow.latest("state")["values"]["nozzle_temperature_c"][0] == 210
+    assert flow.latest("state")["values"][field][0] == initial_temperature
     assert flow.latest("state")["draft"] == draft
     assert check["type"] == "settings_check"
     assert check["revision"] != state["settings_revision"]
     flow.send("refresh", webview_locale=RU)
     updated = catalog.last["payload"]
     assert updated["type"] == "shared_state"
-    assert updated["values"]["nozzle_temperature_c"][0] == 240
+    assert updated["values"][field][0] == new_temperature
     assert updated["draft"] == draft
     assert (
         catalog.route(route, "check_settings", base_revision=updated["settings_revision"])["type"]
@@ -248,16 +258,17 @@ def test_translation_and_language_updates_reach_other_views(
     storage: Path,
 ) -> None:
     flow = View(MaxFlowratePage())
-    route = catalog.open("max-flowrate")
+    route = catalog.open(FLOW_KEY)
     catalog.route(route, "refresh", webview_locale=RU)
     flow.send("resume", webview_locale=RU)
-    custom = {"locale": "ru", "strings": {"title": "Проверка перевода"}}
+    locale, title = "ru", "Проверка перевода"
+    custom = {"locale": locale, "strings": {"title": title}}
     catalog.route(route, "translation", text=json.dumps(custom))
-    assert flow.last["catalog"]["title"] == "Проверка перевода"
+    assert flow.last["catalog"]["title"] == title
     path = storage / "language.json"
     assert json.loads(path.read_text(encoding="utf-8")) == {
-        "language": "ru",
-        "custom": {"ru": custom["strings"]},
+        "language": locale,
+        "custom": {locale: custom["strings"]},
     }
     flow.send("clear_translations", webview_locale=RU)
     assert (
@@ -267,10 +278,11 @@ def test_translation_and_language_updates_reach_other_views(
     for view in others:
         view.send("ready" if isinstance(view.page, AccuracyPage) else "resume", webview_locale=RU)
         view.messages.clear()
-    flow.send("language", language="en", webview_locale=RU)
-    assert json.loads(path.read_text(encoding="utf-8"))["language"] == "en"
+    language = "en"
+    flow.send("language", language=language, webview_locale=RU)
+    assert json.loads(path.read_text(encoding="utf-8"))["language"] == language
     for view in others:
-        assert view.latest("state")["language"] == "en"
+        assert view.latest("state")["language"] == language
 
 
 @pytest.mark.parametrize(
@@ -311,18 +323,19 @@ def test_draft_validation_synchronizes_views(
     error: dict[str, Any],
 ) -> None:
     flow = View(MaxFlowratePage())
-    catalog.route(catalog.open("max-flowrate"), "refresh", webview_locale=RU)
+    catalog.route(catalog.open(FLOW_KEY), "refresh", webview_locale=RU)
     flow.send("resume", webview_locale=RU)
-    assert flow.send("edit_draft", key=field, value=invalid, edit_id=1) == {
+    edit_id = 1
+    assert flow.send("edit_draft", key=field, value=invalid, edit_id=edit_id) == {
         "type": "draft_validation",
         "field": field,
-        "edit_id": 1,
+        "edit_id": edit_id,
         "error": error,
     }
     assert catalog.last["payload"]["draft_errors"] == {field: error}
     flow.send("resume", webview_locale=RU)
     assert flow.latest("state")["draft_errors"] == {field: error}
-    assert flow.send("edit_draft", key=field, value=valid, edit_id=2)["error"] is None
+    assert flow.send("edit_draft", key=field, value=valid, edit_id=edit_id + 1)["error"] is None
     assert catalog.last["payload"]["draft_errors"] == {}
     flow.page.on_message({"type": "clear_draft"})
     assert catalog.last["payload"] == {"type": "draft", "draft": {}, "draft_errors": {}}
@@ -338,6 +351,9 @@ def test_accuracy_notifications_follow_applied_run_across_views(
     lifecycle = orca.LifecycleEvent
     accuracy_page = AccuracyPage()
     host.app_info.return_value = {"language": "en_US"}
+    bundle = host.preset_bundle.return_value
+    scale_x, scale_y = 1.02, 1.03
+    notice = "поправки отличаются"
     state = catalog.route(
         catalog.open("accuracy"),
         "language",
@@ -351,17 +367,17 @@ def test_accuracy_notifications_follow_applied_run_across_views(
         "verified": False,
         "applied": False,
         "profile": {
-            "printer": "Test Printer",
-            "filament": "Test Filament",
+            "printer": bundle.current_printer_preset.return_value.name,
+            "filament": bundle.current_filament_preset_names.return_value[0],
             "nozzle": 0.4,
             "tool": 1,
         },
         "baseline_contour": 0.0,
         "before": {item["code"]: item["nominal_mm"] for item in state["dimensions"]},
-        "correction": {"scale_x": 1.02, "scale_y": 1.03, "contour_mm": 0.0},
+        "correction": {"scale_x": scale_x, "scale_y": scale_y, "contour_mm": 0.0},
     }
     run_storage.save_run(run)
-    router.on_message({"type": "open", "key": "max-flowrate"})
+    router.on_message({"type": "open", "key": FLOW_KEY})
     instance = SimpleNamespace(
         printable=True,
         id=lambda: 1,
@@ -383,12 +399,11 @@ def test_accuracy_notifications_follow_applied_run_across_views(
     router.on_lifecycle_event(lifecycle.SliceStarted, None)
     notify.assert_not_called()
     router.on_lifecycle_event(lifecycle.ObjectTransformed, None)
-    assert (
-        "поправки отличаются" in notify.call_args.args[1]
-    )  # Enabling the tab must not duplicate a notification from the same edit.
+    assert notice in notify.call_args.args[1]
+    # Enabling the tab must not duplicate a notification from the same edit.
     accuracy_page.on_lifecycle_event(lifecycle.ObjectTransformed, None)
     notify.assert_called_once()
-    instance.scaling_factor.return_value = (1.02, 1.03, 1)
+    instance.scaling_factor.return_value = (scale_x, scale_y, 1)
     accuracy_page.on_lifecycle_event(lifecycle.ObjectTransformed, None)
     notify.assert_called_once()
     accuracy_page.on_message(
@@ -398,8 +413,8 @@ def test_accuracy_notifications_follow_applied_run_across_views(
     instance.scaling_factor.return_value = (1, 1, 1)
     accuracy_page.on_lifecycle_event(lifecycle.ObjectTransformed, None)
     assert notify.call_count == 2
-    assert "поправки отличаются" in notify.call_args.args[1]
-    check_renamed_project(router, host, instance, run_storage)
+    assert notice in notify.call_args.args[1]
+    check_renamed_project(router, host, instance, run_storage, scale_x, scale_y)
 
 
 def check_renamed_project(
@@ -407,6 +422,8 @@ def check_renamed_project(
     host: Mock,
     instance: SimpleNamespace,
     run_storage: AccuracyStorage,
+    scale_x: float,
+    scale_y: float,
 ) -> None:
     model_objects = host.model.return_value.objects.return_value
     notify = host.ui.push_notification
@@ -415,9 +432,10 @@ def check_renamed_project(
     # The renamed file is recognized by the embedded marker.
     marker = "b" * 32
     rotated = Mock(return_value=(0, 0, 0))
-    instance.offset = lambda: (10, 20, 15)
+    offset = (10, 20, 15)
+    instance.offset = lambda: offset
     instance.rotation = rotated
-    instance.scaling_factor.return_value = (1.02, 1.03, 2)
+    instance.scaling_factor.return_value = (scale_x, scale_y, 2)
     model_objects[0].config_value = {"extruder": 2}.get
     model_objects[0].volumes = lambda: [
         SimpleNamespace(config_value=Mock(return_value=1)),
@@ -427,8 +445,8 @@ def check_renamed_project(
         {
             "entries": [
                 {
-                    "name": "Cube",
-                    "transform": [1.02, 0, 0, 0, 1.03, 0, 0, 0, 1, 10, 20, 15],
+                    "name": model_objects[0].name,
+                    "transform": [scale_x, 0, 0, 0, scale_y, 0, 0, 0, 1, *offset],
                     "contour": 0,
                 },
             ],

@@ -12,7 +12,7 @@ from k3d_kalibrators.retraction.domain import calibration as tower
 from k3d_kalibrators.retraction.integration import orca_settings as integration
 from k3d_kalibrators.retraction.ui.controller import CATALOGS
 
-from tests.tower_case import TowerCase
+from tests.tower_case import TowerCase, invalid_setting
 
 
 @pytest.mark.parametrize(
@@ -33,7 +33,7 @@ def test_web_rafts_and_tower_order(
     assert plan.layers_per_segment == 12
     walls = list(plan.wall_layers(settings))
     assert len(walls) == 119
-    assert [layer.tower_paths[0][0][0][0] > 117.5 for layer in walls[:4]] == order
+    assert [layer.tower_paths[0][0][0][0] > 117.5 for layer in walls[: len(order)]] == order
     first_tower = plan.right_tower if settings.hard_mode else plan.left_tower
     assert walls[11].tower_paths[0] == first_tower.separator_perimeters
     assert walls[11].z_mm == 3.25
@@ -44,38 +44,40 @@ def test_web_rafts_and_tower_order(
 def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(
     retraction: TowerCase[tower.Settings],
 ) -> None:
+    minimum_mm, maximum_mm = 0, 1
+    slow_mm_s, fast_mm_s = 20, 40
     settings = replace(
         retraction.settings,
         relative_extrusion=True,
         segment_count=3,
-        retract_length_bottom_mm=1,
-        retract_length_top_mm=0,
-        retract_speed_bottom_mm_s=20,
-        retract_speed_top_mm_s=40,
+        retract_length_bottom_mm=maximum_mm,
+        retract_length_top_mm=minimum_mm,
+        retract_speed_bottom_mm_s=slow_mm_s,
+        retract_speed_top_mm_s=fast_mm_s,
     )
     plan = tower.make_plan(settings, retraction.bed)
     assert [(row.retract_length_mm, row.retract_speed_mm_s) for row in plan.segments] == [
-        (1, 20),
+        (maximum_mm, slow_mm_s),
         (0.5, 30),
-        (0, 40),
+        (minimum_mm, fast_mm_s),
     ]
     gcode = retraction.render(settings)
-    assert "G1 E-1.00000 F1200.000" in gcode
+    assert f"G1 E-{maximum_mm:.5f} F1200.000" in gcode
     assert "G1 E0.50000 F1800.000" in gcode
     assert not re.search(r"^G1 E", gcode.split("; Z_HEIGHT: 6.250")[1], re.MULTILINE)
     increasing = tower.make_plan(
         replace(
             settings,
-            retract_length_bottom_mm=0,
-            retract_length_top_mm=1,
-            retract_speed_top_mm_s=20,
+            retract_length_bottom_mm=minimum_mm,
+            retract_length_top_mm=maximum_mm,
+            retract_speed_top_mm_s=slow_mm_s,
         ),
         retraction.bed,
     )
     assert [(row.retract_length_mm, row.retract_speed_mm_s) for row in increasing.segments] == [
-        (0, 20),
-        (0.5, 20),
-        (1, 20),
+        (minimum_mm, slow_mm_s),
+        (0.5, slow_mm_s),
+        (maximum_mm, slow_mm_s),
     ]
 
 
@@ -91,9 +93,9 @@ def test_wide_wall_transition_is_a_travel(
 @pytest.mark.parametrize(
     ("firmware", "command"),
     [
-        ("klipper", "SET_PRESSURE_ADVANCE ADVANCE=0.05"),
-        ("marlin", "M900 K0.05"),
-        ("rrf", "M572 D0 S0.05"),
+        ("klipper", "SET_PRESSURE_ADVANCE ADVANCE="),
+        ("marlin", "M900 K"),
+        ("rrf", "M572 D0 S"),
     ],
 )
 def test_constant_pressure_advance_emitted_once(
@@ -101,13 +103,14 @@ def test_constant_pressure_advance_emitted_once(
     firmware: str,
     command: str,
 ) -> None:
+    pressure_advance = 0.05
     settings = replace(
         retraction.settings,
         start_gcode="G28\n$LA",
-        pressure_advance=0.05,
+        pressure_advance=pressure_advance,
         firmware=firmware,
     )
-    assert retraction.render(settings).splitlines().count(command) == 1
+    assert retraction.render(settings).splitlines().count(f"{command}{pressure_advance}") == 1
 
 
 def test_optional_pressure_advance(
@@ -118,44 +121,51 @@ def test_optional_pressure_advance(
 
 
 def test_profile_overrides(host: Mock) -> None:
+    chosen_tool, mapped_tool = 0, 1
+    speeds = [20, 30]
+    length_key = "filament_retraction_length"
+    speed_key = "retraction_speed"
+    width_key = "line_width"
+    pa_key = "pressure_advance"
+    length_mm = 0
+    line_width_mm = 0.62
+    pressure_advance = 0.07
     settings_map = {
         "nozzle_diameter": [0.4, 0.6],
-        "filament_map": [2],
+        "filament_map": [mapped_tool + 1],
         "retraction_length": [1.1, 1.4],
-        "retraction_speed": [20, 30],
-        "filament_retraction_length": "0",
+        speed_key: speeds.copy(),
+        length_key: str(length_mm),
         "filament_retraction_speed": "nil",
         "outer_wall_line_width": "110%",
         "initial_layer_line_width": 0,
-        "line_width": 0.62,
+        width_key: line_width_mm,
         "enable_pressure_advance": [True],
-        "pressure_advance": [0.07],
+        pa_key: [pressure_advance],
     }
     bundle = host.preset_bundle.return_value
     bundle.current_filament_preset_names.return_value = ["PETG"]
     bundle.full_config_value.side_effect = settings_map.get
     snapshot = integration.read_retraction_snapshot(bundle)
-    assert snapshot.values["retract_length_bottom_mm"] == (0, "filament_retraction_length")
-    assert snapshot.values["first_layer_line_width_mm"] == (0.62, "line_width")
+    assert snapshot.values["retract_length_bottom_mm"] == (length_mm, length_key)
+    assert snapshot.values["first_layer_line_width_mm"] == (line_width_mm, width_key)
     assert snapshot.values["outer_wall_line_width_mm"][0] == pytest.approx(0.66, abs=5e-8)
-    assert snapshot.values["pressure_advance"] == (0.07, "pressure_advance")
+    assert snapshot.values[pa_key] == (pressure_advance, pa_key)
 
-    # The tool chosen on the page decides which retraction vector is read:
-    # filament_map maps the slot to T1 here, the explicit choice is T0.
-    assert snapshot.tool_index == 1
-    assert snapshot.values["retract_speed_top_mm_s"] == (30, "retraction_speed")
-    chosen = integration.read_retraction_snapshot(bundle, tool_index=0)
-    assert chosen.tool_index == 0
-    assert chosen.values["retract_speed_top_mm_s"] == (20, "retraction_speed")
+    assert snapshot.tool_index == mapped_tool
+    assert snapshot.values["retract_speed_top_mm_s"] == (speeds[mapped_tool], speed_key)
+    chosen = integration.read_retraction_snapshot(bundle, tool_index=chosen_tool)
+    assert chosen.tool_index == chosen_tool
+    assert chosen.values["retract_speed_top_mm_s"] == (speeds[chosen_tool], speed_key)
 
 
 @pytest.mark.parametrize(
     ("changes", "field"),
     [
-        ({"z_offset_mm": -0.25}, "z_offset_mm"),
-        ({"layer_height_mm": 0.31}, "layer_height_mm"),
-        ({"segment_height_mm": 0.5, "layer_height_mm": 0.3}, "segment_height_mm"),
-        ({"tower_spacing_mm": 210}, "tower_spacing_mm"),
+        invalid_setting("z_offset_mm", -0.25),
+        invalid_setting("layer_height_mm", 0.31),
+        invalid_setting("segment_height_mm", 0.5, layer_height_mm=0.3),
+        invalid_setting("tower_spacing_mm", 210),
         ({"printable_height_mm": 29}, "segment_count"),
     ],
 )

@@ -18,9 +18,18 @@ from plugin_fixture import View
 
 pytestmark = pytest.mark.usefixtures("profile")
 
+BED_TEMPERATURE_C = 60
+START = f"PRINT_START BED={BED_TEMPERATURE_C}\r\n".encode()
+END = b"PRINT_END\r\n"
+MODEL_MOVE = b"G1 X123\r\n"
 ORIGINAL = (
-    b"; EXECUTABLE_BLOCK_START\r\nPRINT_START BED=60\r\n;LAYER_CHANGE\r\n"
-    b"G1 X123\r\n;TYPE:Custom\r\nPRINT_END\r\n; EXECUTABLE_BLOCK_END\r\n"
+    b"; EXECUTABLE_BLOCK_START\r\n"
+    + START
+    + b";LAYER_CHANGE\r\n"
+    + MODEL_MOVE
+    + b";TYPE:Custom\r\n"
+    + END
+    + b"; EXECUTABLE_BLOCK_END\r\n"
 )
 
 
@@ -42,22 +51,23 @@ class Preview(View[CalibratorsPage]):
             result = self.send(
                 "route_message",
                 route_id=route["route_id"],
-                payload={"type": "generate", "overrides": {"bed_temperature_c": 60}},
+                payload={"type": "generate", "overrides": {"bed_temperature_c": BED_TEMPERATURE_C}},
             )["payload"]
         assert result["type"] == "wizard_done"
         path = Path(result["path"])
         obj = SimpleNamespace(name=path.name, input_file=str(path), instance_count=lambda: 1)
         host.reset_mock()
         host.app_info.return_value = {"mode": "editor", "version": "2.5.3"}
-        host.model.return_value.id.return_value = 7
+        model_id = 7
+        host.model.return_value.id.return_value = model_id
         host.model.return_value.objects.return_value = [obj]
         self.body = storage / pa_controller.BODY_NAME
         self.tower_body = self.body.read_bytes()
         self.source = storage.parent / "Metadata" / f".{os.getpid()}.0.gcode"
         self.source.parent.mkdir()
         self.source.write_bytes(ORIGINAL)
-        self.finished = SimpleNamespace(id="7", code="ok", msg=str(self.source))
-        self.complete = SimpleNamespace(id="7", code="ok", msg="")
+        self.finished = SimpleNamespace(id=str(model_id), code="ok", msg=str(self.source))
+        self.complete = SimpleNamespace(id=str(model_id), code="ok", msg="")
 
     def slice(self) -> None:
         self.page.on_lifecycle_event(orca.LifecycleEvent.GCodeExportFinished, self.finished)
@@ -101,21 +111,22 @@ def test_default_skips_slice_access_and_still_exports_calibrated_layers(job: Pre
     result = job.export()
     assert result.count(b";LAYER_CHANGE") == 165
     assert result.count(b"SET_PRESSURE_ADVANCE ADVANCE=") == 11
-    assert b"PRINT_START BED=60\r\n" in result
-    assert b"PRINT_END\r\n" in result
+    assert START in result
+    assert END in result
 
 
 def test_preview_preference_survives_reload_and_can_be_disabled_before_completion(
     job: Preview,
 ) -> None:
     assert preference()["enabled"]
+    disabled = False
     with patch.object(Path, "unlink", side_effect=PermissionError):
-        failed = preference(enabled=False)
+        failed = preference(enabled=disabled)
     assert failed["failed"]
     assert failed["enabled"]
     job.page.on_lifecycle_event(orca.LifecycleEvent.GCodeExportFinished, job.finished)
-    assert not preference(enabled=False)["enabled"]
-    assert not preference()["enabled"]
+    assert preference(enabled=disabled)["enabled"] is disabled
+    assert preference()["enabled"] is disabled
     job.host.preset_bundle.assert_not_called()
     job.page.on_lifecycle_event(orca.LifecycleEvent.SlicingJobComplete, job.complete)
     job.launch.assert_not_called()
@@ -149,9 +160,9 @@ def test_slice_preview_keeps_the_editor_slice_and_one_shot_export(
     assert preview.count(b";LAYER_CHANGE") == 165
     assert preview.count(b"SET_PRESSURE_ADVANCE ADVANCE=") == 11
     assert b";TYPE:Outer wall" in preview
-    assert b"PRINT_START BED=60\r\n" in preview
-    assert b"PRINT_END\r\n" in preview
-    assert b"G1 X123\r\n" not in preview
+    assert START in preview
+    assert END in preview
+    assert MODEL_MOVE not in preview
     assert job.source.read_bytes() == ORIGINAL
     assert job.body.read_bytes() == job.tower_body
 
@@ -177,16 +188,17 @@ def test_single_instance_warns_and_keeps_the_prepared_job(
 def test_reslice_leaves_the_open_viewer_intact_until_it_exits(job: Preview) -> None:
     job.slice()
     preview = Path(job.launch.call_args.args[0][-1])
-    job.source.write_bytes(ORIGINAL.replace(b"BED=60", b"BED=70"))
+    new_start = b"PRINT_START BED=70\r\n"
+    job.source.write_bytes(ORIGINAL.replace(START, new_start))
     job.launch.return_value.poll.return_value = None
     job.slice()
     job.host.ui.push_notification.assert_called_once()
     job.launch.assert_called_once()
-    assert b"BED=60" in preview.read_bytes()
+    assert START in preview.read_bytes()
     job.launch.return_value.poll.return_value = 0
     job.slice()
     assert job.launch.call_count == 2
-    assert b"BED=70" in preview.read_bytes()
+    assert new_start in preview.read_bytes()
     assert job.body.exists()
 
 
