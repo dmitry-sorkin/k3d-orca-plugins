@@ -31,6 +31,23 @@ uv run --frozen prek run --all-files --stage pre-push
 - **Pre-commit** checks staged files for whitespace, structured data and spelling. It also checks imports, annotations, local links and translations. Frontend changes trigger ESLint, Stylelint and Prettier.
 - **Pre-push** checks the installed Python import graph, complexity, pytest coverage and the jsdom catalog.
 
+## Choose checks
+
+Combine the rows that apply to your change. See [Testing behavior changes](docs/TESTING.md) for test design.
+
+| Change | Checks |
+| --- | --- |
+| Documentation | Applicable pre-commit hooks, including spelling and local links |
+| Python | Ruff lint and format, Pyrefly, Import Linter and affected pytest cases |
+| Shared behavior or fixtures | Full pytest suite with wheel coverage |
+| G-code | Physical limits and output comparisons on identical inputs before and after a refactor |
+| WebView | Frontend lint, packaged jsdom tests and Chromium in both themes |
+| Packaging | Build, verify and smoke-test the wheel |
+| Public Python API | Rebuild pdoc and inspect affected pages under `build/api/` |
+| Tooling or dependencies | Review lockfile changes, run both hook stages and browser tests |
+
+Compare ports against the [K3D source](https://github.com/dmitry-sorkin/k3d-site) on reproducible inputs. The wheel builds without a site checkout.
+
 ## Run individual checks
 
 | Task | Command |
@@ -45,7 +62,7 @@ uv run --frozen prek run --all-files --stage pre-push
 | Test one component | `uv run --frozen pytest plugins/k3d-kalibrators/tests/test_pressure_advance.py` |
 | Measure wheel coverage | `uv run --frozen python tools/check_coverage.py` |
 | Check WebView assets | `npm run lint` |
-| Exercise the packaged catalog | `npm run test:packaged` |
+| Exercise the packaged catalog | [WebView checks](#check-the-webview) |
 | Build API documentation | `uv run --frozen python tools/build_docs.py` |
 
 ## How the checks work
@@ -58,9 +75,9 @@ Ruff limits cyclomatic complexity to 10. Complexipy caps cognitive complexity at
 
 ### Tests and coverage
 
-Run `uv run --frozen pytest -q` from the root to include both plugin suites and [the repository tests](tests). The [root conftest](conftest.py) builds and unpacks one wheel before collection. Import plugin modules by their installed names. Use the function-scoped `host` fixture for fresh Orca sessions and storage. Parametrize shared inputs in fixtures and independent cases with `pytest.mark.parametrize`.
+Pytest discovers tests in both plugin directories and [the root suite](tests). The [root conftest](conftest.py) builds and unpacks one wheel before collection.
 
-The coverage runner maps installed modules back to the checkout, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches.
+The [coverage script](tools/check_coverage.py) runs the full suite, maps installed modules to the checkout, counts unimported modules and writes `build/coverage.json`. The minimums are 90% of statements and 80% of branches.
 
 ### Types and imports
 
@@ -69,11 +86,9 @@ Run the [Pyrefly wrapper](tools/check_types.py) from the root. The runner reads 
 - **Plugin** — Python 3.10 for Linux, macOS and Windows.
 - **Tests and development tools** — Python 3.11. Keep the [wheel smoke test](tools/smoke_plugin.py) compatible with Python 3.10.
 
-The Orca declarations in `typings/` are development-only. Native callbacks and JSON may require `Any`. Use concrete types once the inputs are validated and dataclasses for results with distinct fields.
+The Orca declarations in `typings/` are development-only. Reserve `Any` for native callbacks and JSON. Prefer dataclasses for results with distinct fields.
 
-Import Linter checks the assembled wheel, including indirect and type-only imports. Register new top-level modules in the exhaustive layers in [pyproject.toml](pyproject.toml). The [architecture guide](docs/ARCHITECTURE.md) shows the allowed import directions. Cycles between siblings and access to another package’s private modules fail the push checks.
-
-Keep domain calculations and G-code independent of the host and UI. Write short functions and document units, external contracts and non-obvious decisions.
+Import Linter applies the [layer rules](docs/ARCHITECTURE.md#package-and-import-boundaries) to the assembled wheel, including indirect and type-only imports. The push checks reject sibling cycles and imports of another package’s private modules.
 
 ## Check the WebView
 
@@ -102,6 +117,10 @@ Before shipping, check both themes inside Orca. Change the material and tool, ed
 
 Both builds use Hatchling. Build from the checkout so the hook can include sibling components. Use a separate output directory per version. Verification requires exactly one wheel.
 
+### Local installation
+
+On Windows, run `.\tools\build_and_install_orca.ps1` to build and install the plugin. If Orca is running, the active draft stays open until the user chooses **Delete cache and reload**. Use the release wheel build for tests, releases or a build without installation.
+
 ### Release wheel
 
 ~~~sh
@@ -127,4 +146,4 @@ GitHub Actions runs on pull requests, pushes to main, version tags and manual di
 
 Only a tag push can create a draft release. The tag must match the plugin version after normalization, so `v1.5-beta` and `v1.5b0` identify the same prerelease. The draft uses the exact verified Windows artifact.
 
-For a tooling update, refresh the corresponding lockfile with uv or npm, review the dependency changes and run both hook stages and the browser tests. CI also runs actionlint, zizmor, PSScriptAnalyzer and `npm audit`.
+For a tooling update, refresh the corresponding lockfile with uv or npm. CI also runs actionlint, zizmor, PSScriptAnalyzer and `npm audit`.
