@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import threading
 from typing import Any
 import webbrowser
 
@@ -13,6 +14,7 @@ from ..catalog import CALIBRATORS, VISIBLE_KEYS, PageController
 from ..common.assets import render_page
 from ..common.build_info import VERSION
 from ..common.locale import built_in_language, host_locale, load_catalogs
+from ..pressure_advance.ui.preview import PressureAdvancePreview
 
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
@@ -39,6 +41,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
 
     def __init__(self) -> None:
         super().__init__()
+        self.pa_preview = PressureAdvancePreview()
         self.route_sequence = 0
         self.routes: dict[str, _Route] = {}
         self.active_route: _Route | None = None
@@ -138,7 +141,10 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
             self.active_route.controller.on_message(payload)
 
     def on_lifecycle_event(self, event: object, context: object) -> None:
-        """Notify the active calculator and finish imports started before a tab switch."""
+        """Observe slices across tabs and keep project and WebView calls on the UI thread."""
+        self.pa_preview.on_lifecycle_event(event, context)
+        if threading.current_thread() is not threading.main_thread():
+            return
         ACCURACY_NOTIFICATIONS.on_lifecycle_event(event)
         for route in self.routes.values():
             if route is not self.active_route and not (

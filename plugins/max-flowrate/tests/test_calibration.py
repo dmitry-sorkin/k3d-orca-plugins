@@ -348,6 +348,18 @@ class IntegrationContractTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "could not deliver"):
             deliver_copydata(send_message, 12, 34)
 
+    def test_separate_preview_keeps_the_file_and_data_directory_in_one_argument_each(self):
+        data = Path.cwd() / "K3D preview"
+        path = data / "test.gcode"
+        for system, name in (("darwin", "OrcaSlicer"), ("win32", "orca-slicer.exe"), ("linux", "Orca.AppImage")):
+            executable = Path.cwd() / name
+            with self.subTest(system=system), patch.object(preview_module.sys, "platform", system), \
+                    patch.object(preview_module.sys, "executable", str(executable)), \
+                    patch.object(preview_module, "_linux_orca_executable", return_value=executable), \
+                    patch.object(preview_module.subprocess, "Popen") as popen:
+                self.assertIs(preview_module.open_in_separate_preview(path, data), popen.return_value)
+                popen.assert_called_once_with([str(executable), "--datadir", str(data), str(path)])
+
     def test_linux_preview_starts_orca_with_the_calibration_file(self):
         executable = Path("/opt/OrcaSlicer/orca-slicer")
         destination = "/tmp/job.3mf"

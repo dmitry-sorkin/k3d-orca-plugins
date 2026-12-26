@@ -48,6 +48,9 @@ LEGACY_NAMES = (CAPABILITY_NAME, "K3D Calibrators", "K3D Max Flowrate")
 BODY_NAME = "pressure_advance_body.gcode"
 """Body this calibrator arms for the next exported plate."""
 
+AUTO_PREVIEW_FLAG = "pa_auto_preview.enabled"
+"""An opt-in marker in local plugin storage, shared by all printers and materials."""
+
 GOAL_SUFFIX = {Goal.ACCELERATION: "accel", Goal.FLOW: "flowrate", Goal.SMOOTH_TIME: "smoothing"}
 """Goal names used in the placeholder model name."""
 
@@ -202,11 +205,14 @@ class PressureAdvanceController(CalibrationController):
         super().on_lifecycle_event(event, context)
 
     def on_message(self, message: Any) -> None:
-        """Answer the wizard checks, then defer everything else to the base."""
+        """Handle the local preview preference and wizard checks before form actions."""
         if isinstance(message, dict):
             self.log_action(str(message.get("type")))
         if isinstance(message, dict):
             kind = message.get("type")
+            if kind == "preview_preference":
+                self._preview_preference(message.get("enabled"))
+                return
             if kind in {"check_plate", "check_pipeline"}:
                 self.answer_check(str(kind))
                 return
@@ -222,6 +228,19 @@ class PressureAdvanceController(CalibrationController):
                 self.post_message({"type": "preparation", "prepared": self.preparation_ready()})
                 return
         super().on_message(message)
+
+    def _preview_preference(self, enabled: object) -> None:
+        """Read the preference, or persist an explicit boolean and report the saved state."""
+        flag = Path(orca.host.plugin.storage()) / AUTO_PREVIEW_FLAG
+        failed = False
+        try:
+            if enabled is True:
+                flag.touch()
+            elif enabled is False:
+                flag.unlink(missing_ok=True)
+        except OSError:
+            failed = True
+        self.post_message({"type": "preview_preference", "enabled": flag.is_file(), "failed": failed})
 
     @staticmethod
     def localized_error(error: CalibrationError, catalog: dict[str, str]) -> dict[str, Any]:
@@ -438,7 +457,11 @@ class PressureAdvanceController(CalibrationController):
                                "message": format_message(catalog, key), "hint": str(placeholder)})
             return
         (storage / BODY_NAME).write_text(self.body_gcode, encoding="utf-8", newline="\n")
-        open_in_current_orca(placeholder)
+        try:
+            open_in_current_orca(placeholder)
+        except (OSError, RuntimeError):
+            self._report_ready(placeholder, catalog, manual=True)
+            return
         self._report_ready(placeholder, catalog)
 
     def _finish_import(self, job: _PendingImport) -> None:
@@ -464,12 +487,13 @@ class PressureAdvanceController(CalibrationController):
             return
         self._report_ready(job.path, catalog)
 
-    def _report_ready(self, placeholder: Path, catalog: dict[str, str]) -> None:
-        """Show success only once the body is available to the pipeline."""
+    def _report_ready(self, placeholder: Path, catalog: dict[str, str], *, manual: bool = False) -> None:
+        """Confirm the prepared body and show the import path when placement failed."""
+        key = "wizard.generate.manual" if manual else "wizard.generate.done"
         self.post_message({"type": "preparation", "prepared": True})
         self.post_message({
             "type": "wizard_done",
-            "message": format_message(catalog, "wizard.generate.done"),
+            "message": format_message(catalog, key, path=placeholder),
             "hint": format_message(catalog, "wizard.generate.hint"),
             "path": str(placeholder),
         })

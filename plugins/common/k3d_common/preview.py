@@ -116,6 +116,17 @@ def _linux_orca_executable() -> Path:
     return resolved
 
 
+def open_in_separate_preview(path: Path, data: Path) -> subprocess.Popen:
+    """Run the host application with a private data directory to keep the editor intact."""
+    if sys.platform.startswith("linux"):
+        executable = _linux_orca_executable()
+    else:
+        executable = Path(sys.executable)
+        if not executable.is_absolute() or executable.stem.lower() not in ("orcaslicer", "orca-slicer"):
+            raise RuntimeError("The running OrcaSlicer executable could not be identified.")
+    return subprocess.Popen([str(executable), "--datadir", str(data), str(path)])
+
+
 def _open_in_current_orca_linux(path: str | Path) -> None:
     """Start OrcaSlicer with the file; Linux has no in-process file-open API."""
     try:
