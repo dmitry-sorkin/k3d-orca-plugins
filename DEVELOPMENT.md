@@ -25,6 +25,7 @@ The commit stage checks staged files, whitespace, structured data, spelling, imp
 | --- | --- |
 | Format Python | `uv run --frozen ruff format` |
 | Lint Python | `uv run --frozen ruff check` |
+| Check wheel architecture | `uv run --frozen python tools/check_imports.py` |
 | Check types | `uv run --frozen python tools/check_types.py` |
 | Check imports, translations and local links | `uv run --frozen python tools/check_project.py` |
 | Run all Python tests | `uv run --frozen pytest -q` |
@@ -38,7 +39,7 @@ Pytest collects the original unittest cases alongside the property and packaging
 
 The Pyrefly runner reads the wheel component map and checks all production modules against Python 3.10 for Linux, macOS and Windows. Run it from the root so relative component imports resolve under `k3d_kalibrators`. The Orca declarations in `typings/` are development-only. Native callbacks and JSON may require `Any`. Use concrete types once the inputs are validated and dataclasses for results with distinct fields. A Ruff exception must name a rule and give a reason on the same line, for example `# noqa: ARG002 - preserve the host callback signature`. The legacy host mocks allow inferred lambda arguments and empty containers.
 
-Each component may import its own code and `common`. Only the collection wires components together. Domain calculations and G-code must run without the host or UI. English and Russian catalogs must have the same keys and placeholders. Write short functions and document units, external contracts and non-obvious decisions.
+Import Linter checks the assembled wheel, including indirect and type-only imports. The router and catalog compose independent calibrators. Each calibrator may depend on `common`. Register new top-level modules in the exhaustive layers in [pyproject.toml](pyproject.toml). Cycles between siblings and access to another package’s private modules fail the push checks. Domain calculations and G-code must run without the host or UI. English and Russian catalogs must have the same keys and placeholders. Write short functions and document units, external contracts and non-obvious decisions.
 
 ## Check the WebView
 

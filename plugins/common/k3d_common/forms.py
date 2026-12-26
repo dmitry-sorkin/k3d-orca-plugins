@@ -7,7 +7,6 @@ from typing import Any, Generic, TypeVar, cast
 
 from .errors import CalibrationError
 from .geometry import Bed, Polygon, polygon_edges, segment_crossings
-from .profiles import points_from_config
 
 FieldValue = str | bool | int | float | Polygon | tuple[Polygon, ...] | None
 Values = dict[str, FieldValue]
@@ -115,7 +114,22 @@ def _check_crossings(boundary: Polygon) -> None:
             raise ValueError
 
 
-def _decode_point_list(value: object) -> object:
+def points_from_config(value: Any) -> list[list[float]]:
+    """The bindings may return point tuples or the serialized XxY vector."""
+    if isinstance(value, str):
+        return (
+            [[float(coordinate) for coordinate in point.split("x")] for point in value.split(",")]
+            if value.strip()
+            else []
+        )
+    if isinstance(value, (list, tuple)):
+        if value and isinstance(value[0], str):
+            return points_from_config(",".join(value))
+        return [list(point) for point in value]
+    return []
+
+
+def _decode_point_list(value: Any) -> Any:
     """Decode JSON or Orca's ``XxY,XxY`` point serialization into a point list."""
     if isinstance(value, str):
         try:
@@ -134,7 +148,7 @@ def _decode_point_list(value: object) -> object:
     return value
 
 
-def _decode_polygons(value: object) -> object:
+def _decode_polygons(value: Any) -> Any:
     """Decode one or more polygons, including a flat single-polygon Orca list."""
     value = _decode_point_list(value)
     if isinstance(value, (list, tuple)) and value:
@@ -203,7 +217,11 @@ def _parse_number(field: Field, value: Any) -> float | int:
     except (TypeError, ValueError, OverflowError) as error:
         key = "error.range_or_zero" if field.allow_zero else "error.range"
         raise CalibrationError(
-            key, field.key, minimum=field.minimum, maximum=field.maximum, format=True
+            key,
+            field.key,
+            minimum=field.minimum,
+            maximum=field.maximum,
+            format=True,
         ) from error
     within_range = (field.minimum is None or field.minimum <= number) and (
         field.maximum is None or number <= field.maximum
@@ -215,14 +233,20 @@ def _parse_number(field: Field, value: Any) -> float | int:
         if not number.is_integer():
             key = "error.range_or_zero" if field.allow_zero else "error.range"
             raise CalibrationError(
-                key, field.key, minimum=field.minimum, maximum=field.maximum, format=True
+                key,
+                field.key,
+                minimum=field.minimum,
+                maximum=field.maximum,
+                format=True,
             )
         return int(number)
     return number
 
 
 def resolve_fields(
-    fields: tuple[Field, ...], orca_values: dict[str, tuple[Any, str]], overrides: dict[str, Any]
+    fields: tuple[Field, ...],
+    orca_values: dict[str, tuple[Any, str]],
+    overrides: dict[str, Any],
 ) -> ResolvedFields:
     """Resolve manual overrides, merged Orca values, and defaults in that order.
 

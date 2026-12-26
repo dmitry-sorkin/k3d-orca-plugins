@@ -41,6 +41,28 @@ def _single_instance_enabled(data_dir: Path) -> bool:
     return isinstance(config, dict) and config.get("single_instance") is True
 
 
+def _matches_placeholder(model_id: str, storage: Path) -> bool:
+    """Only preview the prepared PA model in the current editor."""
+    if orca.host.app_info().get("mode") != "editor":
+        return False
+    model = orca.host.model()
+    objects = model.objects()
+    if (
+        str(model.id()) != model_id
+        or len(objects) != 1
+        or not PressureAdvanceController.pipeline_ready()
+    ):
+        return False
+    obj = objects[0]
+    placeholder = Path(obj.input_file)
+    return (
+        placeholder.parent == storage
+        and placeholder.match("k3d_pa_*.3mf")
+        and obj.name == placeholder.name
+        and obj.instance_count() == 1
+    )
+
+
 class PressureAdvancePreview:
     """Pair the worker's file event with the editor's slice completion across catalog tabs."""
 
@@ -94,25 +116,7 @@ class PressureAdvancePreview:
         body = storage / BODY_NAME
         if not body.is_file() or find_pending_body() != body:
             return
-        info = orca.host.app_info()
-        if info.get("mode") != "editor":
-            return
-        model = orca.host.model()
-        objects = model.objects()
-        if (
-            str(model.id()) != model_id
-            or len(objects) != 1
-            or not PressureAdvanceController.pipeline_ready()
-        ):
-            return
-        obj = objects[0]
-        placeholder = Path(obj.input_file)
-        if (
-            placeholder.parent != storage
-            or not placeholder.match("k3d_pa_*.3mf")
-            or obj.name != placeholder.name
-            or obj.instance_count() != 1
-        ):
+        if not _matches_placeholder(model_id, storage):
             return
         if self._viewer is not None and self._viewer.poll() is None:
             self._warn("preview.open")
@@ -138,7 +142,11 @@ class PressureAdvancePreview:
         preview = preview_dir / "K3D-PA-PREVIEW-ONLY.gcode"
         # Never truncate a file a viewer from an earlier editor session could still map.
         with NamedTemporaryFile(
-            "w", dir=preview_dir, encoding="utf-8", newline="", delete=False
+            "w",
+            dir=preview_dir,
+            encoding="utf-8",
+            newline="",
+            delete=False,
         ) as copy:
             staged = Path(copy.name)
             try:
@@ -159,5 +167,6 @@ class PressureAdvancePreview:
         language = host_locale(orca.host, None).language
         catalog = SESSION.form_state.get("catalog", CATALOGS[built_in_language(language)])
         orca.host.ui.push_notification(
-            orca.host.ui.NotificationLevel.WarningNotificationLevel, catalog[key]
+            orca.host.ui.NotificationLevel.WarningNotificationLevel,
+            catalog[key],
         )

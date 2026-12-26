@@ -16,6 +16,7 @@ dev = [
     "coverage[toml]",
     "hatchling>=1.27",
     "hypothesis",
+    "import-linter>=2.18",
     "packaging",
     "pdoc==16.0.0",
     "prek==0.6.0",
@@ -70,3 +71,81 @@ python-version = "3.10"
 search-path = ["typings", "tools"]
 project-includes = ["plugins", "tools", "tests", "typings"]
 project-excludes = ["build", "node_modules", ".venv"]
+
+[tool.importlinter]
+root_package = "k3d_kalibrators"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only the catalog and router compose independent calibrators"
+type = "layers"
+containers = ["k3d_kalibrators"]
+layers = [
+    "ui",
+    "catalog",
+    "accuracy | max_flowrate | pressure_advance | retraction",
+    "common",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Each calibrator separates UI, adapters, rendering and calculations"
+type = "layers"
+containers = [
+    "k3d_kalibrators.accuracy",
+    "k3d_kalibrators.max_flowrate",
+    "k3d_kalibrators.pressure_advance",
+    "k3d_kalibrators.retraction",
+]
+layers = [
+    "ui",
+    "(parameters) | integration | (pipeline)",
+    "(gcode)",
+    "(domain) | (calculation)",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Calculations and G-code stay independent of Orca and profile adapters"
+type = "forbidden"
+source_modules = [
+    "k3d_kalibrators.*.calculation",
+    "k3d_kalibrators.*.domain",
+    "k3d_kalibrators.*.gcode",
+    "k3d_kalibrators.common.extrusion",
+    "k3d_kalibrators.common.firmware",
+    "k3d_kalibrators.common.forms",
+    "k3d_kalibrators.common.geometry",
+    "k3d_kalibrators.common.jobs",
+    "k3d_kalibrators.common.motion",
+    "k3d_kalibrators.common.paths",
+    "k3d_kalibrators.common.slicer",
+    "k3d_kalibrators.common.templates",
+    "k3d_kalibrators.common.workspace",
+]
+forbidden_modules = [
+    "orca",
+    "k3d_kalibrators.common.orca_workspace",
+    "k3d_kalibrators.common.preview",
+    "k3d_kalibrators.common.profiles",
+    "k3d_kalibrators.common.session",
+]
+
+[[tool.importlinter.contracts]]
+name = "Profile adapters and parameters receive host data explicitly"
+type = "forbidden"
+source_modules = [
+    "k3d_kalibrators.*.integration",
+    "k3d_kalibrators.*.parameters",
+    "k3d_kalibrators.common.profiles",
+]
+forbidden_modules = ["orca"]
+
+[[tool.importlinter.contracts]]
+name = "No dependency cycles between sibling packages or modules"
+type = "acyclic_siblings"
+ancestors = ["k3d_kalibrators"]
+
+[[tool.importlinter.contracts]]
+name = "Private modules stay inside their package"
+type = "private_modules"

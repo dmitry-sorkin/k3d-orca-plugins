@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from .errors import CalibrationError
 from .firmware import ORCA_FIRMWARE_IDS
+from .forms import points_from_config as points_from_config
 
 PLATE_TEMPERATURE_KEYS = {
     "supertack plate": "supertack_plate_temp",
@@ -92,21 +93,6 @@ def machine_gcode(value: str | None) -> str | None:
     return re.sub(r'\\([nr\\"])', lambda escaped: escapes[escaped[1]], value)
 
 
-def points_from_config(value: Any) -> list[list[float]]:
-    """The bindings may return point tuples or the serialized XxY vector."""
-    if isinstance(value, str):
-        return (
-            [[float(coordinate) for coordinate in point.split("x")] for point in value.split(",")]
-            if value.strip()
-            else []
-        )
-    if isinstance(value, (list, tuple)):
-        if value and isinstance(value[0], str):
-            return points_from_config(",".join(value))
-        return [list(point) for point in value]
-    return []
-
-
 @dataclass(frozen=True)
 class OrcaSnapshot:
     """Serializable copy of the settings the page displays and uses to calibrate.
@@ -138,7 +124,10 @@ class OrcaSnapshot:
         the field insertion order changes.
         """
         normalized = json.dumps(
-            asdict(self), sort_keys=True, ensure_ascii=True, separators=(",", ":")
+            asdict(self),
+            sort_keys=True,
+            ensure_ascii=True,
+            separators=(",", ":"),
         )
         return sha256(normalized.encode("ascii")).hexdigest()
 
@@ -190,7 +179,9 @@ def _material_slot(
 
 
 def _workspace(
-    config: Callable[[str], Any], include: Callable[[str, str, Any], None], tool_index: int
+    config: Callable[[str], Any],
+    include: Callable[[str, str, Any], None],
+    tool_index: int,
 ) -> dict[str, Any]:
     bed_points = points_from_config(config("printable_area"))
     exclusion = points_from_config(config("bed_exclude_area"))
@@ -259,7 +250,10 @@ def _requested_tool(tool_index: int | None, tool_count: int) -> int | None:
 
 
 def _physical_tool(
-    requested_tool: int | None, filament_map: tuple[Any, ...], filament_index: int, tool_count: int
+    requested_tool: int | None,
+    filament_map: tuple[Any, ...],
+    filament_index: int,
+    tool_count: int,
 ) -> int:
     if requested_tool is not None:
         return requested_tool
@@ -277,7 +271,9 @@ def _plate_name(config: Callable[[str], Any]) -> str:
 
 
 def read_snapshot(
-    bundle: PresetSource, tool_index: int | None = None, filament_index: int | None = None
+    bundle: PresetSource,
+    tool_index: int | None = None,
+    filament_index: int | None = None,
 ) -> OrcaSnapshot:
     """Read the active merged presets and project overrides through Orca's bundle.
 
@@ -308,7 +304,11 @@ def read_snapshot(
             result[field] = (value, source)
 
     def first(
-        field: str, sources: tuple[str, ...], index: int = 0, *, zero_means_inherit: bool = False
+        field: str,
+        sources: tuple[str, ...],
+        index: int = 0,
+        *,
+        zero_means_inherit: bool = False,
     ) -> None:
         for key in sources:
             value = at(config(key), index)
@@ -359,7 +359,11 @@ def read_snapshot(
     )
     first("chamber_temperature_c", ("chamber_temperature",), filament_index)
     _retraction(
-        config, include, tool_index, filament_index, requested_tool is not None and not slot_given
+        config,
+        include,
+        tool_index,
+        filament_index,
+        requested_tool is not None and not slot_given,
     )
     for field_name, key in (
         ("start_gcode", "machine_start_gcode"),

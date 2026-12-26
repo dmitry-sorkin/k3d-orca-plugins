@@ -68,6 +68,15 @@ files = '\.(js|mjs|css|json)$'
 pass_filenames = false
 
 [[repos.hooks]]
+id = "imports"
+name = "Check wheel layers, dependency cycles and private imports"
+language = "system"
+entry = "uv run --frozen python tools/check_imports.py"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
 id = "types"
 name = "Type check Python for Linux, macOS and Windows"
 language = "system"
