@@ -10,7 +10,7 @@ from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
 
-from build_wheel import PLUGIN
+from build_wheel import PACKAGE, PLUGIN, Nightly
 from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
@@ -29,12 +29,22 @@ def verify_record(archive: ZipFile, record: str) -> None:
             raise ValueError(f"Incorrect RECORD entry for {path}")
 
 
-def verify(wheel: Path, tag: str | None = None) -> None:
+def verify(
+    wheel: Path,
+    tag: str | None = None,
+    *,
+    nightly: Nightly | None = None,
+) -> None:
+    """Verify one regular or nightly artifact against the source, tag and embedded stamp."""
+    if nightly and tag is not None:
+        raise ValueError("A nightly cannot be a tagged release")
     project = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
     name, version, build, tags = parse_wheel_filename(wheel.name)
-    if name != project["name"] or str(version) != project["version"] or build:
+    base = project["version"]
+    expected = nightly.version(base) if nightly else base
+    if name != project["name"] or str(version) != expected or build:
         raise ValueError("Wheel filename disagrees with project metadata")
-    if tag and (not tag.startswith("v") or Version(tag[1:]) != version):
+    if tag is not None and (not tag.startswith("v") or Version(tag[1:]) != version):
         raise ValueError(f"Tag {tag!r} does not match version {version}")
     if {str(item) for item in tags} != {"py3-none-any"}:
         raise ValueError("Expected a portable pure Python wheel")
@@ -51,13 +61,19 @@ def verify(wheel: Path, tag: str | None = None) -> None:
             raise ValueError("Unexpected Python version requirement")
         if archive.read(f"{info}/licenses/LICENSE") != (PLUGIN / "LICENSE").read_bytes():
             raise ValueError("Incorrect license")
+        stamp = archive.read(f"{PACKAGE}/common/build_info.py").decode("utf-8").splitlines()
+        if f'VERSION = "{expected}"' not in stamp:
+            raise ValueError("Embedded plugin version disagrees with wheel")
         verify_record(archive, f"{info}/RECORD")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--tag")
+    channel = parser.add_mutually_exclusive_group()
+    channel.add_argument("--tag")
+    channel.add_argument("--nightly", action="store_true")
     args = parser.parse_args()
     (wheel_path,) = args.directory.glob("*.whl")
-    verify(wheel_path, args.tag)
+    nightly = Nightly.from_environment() if args.nightly else None
+    verify(wheel_path, args.tag, nightly=nightly)

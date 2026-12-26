@@ -2,6 +2,7 @@
 
 import sys
 from importlib import import_module
+from importlib.metadata import version
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -24,6 +25,9 @@ def check() -> None:
     )
     with patch.dict(sys.modules, {"orca": host}):
         plugin = import_module("k3d_kalibrators")
+        stamp = import_module("k3d_kalibrators.common.build_info")
+        if version("k3d-kalibrators") != stamp.VERSION:
+            raise ValueError("Installed plugin and wheel versions differ")
         plugin.K3DKalibratorsPlugin().register_capabilities()
         registered = [call.args[0] for call in register.call_args_list]
         (page,) = [cls for cls in registered if issubclass(cls, pages)]
