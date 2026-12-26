@@ -1,4 +1,4 @@
-"""Export the real catalog and protocol responses from a temporary wheel."""
+"""Export catalog and standalone pages with real protocol responses from a temporary wheel."""
 
 import json
 from importlib import import_module
@@ -8,7 +8,7 @@ from typing import Any
 from unittest.mock import Mock
 
 from build_wheel import ROOT
-from plugin_fixture import installed_plugin
+from plugin_fixture import RecordingPage, installed_plugin
 
 
 def render() -> None:
@@ -34,17 +34,34 @@ def render() -> None:
             plugin=SimpleNamespace(storage=Mock(return_value=directory)),
             preset_bundle=Mock(return_value=bundle),
         )
+        orca.pages.PagesPluginCapabilityBase = RecordingPage
         page = import_module("k3d_kalibrators.ui.router").CalibratorsPage()
         (output / "webview.html").write_text(page.get_ui(), encoding="utf-8")
-        messages: list[dict[str, Any]] = []
-        page.post_message = messages.append
+        messages: list[dict[str, Any]] = page.messages
         page.on_message({"type": "ready", "locale": "en-US"})
-        for key in ("pressure-advance", "max-flowrate"):
+        standalone: dict[str, str] = {}
+        for key, name in (
+            ("pressure-advance", "PressureAdvancePage"),
+            ("max-flowrate", "MaxFlowratePage"),
+            ("retraction", "RetractionPage"),
+            ("accuracy", "AccuracyPage"),
+        ):
+            module = import_module(f"k3d_kalibrators.{key.replace('-', '_')}.ui.page")
+            standalone[key] = getattr(module, name)().get_ui()
             page.on_message({"type": "open", "key": key})
-            route = page.active_route.id
-            for payload in ({"type": "refresh"}, {"type": "select_tool", "tool": 1}):
+            route = messages[-1]["route_id"]
+            actions = (
+                [{"type": "ready"}]
+                if key == "accuracy"
+                else [
+                    {"type": "refresh"},
+                    {"type": "select_tool", "tool": 1},
+                ]
+            )
+            for payload in actions:
                 page.on_message({"type": "route_message", "route_id": route, "payload": payload})
-        page.close_routes()
+        (output / "standalone.json").write_text(json.dumps(standalone), encoding="utf-8")
+        page.on_unload()
         (output / "messages.json").write_text(json.dumps(messages), encoding="utf-8")
 
 

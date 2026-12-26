@@ -9,6 +9,7 @@ for (const colorScheme of ["dark", "light"]) {
     await page.setViewportSize({ width: 840, height: 720 });
     await page.evaluate(() => {
       window.sent = [];
+      window.fetch = async () => ({ ok: false });
       window.orca = {
         postMessage: (message) => window.sent.push(message),
         onMessage: (handler) => {

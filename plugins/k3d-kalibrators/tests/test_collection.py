@@ -1,7 +1,6 @@
 """Exercise the packaged catalog, standalone forms and shared Orca state."""
 
 import json
-import re
 import tomllib
 from math import pi
 from pathlib import Path
@@ -52,46 +51,31 @@ def test_registration() -> None:
     plugin.assert_called_once_with(K3DKalibratorsPlugin)
     with patch.object(orca, "register_capability", create=True) as register:
         K3DKalibratorsPlugin().register_capabilities()
-    assert [call.args[0] for call in register.call_args_list] == [
+    assert register.call_count == 2
+    assert {call.args[0] for call in register.call_args_list} == {
         CalibratorsPage,
         MaxFlowratePipeline,
-    ]
+    }
     assert CalibratorsPage().get_name() == MaxFlowratePipeline().get_name() == "K3D Kalibrators"
 
 
 @pytest.mark.parametrize(
-    ("page_type", "script"),
+    ("page_type", "name"),
     [
-        (CalibratorsPage, "showRoute"),
-        (MaxFlowratePage, "mountPage"),
-        (PressureAdvancePage, "orcaBridge"),
-        (RetractionPage, "mountPage"),
-        (AccuracyPage, "mountPage"),
+        (CalibratorsPage, "K3D Kalibrators"),
+        (MaxFlowratePage, "K3D Max Flowrate"),
+        (PressureAdvancePage, "K3D Pressure Advance"),
+        (RetractionPage, "K3D Retraction"),
+        (AccuracyPage, "K3D Accuracy"),
     ],
 )
-def test_embedded_assets(
+def test_page_entry_points(
     page_type: type[orca.pages.PagesPluginCapabilityBase],
-    script: str,
+    name: str,
 ) -> None:
-    html = page_type().get_ui()
-    assert "<style>" in html
-    assert "<script>" in html
-    assert script in html
-    assert "<!-- page.js -->" not in html
-
-
-def test_catalog_templates() -> None:
-    html = CalibratorsPage().get_ui()
-    for key in ("max-flowrate", "pressure-advance", "retraction", "accuracy"):
-        assert f'<template id="calculator-{key}">' in html
-    assert re.search(r'attachShadow\(\{\s*mode:\s*"open"\s*\}\)', html)
-    assert 'id="choices" role="tablist"' in html
-    for key in ("choices-shell", "update-link", "update-link-text", "step-settings", "tool-select"):
-        assert f'id="{key}"' in html
-    assert 'class="step-state"' in html
-    assert 'id="back"' not in html
-    assert "iframe" not in html
-    assert "<!-- calculator templates -->" not in html
+    page = page_type()
+    assert page.get_name() == name
+    assert page.get_ui().strip()
 
 
 def test_catalog_choices_and_releases(catalog: Catalog) -> None:
@@ -119,14 +103,8 @@ def test_catalog_choices_and_releases(catalog: Catalog) -> None:
     opened.assert_called_once_with(choices["releases_url"])
 
 
-def test_accuracy_controls_and_language() -> None:
+def test_accuracy_language() -> None:
     view = View(AccuracyPage())
-    html = view.page.get_ui()
-    for key in ("capture", "zero-contour", "delete-run"):
-        assert f'id="{key}"' in html
-    assert 'class="preferences-content panel"' in html
-    assert "<!-- calibration heading -->" not in html
-    assert 'aria-describedby="contour-explanation contour-delta"' in html
     strings = view.send("ready", webview_locale=RU)["strings"]
     assert strings["title"] == "Точность печати K3D"
     assert "к исходному контуру Orca" in strings["contour_explanation"]
@@ -149,8 +127,6 @@ def test_routes_share_drafts_and_use_fixed_methodology_links(
     value: str,
 ) -> None:
     view = View(page_type())
-    assert 'id="generate"' in view.page.get_ui()
-    assert 'id="methodology"' in view.page.get_ui()
     route = catalog.open(key)
     state = catalog.route(route, "resume", webview_locale=RU)
     assert state["type"] == "state"
@@ -172,7 +148,7 @@ def test_routes_share_drafts_and_use_fixed_methodology_links(
         },
     )
     view.send("resume", webview_locale=RU)
-    assert view.messages[-2]["draft"] == {field: value}
+    assert view.latest("state")["draft"] == {field: value}
     view.page.on_unload()
 
 
@@ -189,42 +165,55 @@ def test_retraction_keeps_zero_override(catalog: Catalog) -> None:
     assert results["rows"][-1] == [10, 27.25, 0, 30]
 
 
-def test_hidden_and_stale_routes_cannot_trigger_actions(catalog: Catalog, host: Mock) -> None:
+@pytest.mark.parametrize("reload_catalog", [False, True], ids=["inactive", "stale"])
+def test_hidden_and_stale_routes_cannot_refresh_or_edit_the_draft(
+    catalog: Catalog,
+    reload_catalog: bool,
+) -> None:
+    route = catalog.open("max-flowrate")
+    catalog.route(route, "refresh")
     flow = View(MaxFlowratePage())
-    assert catalog.open("pressure-advance") == 1
-    assert catalog.open("max-flowrate") == 2
-    catalog.route(2, "refresh", webview_locale=RU)
-    flow.send("resume", webview_locale=RU)
-    assert catalog.open("pressure-advance") == 1
-    flow.page.on_message({"type": "edit_draft", "key": "nozzle_temperature_c", "value": "245"})
-    assert catalog.last["route_id"] == 2
-    assert catalog.last["payload"]["draft"] == {"nozzle_temperature_c": "245"}
-    hidden = {"type": "route_message", "route_id": 2, "payload": {"type": "generate"}}
+    flow.send("resume")
+    catalog.open("accuracy")
+    if reload_catalog:
+        catalog.send("ready", locale=RU)
+        assert catalog.open("max-flowrate") != route
+    field = "nozzle_temperature_c"
     count = len(catalog.messages)
-    host.plugin.storage.reset_mock()
-    catalog.page.on_message(hidden)
-    host.plugin.storage.assert_not_called()
+    for payload in (
+        {"type": "refresh"},
+        {"type": "edit_draft", "key": field, "value": "245"},
+    ):
+        catalog.page.on_message({"type": "route_message", "route_id": route, "payload": payload})
     assert len(catalog.messages) == count
-    assert catalog.open("max-flowrate") == 2
-    assert catalog.open("retraction") == 3
-    assert catalog.open("accuracy") == 4
+    flow.send("resume")
+    assert field not in flow.latest("state")["draft"]
+
+
+def test_inactive_route_receives_shared_drafts_only_until_reload(catalog: Catalog) -> None:
+    route = catalog.open("max-flowrate")
+    catalog.route(route, "refresh")
+    flow = View(MaxFlowratePage())
+    flow.send("resume")
+    catalog.open("pressure-advance")
+    draft = {"type": "edit_draft", "key": "nozzle_temperature_c", "value": "245"}
+    flow.page.on_message(draft)
+    assert catalog.last["route_id"] == route
+    assert catalog.last["payload"]["draft"] == {"nozzle_temperature_c": "245"}
+    assert catalog.open("max-flowrate") == route
     catalog.send("ready", locale=RU)
-    assert catalog.open("max-flowrate") == 5
     count = len(catalog.messages)
-    catalog.page.on_message(hidden)
-    flow.page.on_message({"type": "edit_draft", "key": "nozzle_temperature_c", "value": "260"})
+    flow.page.on_message({**draft, "value": "260"})
     assert len(catalog.messages) == count
 
 
 def test_flow_refresh_keeps_manual_draft(
     catalog: Catalog,
-    host: Mock,
     profile: dict[str, Any],
 ) -> None:
     flow = View(MaxFlowratePage())
     route = catalog.open("max-flowrate")
     state = catalog.route(route, "refresh", webview_locale=RU)
-    assert host.plugin.storage.called
     assert state["type"] == "state"
     assert state["profile"][0] == "Test Printer"
     assert state["firmwares"] == ["marlin", "klipper", "rrf"]
@@ -239,8 +228,8 @@ def test_flow_refresh_keeps_manual_draft(
     )
     profile["nozzle_temperature_initial_layer"] = [240]
     check = flow.send("resume", webview_locale=RU)
-    assert flow.messages[-2]["values"]["nozzle_temperature_c"][0] == 210
-    assert flow.messages[-2]["draft"] == draft
+    assert flow.latest("state")["values"]["nozzle_temperature_c"][0] == 210
+    assert flow.latest("state")["draft"] == draft
     assert check["type"] == "settings_check"
     assert check["revision"] != state["settings_revision"]
     flow.send("refresh", webview_locale=RU)
@@ -332,7 +321,7 @@ def test_draft_validation_synchronizes_views(
     }
     assert catalog.last["payload"]["draft_errors"] == {field: error}
     flow.send("resume", webview_locale=RU)
-    assert flow.messages[-2]["draft_errors"] == {field: error}
+    assert flow.latest("state")["draft_errors"] == {field: error}
     assert flow.send("edit_draft", key=field, value=valid, edit_id=2)["error"] is None
     assert catalog.last["payload"]["draft_errors"] == {}
     flow.page.on_message({"type": "clear_draft"})

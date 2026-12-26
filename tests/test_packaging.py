@@ -3,10 +3,12 @@
 import re
 import tomllib
 from pathlib import Path
+from runpy import run_path
 from zipfile import ZipFile
 
 import pytest
 from build_wheel import PACKAGE, PLUGIN, build, package_files
+from k3d_kalibrators.common.build_info import BUILD_ID, VERSION
 from verify_wheel import verify
 
 
@@ -24,7 +26,9 @@ def test_wheel_contents_and_release_tag(tmp_path: Path) -> None:
         )
         for path, source in sources.items():
             if path == f"{PACKAGE}/common/build_info.py":
-                assert b"010120260000" in archive.read(path)
+                info = run_path(archive.extract(path, tmp_path))
+                assert info["BUILD_ID"] == "010120260000"
+                assert info["VERSION"] == version
             else:
                 assert archive.read(path) == source.read_bytes()
 
@@ -46,6 +50,5 @@ def test_required_wheel_assets_and_version(tmp_path: Path) -> None:
         for directory in ("ui/assets", "common/calibration_view"):
             for extension in ("html", "css", "js"):
                 assert f"{PACKAGE}/{directory}/page.{extension}" in paths
-        info = archive.read(f"{PACKAGE}/common/build_info.py").decode()
-        assert re.search(r'BUILD_ID = "\d{12}"', info)
-        assert f'VERSION = "{version}"' in info
+    assert re.fullmatch(r"\d{12}", BUILD_ID)
+    assert version == VERSION

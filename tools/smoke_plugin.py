@@ -20,6 +20,7 @@ def check() -> None:
         pages=SimpleNamespace(PagesPluginCapabilityBase=pages),
         slicing=SimpleNamespace(SlicingPipelineCapabilityBase=slicing),
         register_capability=register,
+        host=SimpleNamespace(),
     )
     with patch.dict(sys.modules, {"orca": host}):
         plugin = import_module("k3d_kalibrators")
@@ -30,12 +31,14 @@ def check() -> None:
         if len(registered) != 2 or pipeline.__name__ != "MaxFlowratePipeline":
             raise ValueError("Unexpected plugin registrations")
         instance = page()
-        document = instance.get_ui()
-        if (
-            instance.get_name() != "K3D Kalibrators"
-            or document.count('<template id="calculator-') != 4
-        ):
+        if instance.get_name() != "K3D Kalibrators" or not instance.get_ui().strip():
             raise ValueError("Missing or renamed catalog")
+        instance.post_message = Mock()
+        instance.on_message({"type": "ready", "locale": "en-US"})
+        choices = instance.post_message.call_args.args[0]
+        expected = {"pressure-advance", "max-flowrate", "retraction", "accuracy"}
+        if {item["key"] for item in choices["items"]} != expected:
+            raise ValueError("Unexpected calibrator choices")
         instance.on_unload()
 
 

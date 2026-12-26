@@ -105,7 +105,7 @@ npm run test:packaged
 npm run test:browser
 ~~~
 
-The fixtures are the assembled wheel's page and real controller responses to a simulated two-tool profile. Browser tests use an in-memory bridge and no running slicer.
+The fixtures include the packaged catalog, standalone pages and real controller responses for a simulated two-tool printer. The WebView tests run offline with an in-memory Orca bridge. jsdom exercises the controls and release notices. Chromium checks the wizard layout in both themes.
 
 English and Russian catalogs must have the same keys and placeholders. Stylelint checks duplicate selectors. Descending specificity is disabled because its comparisons span unrelated form sections and element states.
 
