@@ -160,6 +160,56 @@ test("Max Flowrate retains manual values and ignores hidden panel actions", (t) 
   assert.equal(open(flow).getElementById(field).value, manualValue);
 });
 
+for (const route of routes) {
+  test(route.key + " checks the selected tool when opened or reactivated", async (t) => {
+    const { open, receive, sent, window } = catalog(t);
+    const root = open(route);
+    const [initial, selected] = states(route);
+    const labels = initial.payload.catalog;
+    const controls = () =>
+      sent.filter((m) => m.route_id === route.route_id && m.payload?.type === "tool_count");
+    receive(initial);
+    receive(selected);
+    const refresh = root.getElementById("tool-refresh");
+    const next = root.getElementById("tool-next");
+    assert.equal(refresh.textContent, labels.refresh);
+    assert.equal(next.textContent, labels["wizard.next"]);
+    assert.equal(refresh.disabled, false);
+    assert.deepEqual(controls(), []);
+    refresh.click();
+    assert.equal(sent.at(-1).payload.type, "refresh");
+    receive(selected);
+    root.host.dispatchEvent(new window.Event("calculator-activated"));
+    assert.equal(controls().length, 1);
+    root.host.dispatchEvent(new window.Event("calculator-activated"));
+    assert.equal(controls().length, 1);
+    receive({
+      type: "route_message",
+      route_id: route.route_id,
+      payload: { type: "tool_count", ok: false },
+    });
+    const error = root.getElementById("tool-error");
+    assert.equal(root.getElementById("step-tool").open, true);
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, labels["error.tool"]);
+    assert.equal(root.getElementById("generate").disabled, true);
+    receive(selected);
+    assert.equal(error.hidden, true);
+    assert.equal(next.textContent, labels["wizard.next"]);
+    next.click();
+    assert.equal(root.getElementById("step-tool").open, false);
+    const beforeOpen = controls().length;
+    root.getElementById("step-tool").querySelector("summary").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(controls().length, beforeOpen + 1);
+    receive({
+      type: "route_message",
+      route_id: route.route_id,
+      payload: { type: "tool_count", ok: true },
+    });
+    assert.equal(error.hidden, true);
+  });
+}
 for (const key of ["pressure-advance", "max-flowrate", "retraction"]) {
   test(key + " opens the calibration guide through Orca", (t) => {
     const { root, sent } = openCalibrator(t, key);

@@ -15,6 +15,8 @@ function mountPage(root, orcaBridge) {
   let settingsPreviewDirty = false;
   let settingsWarningSpecs = [];
   let settingsErrors = [];
+  let checkingTools = false;
+  let toolCheckPending = false;
   let buildStampClicks = 0;
   let autoAccepted = false;
   let prepared = false;
@@ -350,6 +352,7 @@ function mountPage(root, orcaBridge) {
   function request(type, extra = {}) {
     pending = type;
     lastRequest = type;
+    toolCheckPending = false;
     for (const button of root.querySelectorAll("button")) button.disabled = true;
     element("status").textContent = text("working");
     orcaBridge.postMessage(payload(type, extra));
@@ -436,6 +439,13 @@ function mountPage(root, orcaBridge) {
   function activatePage() {
     refreshPreparation();
     refreshProfile();
+  }
+
+  function checkToolCount() {
+    if (!state || checkingTools || toolCheckPending || document.hidden || root.host.hidden) return;
+    checkingTools = true;
+    toolCheckPending = true;
+    orcaBridge.postMessage({ type: "tool_count" });
   }
 
   function scheduleSettingsPreview(delay = 400) {
@@ -1804,6 +1814,19 @@ function mountPage(root, orcaBridge) {
       if (canRefresh) refreshProfile();
       return;
     }
+    if (message.type === "tool_count") {
+      checkingTools = false;
+      toolCheckPending = false;
+      if (state) {
+        release();
+        if (!message.ok) {
+          setStep("tool", "error");
+          element("tool-error").textContent = text("error.tool");
+          element("tool-error").hidden = false;
+        }
+      }
+      return;
+    }
   }
 
   function failGenerate(message) {
@@ -1865,6 +1888,7 @@ function mountPage(root, orcaBridge) {
     setStep("tool", "ok");
     openStep("settings");
   };
+  element("tool-refresh").onclick = () => request("refresh");
   element("tool-select").onchange = (event) => {
     request("select_tool", { tool: Number(event.target.value) });
   };
@@ -1952,7 +1976,9 @@ function mountPage(root, orcaBridge) {
     { signal },
   );
   root.host.addEventListener("calculator-activated", activatePage, { signal });
+  root.host.addEventListener("calculator-activated", checkToolCount, { signal });
   root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
+  root.host.addEventListener("pointerenter", checkToolCount, { signal });
 
   const settingsDetails = element("step-settings");
   if (settingsDetails) {
@@ -1980,6 +2006,7 @@ function mountPage(root, orcaBridge) {
       }
       void openStepExclusive(details);
       if (details.id === "step-generate") runChecks();
+      if (details.id === "step-tool") checkToolCount();
       if (details.id === "step-done") setTimeout(renderAnalysisChart, 0);
     });
   }

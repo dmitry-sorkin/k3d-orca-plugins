@@ -135,6 +135,7 @@ class PressureAdvanceController(WizardController):
     body_name = BODY_NAME
     fields = FIELDS
     catalogs = CATALOGS
+    refresh_tool_count = True
 
     def __init__(
         self,

@@ -22,7 +22,7 @@ from .preferences import (
     register_language_listener,
 )
 from .preview import open_in_current_preview
-from .profiles import OrcaSnapshot, read_snapshot
+from .profiles import OrcaSnapshot, read_snapshot, tool_count
 from .session import CalibrationSession
 from .translations import format_message, language_choices, messages
 
@@ -98,6 +98,8 @@ class CalibrationController:
     preferences_filename = "language.json"
     guidance_field: str | None = None
     methodology_url: str | None = None
+    refresh_tool_count = False
+    """Whether page and first-step refresh must also validate the selected tool."""
 
     def __init__(
         self,
@@ -154,6 +156,24 @@ class CalibrationController:
                 # action and let the next refresh resolve the new mapping.
                 self.session.tool_index = None
             raise
+
+    def forget_unavailable_tool(self) -> None:
+        """Clear a selected tool that the refreshed profile no longer contains."""
+        self.session.tool_index = None
+
+    def tool_still_available(self) -> bool:
+        """Check the selected zero-based tool against the current printer profile."""
+        return self.session.tool_index is None or self.session.tool_index < tool_count(
+            orca.host.preset_bundle()
+        )
+
+    def check_tool_count(self) -> None:
+        """Report whether the profile still contains the selected tool."""
+        try:
+            ok = self.tool_still_available()
+        except Exception:  # noqa: BLE001 - a passive check must not replace the current form
+            return
+        self.post_message({"type": "tool_count", "ok": ok})
 
     def check_settings(self, message: dict[str, Any]) -> None:
         """Compare a form's confirmed revision with the current Orca revision.
@@ -220,6 +240,10 @@ class CalibrationController:
         if action == "check_settings":
             self.check_settings(message)
             return True
+        if action == "tool_count":
+            if self.refresh_tool_count:
+                self.check_tool_count()
+            return True
         if action in {"edit_draft", "clear_draft"}:
             self.session.edit_draft(
                 self,
@@ -236,7 +260,16 @@ class CalibrationController:
             return self.select_tool(message)
         if self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS:
             return self.session.snapshot
-        return self._selected_snapshot()
+        snapshot = self._selected_snapshot()
+        if (
+            self.refresh_tool_count
+            and action == "refresh"
+            and self.session.tool_index is not None
+            and snapshot.tool_index != self.session.tool_index
+        ):
+            self.forget_unavailable_tool()
+            raise CalibrationError("error.tool")
+        return snapshot
 
     def _process_action(
         self,

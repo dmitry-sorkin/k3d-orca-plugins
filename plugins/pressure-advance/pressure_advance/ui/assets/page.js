@@ -20,6 +20,8 @@ function mountPage(root, orcaBridge) {
   let settingsPreviewTimer;
   let settingsPreviewDirty = false;
   let settingsErrors = [];
+  let checkingTools = false;
+  let toolCheckPending = false;
   let requestWatchdog;
   /* A state message arrives before the result and clears `pending`, so the
      requested action is kept separately until its own reply lands. */
@@ -459,6 +461,7 @@ function mountPage(root, orcaBridge) {
   function request(type, extra = {}) {
     pending = type;
     lastRequest = type;
+    toolCheckPending = false;
     for (const button of root.querySelectorAll("button")) button.disabled = true;
     const busy = element("busy");
     if (busy) busy.textContent = text("working");
@@ -745,6 +748,26 @@ function mountPage(root, orcaBridge) {
       release();
       return;
     }
+    if (message.type === "tool_count") {
+      checkingTools = false;
+      toolCheckPending = false;
+      if (state) {
+        release();
+        if (!message.ok) {
+          setStep("tool", "error");
+          element("tool-error").textContent = text("error.tool");
+          element("tool-error").hidden = false;
+        }
+      }
+      return;
+    }
+  }
+
+  function checkToolCount() {
+    if (!state || checkingTools || toolCheckPending || document.hidden || root.host.hidden) return;
+    checkingTools = true;
+    toolCheckPending = true;
+    orcaBridge.postMessage({ type: "tool_count" });
   }
 
   function activatePage() {
@@ -794,6 +817,7 @@ function mountPage(root, orcaBridge) {
     setStep("tool", "ok");
     openStep("settings");
   };
+  element("tool-refresh").onclick = () => request("refresh");
   element("tool-select").onchange = (event) => {
     request("select_tool", { tool: Number(event.target.value) });
   };
@@ -850,6 +874,7 @@ function mountPage(root, orcaBridge) {
       }
       void openStepExclusive(details).then(() => {
         if (details.id === "step-generate") runChecks();
+        if (details.id === "step-tool") checkToolCount();
       });
     });
   }
@@ -886,7 +911,9 @@ function mountPage(root, orcaBridge) {
     { signal },
   );
   root.host.addEventListener("calculator-activated", activatePage, { signal });
+  root.host.addEventListener("calculator-activated", checkToolCount, { signal });
   root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
+  root.host.addEventListener("pointerenter", checkToolCount, { signal });
 
   request("refresh");
   orcaBridge.postMessage({ type: "preview_preference" });

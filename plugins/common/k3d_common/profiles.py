@@ -153,6 +153,12 @@ def _tool_diameters(config: Callable[[str], Any], filament_map: tuple[Any, ...])
     return tool_diameters
 
 
+def tool_count(bundle: PresetSource) -> int:
+    """Return how many tools the live printer profile currently declares."""
+    config = cache(bundle.full_config_value)
+    return len(_tool_diameters(config, vector(config("filament_map"))))
+
+
 def _material_slot(
     filament_index: int | None,
     requested_tool: int | None,

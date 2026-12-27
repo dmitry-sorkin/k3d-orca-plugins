@@ -33,6 +33,39 @@ def wizard(request: pytest.FixtureRequest) -> View[MaxFlowratePage | PressureAdv
     return View(request.param())
 
 
+@pytest.fixture
+def two_tools(
+    wizard: View[MaxFlowratePage | PressureAdvancePage],
+    profile: dict[str, Any],
+) -> View[MaxFlowratePage | PressureAdvancePage]:
+    profile.update(
+        nozzle_diameter=[0.4, 0.6],
+        filament_map=[1, 2],
+        extruder_printable_height=[250, 250],
+        machine_start_gcode=["G28\nT1", "G28\nT2"],
+    )
+    wizard.send("refresh")
+    wizard.send("select_tool", tool=1)
+    return wizard
+
+
+def test_tool_count_check_reports_selected_tool_availability(
+    two_tools: View[MaxFlowratePage | PressureAdvancePage],
+    profile: dict[str, Any],
+) -> None:
+    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": True}
+    profile.update(nozzle_diameter=[0.4], filament_map=[1], extruder_printable_height=[])
+    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": False}
+    controller = two_tools.page.controller
+    assert controller.session.tool_index == 1
+    assert two_tools.send("refresh")["type"] == "errors"
+    assert controller.session.tool_index != 1
+    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": True}
+    assert two_tools.send("refresh")["type"] == "state"
+    assert two_tools.latest("state")["tool_index"] == 0
+    assert two_tools.send("select_tool", tool=1)["type"] == "errors"
+
+
 @pytest.mark.parametrize("step", ["plate", "pipeline"])
 @pytest.mark.parametrize(
     ("condition", "ready"),

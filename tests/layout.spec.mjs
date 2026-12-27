@@ -26,6 +26,8 @@ for (const colorScheme of ["dark", "light"]) {
       await receive(states(route)[0]);
       const panel = page.locator("#panel-" + route.key);
       await expect(panel.locator("#tool-select")).toBeVisible();
+      await expect(panel.locator("#tool-refresh")).toBeVisible();
+      await expect(panel.locator("#tool-next")).toBeVisible();
       // Entering a panel requests a fresh profile before buttons become active.
       await panel.locator("#tool-next").hover();
       await receive(states(route)[0]);

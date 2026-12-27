@@ -102,7 +102,8 @@ function createWizardSteps(root) {
       error.textContent = message.items.map((item) => item.message).join("\n");
       error.hidden = false;
       const retry = root.getElementById("tool-next");
-      retry.textContent = message.refresh_label;
+      const refresh = root.getElementById("tool-refresh");
+      retry.textContent = refresh?.textContent || message.refresh_label;
       retry.disabled = false;
       void openStepExclusive(root.getElementById("step-tool"));
     },

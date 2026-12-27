@@ -44,6 +44,8 @@ Each G-code calibrator keeps its confirmed profile, selected tool and manual edi
 
 If a saved tool disappears before the first profile loads, the wizard shows the error and keeps calibration disabled. Choosing **Refresh from Orca**, returning to the tab or refocusing the window retries the current profile.
 
+The first wizard step also has an **Update** button next to **Next** that refreshes the profile. Activating the calculator page or opening its first step rechecks the current tool count; if the selected tool is no longer present, the wizard returns to that step with the tool error instead of keeping stale settings.
+
 ## From profile to output
 
 ### G-code planning
