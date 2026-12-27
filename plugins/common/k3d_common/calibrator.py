@@ -164,7 +164,7 @@ class CalibrationController:
     def tool_still_available(self) -> bool:
         """Check the selected zero-based tool against the current printer profile."""
         return self.session.tool_index is None or self.session.tool_index < tool_count(
-            orca.host.preset_bundle()
+            orca.host.preset_bundle(),
         )
 
     def check_tool_count(self) -> None:
