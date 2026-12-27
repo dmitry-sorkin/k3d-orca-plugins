@@ -1,12 +1,13 @@
 """Validate calculator forms with a shared schema and override precedence."""
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from math import isfinite
 from typing import Any, Generic, TypeVar, cast
 
 from .errors import CalibrationError
-from .geometry import Bed, Polygon, polygon_edges, segment_crossings
+from .geometry import Bed, Point, Polygon, polygon_edges, segment_crossings
 
 FieldValue = str | bool | int | float | Polygon | tuple[Polygon, ...] | None
 Values = dict[str, FieldValue]
@@ -76,12 +77,20 @@ def field_schema(fields: tuple[Field, ...]) -> list[dict[str, Any]]:
     return [asdict(field) for field in fields]
 
 
-def polygon(value: Any, *, minimum_area_mm2: float = 0.5) -> Polygon:
+def polygon(
+    value: Any,
+    *,
+    minimum_area_mm2: float = 0.5,
+    allow_compound: bool = False,
+) -> Polygon:
     """Validate raw XY coordinates and remove an optional closing duplicate.
 
     Reject duplicate vertices, crossing edges, and areas below the supplied
-    threshold. Machine collision volumes may use a smaller threshold than
-    the editable bed polygon. Invalid input raises ValueError.
+    threshold unless ``allow_compound`` is set. That mode mirrors Orca's
+    bed-keep-out validation: repeated and touching vertices are part of one
+    even-odd region, while crossing edges and zero-area shapes are rejected.
+    Machine collision volumes may use a smaller threshold than the editable
+    bed polygon. Invalid input raises ValueError.
     """
     if not isinstance(value, (list, tuple)) or not 3 <= len(value) <= 256:
         raise ValueError
@@ -95,13 +104,16 @@ def polygon(value: Any, *, minimum_area_mm2: float = 0.5) -> Polygon:
         points.append((x, y))
     if points[-1] == points[0]:
         points.pop()
-    if len(points) < 3 or len(set(points)) != len(points):
+    if len(points) < 3 or (not allow_compound and len(set(points)) != len(points)):
         raise ValueError
     boundary = tuple(points)
     twice_area_mm2 = sum(a[0] * b[1] - b[0] * a[1] for a, b in polygon_edges(boundary))
     if not twice_area_mm2 or abs(twice_area_mm2) < 2 * minimum_area_mm2:
         raise ValueError
-    _check_crossings(boundary)
+    if allow_compound:
+        _check_compound_crossings(boundary)
+    else:
+        _check_crossings(boundary)
     return boundary
 
 
@@ -114,16 +126,78 @@ def _check_crossings(boundary: Polygon) -> None:
             raise ValueError
 
 
-def points_from_config(value: Any) -> list[list[float]]:
-    """The bindings may return point tuples or the serialized XxY vector."""
-    if isinstance(value, str):
-        return (
-            [[float(coordinate) for coordinate in point.split("x")] for point in value.split(",")]
-            if value.strip()
-            else []
+def _check_compound_crossings(boundary: Polygon) -> None:
+    """Reject only proper edge crossings, as Orca's bed keep-out check does."""
+    edges = tuple(polygon_edges(boundary))
+    for index, (start, end) in enumerate(edges):
+        last = len(edges) - 1 if index == 0 else len(edges)
+        if any(_edges_cross(start, end, *edge) for edge in edges[index + 2 : last]):
+            raise ValueError
+
+
+def _edges_cross(
+    first_start: Point,
+    first_end: Point,
+    second_start: Point,
+    second_end: Point,
+) -> bool:
+    """Return whether two edges cross strictly, ignoring touches and collinear overlaps."""
+
+    def side(start: Point, end: Point, point: Point) -> int:
+        cross = (end[0] - start[0]) * (point[1] - start[1]) - (end[1] - start[1]) * (
+            point[0] - start[0]
         )
+        if abs(cross) <= 1e-9:
+            return 0
+        return 1 if cross > 0 else -1
+
+    return (
+        side(first_start, first_end, second_start) * side(first_start, first_end, second_end) < 0
+        and side(second_start, second_end, first_start) * side(second_start, second_end, first_end)
+        < 0
+    )
+
+
+_NUMBER_PREFIX = re.compile(
+    r"\s*[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?",
+)
+
+
+def _serialized_coordinate(text: str) -> float:
+    """Parse the numeric prefix of one coordinate like Orca's stream extraction."""
+    match = _NUMBER_PREFIX.match(text)
+    return float(match.group(0)) if match else 0.0
+
+
+def points_from_config(value: Any) -> list[list[float]]:
+    """Decode Orca's point serialization or native point tuples.
+
+    The plugin host returns ``ConfigOptionPoints::serialize()`` text with
+    lowercase ``x`` separators. Accept it with the same leniency as Orca's
+    ``ConfigOptionPoints::deserialize``: split at commas, split each item at
+    the first ``x``, read a numeric prefix and default missing or unreadable
+    coordinates to zero. JSON lists of point strings are joined with commas,
+    while nested numeric pairs are used directly.
+    """
+    if isinstance(value, str):
+        if not value:
+            return []
+        points = []
+        items = value.split(",")
+        # std::getline does not emit a final empty item after a trailing comma.
+        if items[-1] == "":
+            items.pop()
+        for item in items:
+            x_text, separator, y_text = item.partition("x")
+            points.append(
+                [
+                    _serialized_coordinate(x_text),
+                    _serialized_coordinate(y_text) if separator else 0.0,
+                ],
+            )
+        return points
     if isinstance(value, (list, tuple)):
-        if value and isinstance(value[0], str):
+        if value and all(isinstance(point, str) for point in value):
             return points_from_config(",".join(value))
         return [list(point) for point in value]
     return []
@@ -190,13 +264,21 @@ def parse_field(field: Field, value: Any) -> FieldValue:
 
 
 def _parse_polygons(field: Field, value: Any) -> Polygon | tuple[Polygon, ...]:
+    compound = field.key == "bed_exclusions"
     try:
         if field.kind == "polygon":
             return polygon(_decode_point_list(value))
         value = _decode_polygons(value)
         if not isinstance(value, (list, tuple)) or len(value) > 32:
             raise ValueError
-        return tuple(polygon(points) for points in value)
+        return tuple(
+            polygon(
+                points,
+                minimum_area_mm2=0.0 if compound else 0.5,
+                allow_compound=compound,
+            )
+            for points in value
+        )
     except (TypeError, ValueError, OverflowError) as error:
         raise CalibrationError("error.polygon", field.key) from error
 

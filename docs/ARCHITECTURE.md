@@ -46,6 +46,8 @@ If a saved tool disappears before the first profile loads, the wizard shows the 
 
 The first wizard step also has an **Update** button next to **Next** that refreshes the profile. Activating the calculator page or opening its first step rechecks the current tool count; if the selected tool is no longer present, the wizard returns to that step with the tool error instead of keeping stale settings.
 
+Bed point coordinates arrive in Orca's `ConfigOptionPoints` serialization, or as JSON point lists in forms and tests. The reader mirrors Orca's comma, lowercase `x` and numeric-prefix decoding. Orca's `bed_exclude_area` may also describe compound keep-outs with repeated or touching vertices; these are accepted as one even-odd region and split into simple pieces before layout checks, so internal bridge edges cannot reject a footprint.
+
 ## From profile to output
 
 ### G-code planning

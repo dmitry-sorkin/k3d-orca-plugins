@@ -401,6 +401,54 @@ def test_manual_polygon_formats(
 
 @pytest.mark.orca
 @pytest.mark.parametrize(
+    "excluded",
+    [
+        "0x0,255x0,255x255,0x255,0x0,2x2,2x253,253x253,253x2,2x2",
+        "0x0,3x0,3x420,0x420,0x0,423x0,423x0,423x0,423x0,426x0,426x420,423x420,423x0,0x0,0x0,0x0",
+        "0x0,28x0,28x28,0x28,0x28,8x28,8x256,0x256",
+        "25x245,25x240,115x240,115x245,208x245,208x240,245x240,245x245,208x245",
+        "0x0,16x0,16x13,0x13,0x0,0x0,0x0,0x0,0x13,6x13,6x23,0x23,0x13,0x13,0x13,0x13,"
+        "0x387,53x387,53x390,0x390,0x387,0x387,0x397,0x390,338x390,338x384,390x384,"
+        "390x390,0x390",
+        "0x305,0x302,35x302,35x305,305x305,305x305,305x305,305x20,293x20,293x0,305x0,"
+        "305x20,305x305",
+    ],
+    ids=[
+        "anycubic-kobra-3",
+        "anycubic-kobra-3-max",
+        "bbl",
+        "qidi-q1-pro",
+        "qidi-x-max-4",
+        "qidi-x-plus-4",
+    ],
+)
+def test_profile_accepts_orca_compound_bed_exclusions(
+    bundle: Mock,
+    flow_config: dict[str, Any],
+    excluded: str,
+) -> None:
+    flow_config["printable_area"] = "0x0,500x0,500x500,0x500"
+    flow_config["bed_exclude_area"] = excluded
+    resolved = resolve_fields(read_snapshot(bundle).values, {})
+    assert not resolved.errors
+    exclusions = resolved.values["bed_exclusions"]
+    assert isinstance(exclusions, tuple)
+    assert len(exclusions) == 1
+
+
+@pytest.mark.orca
+def test_profile_ignores_an_invalid_orca_bed_exclusion(
+    bundle: Mock,
+    flow_config: dict[str, Any],
+) -> None:
+    flow_config["bed_exclude_area"] = "0x0,40x40,0x50,50x0"
+    resolved = resolve_fields(read_snapshot(bundle).values, {})
+    assert not resolved.errors
+    assert resolved.values["bed_exclusions"] == ()
+
+
+@pytest.mark.orca
+@pytest.mark.parametrize(
     "raw",
     [
         [[0, 0], [40, 40], [0, 50], [50, 0]],

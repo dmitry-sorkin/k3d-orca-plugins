@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from .errors import CalibrationError
 from .firmware import ORCA_FIRMWARE_IDS
 from .forms import points_from_config as points_from_config
+from .forms import polygon
 
 PLATE_TEMPERATURE_KEYS = {
     "supertack plate": "supertack_plate_temp",
@@ -197,7 +198,13 @@ def _workspace(
     if bed_points:
         include("bed_polygon", "printable_area", bed_points)
         if len(exclusion) >= 3:
-            include("bed_exclusions", "bed_exclude_area", [exclusion])
+            try:
+                polygon(exclusion, minimum_area_mm2=0, allow_compound=True)
+            except (TypeError, ValueError, OverflowError):
+                # Orca also ignores an invalid legacy keep-out on profile load.
+                pass
+            else:
+                include("bed_exclusions", "bed_exclude_area", [exclusion])
     height_candidates = (
         (nullable_number_at(config("printable_height"), 0), "printable_height"),
         (

@@ -122,7 +122,12 @@ class PrintGeometry:
         try:
             bed_polygon = polygon(points_from_config(self.config["printable_area"]))
             excluded = points_from_config(self.config.get("bed_exclude_area"))
-            bed = Bed(bed_polygon, (polygon(excluded),) if len(excluded) >= 3 else ())
+            bed = Bed(
+                bed_polygon,
+                (polygon(excluded, minimum_area_mm2=0, allow_compound=True),)
+                if len(excluded) >= 3
+                else (),
+            )
             configured_heights = (
                 nullable_number_at(self.config.get("printable_height"), 0),
                 nullable_number_at(self.config.get("extruder_printable_height"), tool_index),

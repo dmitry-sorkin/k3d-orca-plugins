@@ -143,6 +143,105 @@ def touches_rectangle(polygon: Polygon, rectangle: Rectangle) -> bool:
     )
 
 
+def _is_simple_polygon(points: Polygon) -> bool:
+    """Return whether the vertices form a simple, non-touching boundary."""
+    if len(set(points)) != len(points):
+        return False
+    edges = tuple(polygon_edges(points))
+    for index, (start, end) in enumerate(edges):
+        last = len(edges) - 1 if index == 0 else len(edges)
+        if any(segment_crossings(start, end, *edge) for edge in edges[index + 2 : last]):
+            return False
+    return True
+
+
+def _trapezoids(points: Polygon) -> tuple[Polygon, ...]:
+    """Split a weakly simple, even-odd polygon into simple vertical trapezoids.
+
+    Orca accepts keep-out point lists that repeat vertices or overlap edges,
+    for example joined rectangles or a ring. An even-odd sweep over the vertex
+    X coordinates produces simple convex pieces. Their union is the same
+    region, without the internal bridge edges that must not reject a footprint.
+    """
+    x_values = sorted({point[0] for point in points})
+    edges = tuple(polygon_edges(points))
+    pieces: list[Polygon] = []
+
+    for left, right in pairwise(x_values):
+        if right - left <= 1e-12:
+            continue
+        crossings = _vertical_crossings(edges, (left + right) / 2)
+        for low, high in zip(crossings[0::2], crossings[1::2], strict=True):
+            piece = _trapezoid(left, right, low, high)
+            if piece is not None:
+                pieces.append(piece)
+    return tuple(pieces)
+
+
+_Crossing = tuple[float, Point, Point]
+
+
+def _line_y(start: Point, end: Point, x: float) -> float:
+    """Return the Y of a non-vertical edge at a given X."""
+    return start[1] + (end[1] - start[1]) * (x - start[0]) / (end[0] - start[0])
+
+
+def _vertical_crossings(
+    edges: tuple[tuple[Point, Point], ...],
+    x: float,
+) -> list[_Crossing]:
+    """Return crossings of a vertical sweep line, sorted by Y."""
+    crossings: list[_Crossing] = []
+    for start, end in edges:
+        if start[0] == end[0] or not min(start[0], end[0]) < x < max(start[0], end[0]):
+            continue
+        crossings.append((_line_y(start, end, x), start, end))
+    if len(crossings) % 2:
+        raise ValueError("Odd number of polygon crossings")
+    crossings.sort(key=lambda crossing: crossing[0])
+    return crossings
+
+
+def _trapezoid(left: float, right: float, low: _Crossing, high: _Crossing) -> Polygon | None:
+    """Build one simple piece between two adjacent sweep crossings."""
+    if high[0] - low[0] <= 1e-12:
+        return None
+    corners = [
+        (left, _line_y(low[1], low[2], left)),
+        (right, _line_y(low[1], low[2], right)),
+        (right, _line_y(high[1], high[2], right)),
+        (left, _line_y(high[1], high[2], left)),
+    ]
+    piece: list[Point] = []
+    for corner in corners:
+        if (
+            not piece
+            or abs(corner[0] - piece[-1][0]) > 1e-12
+            or abs(corner[1] - piece[-1][1]) > 1e-12
+        ):
+            piece.append(corner)
+    if (
+        len(piece) > 1
+        and abs(piece[0][0] - piece[-1][0]) <= 1e-12
+        and abs(piece[0][1] - piece[-1][1]) <= 1e-12
+    ):
+        piece.pop()
+    if len(piece) < 3:
+        return None
+    twice_area = sum(a[0] * b[1] - b[0] * a[1] for a, b in polygon_edges(tuple(piece)))
+    return tuple(piece) if twice_area else None
+
+
+def _normalize_exclusion(polygon: Polygon) -> tuple[Polygon, ...]:
+    """Return simple polygons covering one Orca keep-out region."""
+    points = polygon
+    if points and points[-1] == points[0]:
+        points = points[:-1]
+    if _is_simple_polygon(points):
+        return (points,)
+    return _trapezoids(points)
+
+
 def segment_touches_rectangle(start: Point, end: Point, rectangle: Rectangle) -> bool:
     """Clip a segment to the rectangle's X and Y intervals.
 
@@ -173,13 +272,27 @@ class Bed:
     """A printable region and zero or more keep-out polygons in printer XY.
 
     The field schema normalizes rim vertices before construction. A caller
-    using the domain directly should supply valid, nonempty polygons.
+    using the domain directly should supply valid, nonempty polygons. Orca
+    keep-out polygons may repeat or touch vertices; those are split into
+    simple even-odd pieces here so the exact rectangle checks stay reliable.
     """
 
     printable_polygon_mm: Polygon
     excluded_polygons_mm: tuple[Polygon, ...] = ()
     limiting_polygons_mm: tuple[Polygon, ...] = ()
     """Additional printer or tool boundaries. A print must fit inside each."""
+
+    def __post_init__(self) -> None:
+        if self.excluded_polygons_mm:
+            object.__setattr__(
+                self,
+                "excluded_polygons_mm",
+                tuple(
+                    piece
+                    for polygon in self.excluded_polygons_mm
+                    for piece in _normalize_exclusion(polygon)
+                ),
+            )
 
     @property
     def boundaries(self) -> tuple[Polygon, ...]:

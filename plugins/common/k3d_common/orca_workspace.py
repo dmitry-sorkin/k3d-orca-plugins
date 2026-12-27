@@ -87,7 +87,10 @@ def resolve_workspace(
             if boundary != bed.printable_polygon_mm:
                 boundaries.append(boundary)
         if "bed_exclusions" in values:
-            exclusions.extend(polygon(area) for area in values["bed_exclusions"][0])
+            exclusions.extend(
+                polygon(area, minimum_area_mm2=0, allow_compound=True)
+                for area in values["bed_exclusions"][0]
+            )
     except (IndexError, TypeError, ValueError, OverflowError) as error:
         raise CalibrationError("error.orca_geometry") from error
     return workspace_from_config(

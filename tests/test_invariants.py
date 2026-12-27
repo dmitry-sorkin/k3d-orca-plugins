@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from math import hypot, pi
+from typing import Any
 
 import pytest
 from hypothesis import given
@@ -15,7 +16,7 @@ from k3d_kalibrators.accuracy.integration.project import (
 )
 from k3d_kalibrators.common.errors import CalibrationError
 from k3d_kalibrators.common.extrusion import Bead
-from k3d_kalibrators.common.forms import Field, parse_field, polygon
+from k3d_kalibrators.common.forms import Field, parse_field, points_from_config, polygon
 from k3d_kalibrators.common.geometry import Bed, Rectangle, bounds
 from k3d_kalibrators.common.motion import MotionWriter, commanded_speed_mm_s, feedrate_word
 from k3d_kalibrators.common.orca_workspace import collision_volumes, workspace_from_config
@@ -145,6 +146,109 @@ def test_bad_moves_never_advance_the_writer(invalid: float) -> None:
 def test_bad_bed_boundaries(points: list[list[float]]) -> None:
     with pytest.raises(ValueError):
         polygon(points)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", []),
+        ("0x0,400x0,400x250,0x250", [[0, 0], [400, 0], [400, 250], [0, 250]]),
+        (" 1 x 2 , .5x3.0e1 , 4x , -5 ", [[1, 2], [0.5, 30], [4, 0], [-5, 0]]),
+        ("0X0", [[0, 0]]),
+        ("1x2x3", [[1, 2]]),
+        ("1x2,", [[1, 2]]),
+        ("1x2,,3x4", [[1, 2], [0, 0], [3, 4]]),
+        (["0x0", "400x0"], [[0, 0], [400, 0]]),
+        (["-20", "10"], [[-20, 0], [10, 0]]),
+        ([[0, 0], [400, 0], [400, 250], [0, 250]], [[0, 0], [400, 0], [400, 250], [0, 250]]),
+    ],
+    ids=[
+        "empty",
+        "serialized",
+        "lenient-tokens",
+        "uppercase-x-is-not-a-separator",
+        "extra-x",
+        "trailing-comma",
+        "empty-item",
+        "json-strings",
+        "single-coordinates",
+        "json-pairs",
+    ],
+)
+def test_points_from_config_matches_orca(raw: Any, expected: list[list[float]]) -> None:
+    assert points_from_config(raw) == expected
+
+
+def test_polygon_compound_mode_accepts_touching_vertices() -> None:
+    shape = ((0, 0), (10, 0), (10, 10), (0, 10), (0, 10), (5, 10), (5, 20), (0, 20))
+    with pytest.raises(ValueError):
+        polygon(shape)
+    assert polygon(shape, minimum_area_mm2=0, allow_compound=True) == shape
+    with pytest.raises(ValueError):
+        polygon(((0, 0), (1, 2), (0, 2), (2, 0)), allow_compound=True)
+
+
+@pytest.mark.parametrize(
+    ("excluded", "blocked", "allowed"),
+    [
+        (
+            "0x0,255x0,255x255,0x255,0x0,2x2,2x253,253x253,253x2,2x2",
+            (0.5, 0.5, 1.5, 1.5),
+            (10, 10, 250, 250),
+        ),
+        (
+            "0x0,3x0,3x420,0x420,0x0,423x0,423x0,423x0,423x0,426x0,426x420,423x420,423x0,"
+            "0x0,0x0,0x0",
+            (0.5, 10, 2.5, 20),
+            (100, 100, 200, 200),
+        ),
+        (
+            "0x0,28x0,28x28,0x28,0x28,8x28,8x256,0x256",
+            (10, 10, 20, 20),
+            (50, 50, 60, 60),
+        ),
+        (
+            "25x245,25x240,115x240,115x245,208x245,208x240,245x240,245x245,208x245",
+            (30, 241, 40, 244),
+            (120, 240, 200, 245),
+        ),
+        (
+            "0x0,16x0,16x13,0x13,0x0,0x0,0x0,0x0,0x13,6x13,6x23,0x23,0x13,0x13,0x13,0x13,"
+            "0x387,53x387,53x390,0x390,0x387,0x387,0x397,0x390,338x390,338x384,390x384,"
+            "390x390,0x390",
+            (1, 14, 5, 22),
+            (100, 100, 200, 200),
+        ),
+        (
+            "0x305,0x302,35x302,35x305,305x305,305x305,305x305,305x20,293x20,293x0,305x0,"
+            "305x20,305x305",
+            (294, 5, 304, 15),
+            (100, 100, 200, 200),
+        ),
+    ],
+    ids=[
+        "anycubic-kobra-3",
+        "anycubic-kobra-3-max",
+        "bbl",
+        "qidi-q1-pro",
+        "qidi-x-max-4",
+        "qidi-x-plus-4",
+    ],
+)
+def test_orca_compound_bed_exclusions_are_split_and_honored(
+    excluded: str,
+    blocked: tuple[float, float, float, float],
+    allowed: tuple[float, float, float, float],
+) -> None:
+    shape = polygon(
+        points_from_config(excluded),
+        minimum_area_mm2=0,
+        allow_compound=True,
+    )
+    bed = Bed(Rectangle(0, 0, 500, 500).corners(), (shape,))
+    assert len(bed.excluded_polygons_mm) > 1
+    assert not bed.contains(Rectangle(*blocked))
+    assert bed.contains(Rectangle(*allowed))
 
 
 @pytest.mark.parametrize(
