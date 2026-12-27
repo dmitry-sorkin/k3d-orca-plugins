@@ -20,4 +20,4 @@ The extrusion formula is nominal line width times layer height times XY distance
 
 The [Orca adapter](retraction/integration/orca_settings.py) reads layered profile values with overrides, including active line widths, retraction settings, and constant PA. One layer height applies to rafts and walls, following the web test. The speed sweep applies the same value to withdrawal and recovery.
 
-The standalone renderer uses the machine start and end templates. The [template renderer](../common/k3d_common/templates.py) supports basic Orca references and `$LA` for the optional PA command. On multi-tool printers, the test selects the requested tool after startup and before its first move. RepRapFirmware's fixed PA adapter addresses `D0`.
+The standalone renderer uses the machine start and end templates. The [template renderer](../common/k3d_common/templates.py) supports basic Orca references and `$LA` for the optional PA command. On multi-tool printers, the test selects the tool mapped to the chosen filament after startup and before its first move. RepRapFirmware's fixed PA adapter addresses `D0`.

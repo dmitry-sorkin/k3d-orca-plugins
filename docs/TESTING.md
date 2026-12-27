@@ -32,13 +32,13 @@ assert reply["check_token"] == token
 // Wrong
 select.value = "1";
 select.dispatchEvent(new window.Event("change"));
-assert.equal(sent.at(-1).payload.tool, 1);
+assert.equal(sent.at(-1).payload.filament, 1);
 
 // Right
-const selectedTool = 1;
-select.value = String(selectedTool);
+const selectedFilament = 1;
+select.value = String(selectedFilament);
 select.dispatchEvent(new window.Event("change"));
-assert.equal(sent.at(-1).payload.tool, selectedTool);
+assert.equal(sent.at(-1).payload.filament, selectedFilament);
 ~~~
 
 Reuse the input even when its representation changes. For a computed result, keep an independent expectation. For example, a test may supply a speed of `20` mm/s and expect `F1200.000`. Keep unrelated quantities separate even when their values happen to match.

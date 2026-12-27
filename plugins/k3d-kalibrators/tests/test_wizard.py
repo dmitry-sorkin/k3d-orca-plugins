@@ -17,6 +17,7 @@ from k3d_kalibrators.common.placeholder import write_placeholder
 from k3d_kalibrators.max_flowrate.ui.page import MaxFlowratePage
 from k3d_kalibrators.pressure_advance.ui import controller
 from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
+from k3d_kalibrators.retraction.ui.page import RetractionPage
 from k3d_kalibrators.ui.router import CalibratorsPage
 from plugin_fixture import View
 
@@ -33,37 +34,79 @@ def wizard(request: pytest.FixtureRequest) -> View[MaxFlowratePage | PressureAdv
     return View(request.param())
 
 
-@pytest.fixture
-def two_tools(
+def test_filament_count_check_tracks_material_slots(
     wizard: View[MaxFlowratePage | PressureAdvancePage],
     profile: dict[str, Any],
-) -> View[MaxFlowratePage | PressureAdvancePage]:
-    profile.update(
-        nozzle_diameter=[0.4, 0.6],
-        filament_map=[1, 2],
-        extruder_printable_height=[250, 250],
-        machine_start_gcode=["G28\nT1", "G28\nT2"],
-    )
-    wizard.send("refresh")
-    wizard.send("select_tool", tool=1)
-    return wizard
-
-
-def test_tool_count_check_reports_selected_tool_availability(
-    two_tools: View[MaxFlowratePage | PressureAdvancePage],
-    profile: dict[str, Any],
+    host: Mock,
 ) -> None:
-    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": True}
-    profile.update(nozzle_diameter=[0.4], filament_map=[1], extruder_printable_height=[])
-    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": False}
-    controller = two_tools.page.controller
-    assert controller.session.tool_index == 1
-    assert two_tools.send("refresh")["type"] == "errors"
-    assert controller.session.tool_index != 1
-    assert two_tools.send("tool_count") == {"type": "tool_count", "ok": True}
-    assert two_tools.send("refresh")["type"] == "state"
-    assert two_tools.latest("state")["tool_index"] == 0
-    assert two_tools.send("select_tool", tool=1)["type"] == "errors"
+    bundle = host.preset_bundle.return_value
+    bundle.current_filament_preset_names.return_value = ["PLA", "PETG", "ABS", "TPU"]
+    profile.update(
+        nozzle_diameter=[0.4],
+        filament_map=[1, 1, 1, 1],
+        extruder_printable_height=[],
+    )
+    assert wizard.send("filament_count") == {"type": "filament_count", "ok": True}
+    state = wizard.send("refresh")
+    assert state["type"] == "state"
+    assert state["tool_count"] == 1
+    assert state["multiple_filaments"] is True
+    assert wizard.send("filament_count") == {"type": "filament_count", "ok": True}
+    bundle.current_filament_preset_names.return_value = ["PLA", "PETG"]
+    assert wizard.send("filament_count") == {"type": "filament_count", "ok": False}
+    state = wizard.send("refresh")
+    assert state["type"] == "state"
+    assert state["multiple_filaments"] is True
+    assert wizard.send("filament_count") == {"type": "filament_count", "ok": True}
+
+
+@pytest.fixture(params=[MaxFlowratePage, PressureAdvancePage, RetractionPage])
+def calibrator_view(
+    request: pytest.FixtureRequest,
+) -> View[MaxFlowratePage | PressureAdvancePage | RetractionPage]:
+    return View(request.param())
+
+
+def test_filament_selection_uses_its_mapped_tool(
+    calibrator_view: View[MaxFlowratePage | PressureAdvancePage | RetractionPage],
+    profile: dict[str, Any],
+    host: Mock,
+) -> None:
+    bundle = host.preset_bundle.return_value
+    names = ["PLA", "PETG", "ABS"]
+    temperatures = [210, 230, 250]
+    diameters = [0.4, 0.6]
+    mapping = [1, 2, 1]
+    expected_tools = [tool - 1 for tool in mapping]
+    bundle.current_filament_preset_names.return_value = names
+    profile.update(
+        nozzle_diameter=diameters,
+        filament_map=mapping,
+        extruder_printable_height=[250, 250],
+        nozzle_temperature_initial_layer=temperatures,
+    )
+    state = calibrator_view.send("refresh", webview_locale="en")
+    assert state["type"] == "state"
+    assert state["filament_count"] == len(names)
+    assert state["filament_names"] == names
+    assert state["filament_tools"] == expected_tools
+    assert state["tool_count"] == len(diameters)
+    assert state["filament_index"] == 0
+    assert state["tool_index"] == 0
+
+    selected_filament = 1
+    state = calibrator_view.send(
+        "select_filament",
+        filament=selected_filament,
+        webview_locale="en",
+    )
+    expected_tool = mapping[selected_filament] - 1
+    assert state["type"] == "state"
+    assert state["filament_index"] == selected_filament
+    assert state["filament_name"] == names[selected_filament]
+    assert state["tool_index"] == expected_tool
+    assert state["nozzle_diameter_mm"] == diameters[expected_tool]
+    assert state["values"]["nozzle_temperature_c"][0] == temperatures[selected_filament]
 
 
 @pytest.mark.parametrize("step", ["plate", "pipeline"])

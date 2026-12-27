@@ -13,7 +13,7 @@ const replies = (route, type) =>
     (message) => message.route_id === route.route_id && message.payload?.type === type,
   );
 export const states = (route) => replies(route, "state");
-export function afterToolRemoval(key) {
+export function afterFilamentRemoval(key) {
   const route = messages.findLast((message) => message.type === "route" && message.key === key);
   return { route, error: replies(route, "errors")[0], recovered: states(route)[0] };
 }

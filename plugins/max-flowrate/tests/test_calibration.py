@@ -541,6 +541,14 @@ def test_snapshot_rejects_unavailable_tools(bundle: Mock, index: int) -> None:
 
 
 @pytest.mark.orca
+@pytest.mark.parametrize("index", [-1, 2], ids=["negative", "past-last-filament"])
+def test_snapshot_rejects_unavailable_filaments(bundle: Mock, index: int) -> None:
+    with pytest.raises(CalibrationError) as rejected:
+        read_snapshot(bundle, filament_index=index)
+    assert rejected.value.key == "error.filament"
+
+
+@pytest.mark.orca
 def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(
     bundle: Mock,
     flow_config: dict[str, Any],
@@ -555,6 +563,9 @@ def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(
     recovery = flow_config[recovery_key][tool]
     snapshot = read_snapshot(bundle, filament_index=slot)
     assert snapshot.tool_index == tool
+    assert snapshot.filament_tools == tuple(
+        mapped_tool - 1 for mapped_tool in flow_config["filament_map"]
+    )
     assert snapshot.values["nozzle_diameter_mm"][0] == diameter
     assert snapshot.values["bed_temperature_c"][0] == bed_temperature
     assert snapshot.values["retract_length_mm"][0] == length
@@ -576,7 +587,7 @@ def test_snapshot_indexes_tool_and_filament_and_preserves_zero_override(
 
 def test_locale_fallback_and_stable_ui_ids() -> None:
     assert CATALOGS["en"].keys() == CATALOGS["ru"].keys()
-    for key in ("tool.select", "tool.select_help", "error.tool"):
+    for key in ("tool.select", "tool.select_help", "error.tool", "error.filament"):
         assert key in CATALOGS["en"]
         assert key in CATALOGS["ru"]
     for field in FIELDS:

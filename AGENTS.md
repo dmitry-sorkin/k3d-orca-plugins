@@ -14,13 +14,13 @@ Declare every value you supply and later check **once**, then reuse the same nam
 
 ~~~python
 # Wrong
-flow.send("select_tool", tool=1)
-assert flow.latest("state")["tool_index"] == 1
+flow.send("select_filament", filament=1)
+assert flow.latest("state")["filament_index"] == 1
 
 # Right
-selected_tool = 1
-flow.send("select_tool", tool=selected_tool)
-assert flow.latest("state")["tool_index"] == selected_tool
+selected_filament = 1
+flow.send("select_filament", filament=selected_filament)
+assert flow.latest("state")["filament_index"] == selected_filament
 ~~~
 
 ## Project constraints
@@ -57,7 +57,7 @@ Check [documented deviations](docs/ORCA_DIFFERENCES.md) first. Record intentiona
 
 ## Calibration behavior
 
-- Use one plan for tables and G-code. Pass `CalibrationSession.tool_index` to the snapshot reader. Reject unavailable tools with `error.tool`. On multi-tool printers, select `T{n}` before the first test move.
+- Use one plan for tables and G-code. The page selects a filament slot; pass `CalibrationSession.filament_index` to the snapshot reader and derive its tool through `filament_map`. Reject unavailable filaments with `error.filament` and explicit unavailable tools with `error.tool`. On multi-tool printers, select `T{n}` before the first test move.
 - Manual bounds may only narrow the workspace. Preserve exclusions and check rounded moves with `MotionWriter`. Enforce the [tower wall limit](plugins/common/k3d_common/jobs.py) before planning Pressure Advance or Retraction paths, even for calculation alone.
 - Slicing wizards use the [shared pipeline](plugins/common/k3d_common/pipeline.py). Preserve the [registered class path](plugins/max-flowrate/max_flowrate/pipeline.py). Replace only model motion so Orca’s expanded start and end commands survive export.
 - For Accuracy, preserve unsaved overrides and placement in the 3MF copy. Check predictions with both K3D and rounded Orca values. Revalidate saved corrections before applying them.

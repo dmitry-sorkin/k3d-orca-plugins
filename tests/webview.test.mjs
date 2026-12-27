@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import { setImmediate as settle } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { JSDOM, VirtualConsole } from "jsdom";
-import { html, choices, inputs, routes, routeFor, states, afterToolRemoval } from "./catalog.mjs";
+import {
+  html,
+  choices,
+  inputs,
+  routes,
+  routeFor,
+  states,
+  afterFilamentRemoval,
+} from "./catalog.mjs";
 
 function webview(t, documentHtml, releases = []) {
   const console = new VirtualConsole();
@@ -74,33 +82,60 @@ test("only released tabs mount on demand and a stale route cannot replace the se
 });
 
 for (const route of routes) {
-  test(route.key + " sends the selected tool and renders the matching material", (t) => {
+  test(route.key + " sends the selected filament and renders the matching material", (t) => {
     const { open, receive, window, sent } = catalog(t);
     const root = open(route);
     const [initial, selected] = states(route);
-    const { printer, process, filaments, selectedTool } = inputs;
+    const { printer, process, filaments, selectedFilament, filamentTools } = inputs;
     receive(initial);
     assert.equal(root.getElementById("profile-printer").textContent, printer);
     assert.equal(root.getElementById("profile-process").textContent, process);
-    const select = root.getElementById("tool-select");
+    const select = root.getElementById("filament-select");
     assert.equal(select.options.length, filaments.length);
+    assert.deepEqual(
+      Array.from(select.options, (option) => option.textContent),
+      filaments.map((name, index) => `T${filamentTools[index]} - ${name}`),
+    );
     assert.equal(root.getElementById("profile-filament").textContent, filaments[0]);
-    select.value = String(selectedTool);
+    select.value = String(selectedFilament);
     select.dispatchEvent(new window.Event("change"));
-    assert.equal(sent.at(-1).payload.type, "select_tool");
-    assert.equal(sent.at(-1).payload.tool, selectedTool);
+    assert.equal(sent.at(-1).payload.type, "select_filament");
+    assert.equal(sent.at(-1).payload.filament, selectedFilament);
     receive(selected);
-    assert.equal(root.getElementById("profile-filament").textContent, filaments[selectedTool]);
-    assert.equal(select.value, String(selectedTool));
+    assert.equal(root.getElementById("profile-filament").textContent, filaments[selectedFilament]);
+    assert.equal(select.value, String(selectedFilament));
     assert.equal(root.getElementById("generate").disabled, true);
   });
 }
 
+test("retraction selects a filament from the shared profile card", (t) => {
+  const { open, receive, sent, window } = catalog(t);
+  const retraction = routeFor("retraction");
+  revealHiddenTabs(open(routeFor("max-flowrate")));
+  const root = open(retraction);
+  const [initial, selected] = states(retraction);
+  const { filaments, filamentTools } = inputs;
+  receive(initial);
+  const select = root.getElementById("filament-select");
+  assert.equal(select.options.length, filaments.length);
+  assert.deepEqual(
+    Array.from(select.options, (option) => option.textContent),
+    filaments.map((name, index) => `T${filamentTools[index]} - ${name}`),
+  );
+  const nextFilament = 1;
+  select.value = String(nextFilament);
+  select.dispatchEvent(new window.Event("change"));
+  assert.equal(sent.at(-1).payload.type, "select_filament");
+  assert.equal(sent.at(-1).payload.filament, nextFilament);
+  receive(selected);
+  assert.equal(select.value, String(nextFilament));
+});
+
 for (const { key } of routes) {
   for (const retry of ["button", "reactivation", "focus"]) {
-    test(key + " recovers after tool removal via " + retry, (t) => {
+    test(key + " recovers after filament removal via " + retry, (t) => {
       const { open, receive, sent, window } = catalog(t);
-      const { route, error, recovered } = afterToolRemoval(key);
+      const { route, error, recovered } = afterFilamentRemoval(key);
       const root = open(route);
       const notice = root.getElementById("tool-error");
       const next = root.getElementById("tool-next");
@@ -111,7 +146,7 @@ for (const { key } of routes) {
 
       receive(error);
       assert.equal(notice.hidden, false);
-      assert.equal(notice.textContent, labels["error.tool"]);
+      assert.equal(notice.textContent, labels["error.filament"]);
       assert.equal(next.textContent, labels.refresh);
       assert.equal(root.getElementById("settings-next").disabled, true);
       assert.equal(root.getElementById("generate").disabled, true);
@@ -135,7 +170,7 @@ for (const { key } of routes) {
       receive(recovered);
       assert.equal(notice.hidden, true);
       assert.equal(root.getElementById("profile-printer").textContent, inputs.printer);
-      assert.equal(root.getElementById("tool-choice").hidden, true);
+      assert.equal(root.getElementById("filament-choice").hidden, true);
       assert.equal(next.textContent, labels["wizard.next"]);
       assert.equal(next.disabled, false);
     });
@@ -161,13 +196,13 @@ test("Max Flowrate retains manual values and ignores hidden panel actions", (t) 
 });
 
 for (const route of routes) {
-  test(route.key + " checks the selected tool when opened or reactivated", async (t) => {
+  test(route.key + " checks the filament count when opened or reactivated", async (t) => {
     const { open, receive, sent, window } = catalog(t);
     const root = open(route);
     const [initial, selected] = states(route);
     const labels = initial.payload.catalog;
     const controls = () =>
-      sent.filter((m) => m.route_id === route.route_id && m.payload?.type === "tool_count");
+      sent.filter((m) => m.route_id === route.route_id && m.payload?.type === "filament_count");
     receive(initial);
     receive(selected);
     const refresh = root.getElementById("tool-refresh");
@@ -186,12 +221,12 @@ for (const route of routes) {
     receive({
       type: "route_message",
       route_id: route.route_id,
-      payload: { type: "tool_count", ok: false },
+      payload: { type: "filament_count", ok: false },
     });
     const error = root.getElementById("tool-error");
     assert.equal(root.getElementById("step-tool").open, true);
     assert.equal(error.hidden, false);
-    assert.equal(error.textContent, labels["error.tool"]);
+    assert.equal(error.textContent, labels["error.filaments"]);
     assert.equal(root.getElementById("generate").disabled, true);
     receive(selected);
     assert.equal(error.hidden, true);
@@ -205,7 +240,7 @@ for (const route of routes) {
     receive({
       type: "route_message",
       route_id: route.route_id,
-      payload: { type: "tool_count", ok: true },
+      payload: { type: "filament_count", ok: true },
     });
     assert.equal(error.hidden, true);
   });

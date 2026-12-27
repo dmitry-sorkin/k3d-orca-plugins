@@ -41,30 +41,49 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return launch
 
 
-def test_tool_choice_shared_across_views(flow: FlowView, flow_config: dict[str, Any]) -> None:
+def test_filament_choice_shared_across_views(
+    flow: FlowView,
+    flow_config: dict[str, Any],
+    host: Mock,
+) -> None:
     diameters = flow_config["nozzle_diameter"].copy()
     lengths = flow_config["retraction_length"].copy()
+    filament_names = host.preset_bundle.return_value.current_filament_preset_names.return_value
+    filament_tools = [tool - 1 for tool in flow_config["filament_map"]]
+    default_filament, selected_filament = 0, 1
     default_tool, selected_tool = 0, 1
     other = View(MaxFlowratePage())
     flow.send("resume", webview_locale=RU)
     state = flow.latest("state")
     assert state["tool_count"] == len(diameters)
     assert state["tool_diameters"] == diameters
+    assert state["filament_count"] == len(filament_names)
+    assert state["filament_names"] == filament_names
+    assert state["filament_tools"] == filament_tools
+    assert state["filament_index"] == default_filament
     assert state["tool_index"] == default_tool
     assert state["nozzle_diameter_mm"] == diameters[default_tool]
     assert state["values"]["retract_length_mm"][0] == lengths[default_tool]
-    flow.send("select_tool", tool=selected_tool, webview_locale=RU)
+    flow.send("select_filament", filament=selected_filament, webview_locale=RU)
     state = flow.latest("state")
+    assert state["filament_index"] == selected_filament
+    assert state["filament_name"] == filament_names[selected_filament]
     assert state["tool_index"] == selected_tool
     assert state["nozzle_diameter_mm"] == diameters[selected_tool]
-    assert state["values"]["retract_length_mm"][0] == lengths[selected_tool]
+    assert (
+        state["values"]["retract_length_mm"][0]
+        == flow_config["filament_retraction_length"][selected_filament]
+    )
     other.send("resume", webview_locale=RU)
-    assert other.latest("state")["tool_index"] == selected_tool
-    error = flow.send("select_tool", tool=5, webview_locale=RU)
+    assert other.latest("state")["filament_index"] == selected_filament
+    flow.send("refresh", webview_locale=RU)
+    assert flow.latest("state")["filament_index"] == selected_filament
+    error = flow.send("select_filament", filament=5, webview_locale=RU)
     assert error["type"] == "errors"
     assert error["items"][0]["field"] is None
-    assert "инструмент" in error["items"][0]["message"].lower()
+    assert "филамент" in error["items"][0]["message"].lower()
     flow.send("refresh", webview_locale=RU)
+    assert flow.latest("state")["filament_index"] == default_filament
     assert flow.latest("state")["tool_index"] == default_tool
 
 
@@ -82,26 +101,24 @@ def test_open_support_link(flow: FlowView, site: str, url: str) -> None:
     support.assert_called_once_with(url)
 
 
-def test_profile_switch_rejects_a_missing_tool_before_refresh(
+def test_profile_switch_rejects_a_missing_filament_before_refresh(
     flow: FlowView,
-    flow_config: dict[str, Any],
     bundle: Mock,
     storage: Path,
     opened: Mock,
 ) -> None:
-    selected_tool = 1
-    flow.send("select_tool", tool=selected_tool, webview_locale=RU)
-    assert flow.latest("state")["tool_index"] == selected_tool
-    flow_config.update(nozzle_diameter=[0.4], filament_map=[1])
+    selected_filament = 1
+    flow.send("select_filament", filament=selected_filament, webview_locale=RU)
+    assert flow.latest("state")["filament_index"] == selected_filament
     bundle.current_filament_preset_names.return_value = ["PLA"]
     error = flow.send("generate", webview_locale=RU, overrides=OVERRIDES)
     assert error["type"] == "errors"
-    assert "инструмент" in error["items"][0]["message"].lower()
+    assert "филамент" in error["items"][0]["message"].lower()
     opened.assert_not_called()
     assert not list(storage.rglob("*.3mf"))
     assert not list(storage.rglob("*.gcode"))
     flow.send("refresh")
-    assert flow.latest("state")["tool_index"] == 0
+    assert flow.latest("state")["filament_index"] == 0
 
 
 def test_profile_poll_handles_unavailable_host(flow: FlowView, host: Mock) -> None:
@@ -131,12 +148,13 @@ def test_profile_remap_requires_refresh_before_generation(
     material = host.preset_bundle.return_value.current_filament_preset_names.return_value[0]
     temperature = flow_config["nozzle_temperature_initial_layer"][0]
     flow_config["filament_map"] = (second_tool + 1, first_tool + 1)
-    state = flow.send("refresh", webview_locale=RU, filament_index=1, tool_index=first_tool)
+    state = flow.send("refresh", webview_locale=RU)
     assert state["type"] == "state"
     assert state["auto_language_label"] == "auto.webview"
     assert state["catalog"]["title"] == CATALOGS["ru"]["title"]
     assert state["fields"]
     assert state["filament_name"] == material
+    assert state["filament_index"] == 0
     assert state["tool_index"] == second_tool
     assert state["nozzle_diameter_mm"] == diameters[second_tool]
     assert state["multiple_filaments"]
@@ -154,6 +172,7 @@ def test_profile_remap_requires_refresh_before_generation(
     host.ui.message.assert_not_called()
     updated = flow.send("refresh")
     assert updated["settings_revision"] == check["revision"]
+    assert updated["filament_index"] == 0
     assert updated["tool_index"] == first_tool
     assert updated["nozzle_diameter_mm"] == diameters[first_tool]
     assert updated["values"]["nozzle_temperature_c"][0] == temperature
@@ -282,17 +301,22 @@ def test_generation_opens_placeholder_and_preserves_retraction(
 
 
 @pytest.mark.gcode
-@pytest.mark.parametrize(("tool", "slot"), [(0, 2), (1, 1)])
+@pytest.mark.parametrize(
+    ("filament", "tool", "slot"),
+    [(0, 1, 1), (1, 0, 2)],
+    ids=["first-filament-t1", "second-filament-t0"],
+)
 def test_generated_3mf_and_gcode_follow_the_remapped_tool(
     flow: FlowView,
     flow_config: dict[str, Any],
     opened: Mock,
     storage: Path,
+    filament: int,
     tool: int,
     slot: int,
 ) -> None:
     flow_config["filament_map"] = [2, 1]
-    flow.send("select_tool", tool=tool)
+    flow.send("select_filament", filament=filament)
     result = flow.send("generate", overrides=OVERRIDES)
     assert result["type"] == "wizard_done"
     opened.assert_called_once()

@@ -121,6 +121,9 @@ class OrcaSnapshot:
     bambu_model: str | None = None
     """Compatible Bambu model, empty for preset-name detection, None for other firmware."""
 
+    filament_tools: tuple[int, ...] = ()
+    """Zero-based physical tool assigned to each filament slot."""
+
     def revision(self) -> str:
         """Hash the effective settings, selections and labels for change detection.
 
@@ -154,10 +157,9 @@ def _tool_diameters(config: Callable[[str], Any], filament_map: tuple[Any, ...])
     return tool_diameters
 
 
-def tool_count(bundle: PresetSource) -> int:
-    """Return how many tools the live printer profile currently declares."""
-    config = cache(bundle.full_config_value)
-    return len(_tool_diameters(config, vector(config("filament_map"))))
+def filament_count(bundle: PresetSource) -> int:
+    """Return how many filament slots the live Orca project currently declares."""
+    return len(tuple(bundle.current_filament_preset_names())) or 1
 
 
 def _material_slot(
@@ -185,6 +187,17 @@ def _material_slot(
                 # tool order, one slot per extruder.
                 slot = requested_tool
             filament_index = slot if slot is not None else 0
+    return filament_index
+
+
+def _requested_filament(
+    filament_index: int | None,
+    filament_names: tuple[str, ...],
+) -> int | None:
+    if filament_index is not None and (
+        type(filament_index) is not int or not 0 <= filament_index < len(filament_names)
+    ):
+        raise CalibrationError("error.filament")
     return filament_index
 
 
@@ -273,6 +286,14 @@ def _physical_tool(
 ) -> int:
     if requested_tool is not None:
         return requested_tool
+    return _mapped_tool(filament_map, filament_index, tool_count)
+
+
+def _mapped_tool(
+    filament_map: tuple[Any, ...],
+    filament_index: int,
+    tool_count: int,
+) -> int:
     # Orca stores physical tool mappings one-based.
     mapped_tool = at(filament_map, filament_index)
     mapped_tool = int(mapped_tool) if str(mapped_tool).strip().isdigit() else 0
@@ -329,9 +350,18 @@ def read_snapshot(
     tool_diameters = _tool_diameters(config, filament_map)
     tool_count = len(tool_diameters)
     filament_names = tuple(bundle.current_filament_preset_names()) or ("",)
-    slot_given = type(filament_index) is int
+    requested_filament = _requested_filament(filament_index, filament_names)
+    slot_given = type(requested_filament) is int
     requested_tool = _requested_tool(tool_index, tool_count)
-    filament_index = _material_slot(filament_index, requested_tool, filament_names, filament_map)
+    filament_index = _material_slot(
+        requested_filament,
+        requested_tool,
+        filament_names,
+        filament_map,
+    )
+    filament_tools = tuple(
+        _mapped_tool(filament_map, index, tool_count) for index in range(len(filament_names))
+    )
     tool_index = _physical_tool(requested_tool, filament_map, filament_index, tool_count)
     result = {}
 
@@ -414,4 +444,5 @@ def read_snapshot(
         workspace_config,
         tool_count,
         bambu_model,
+        filament_tools=filament_tools,
     )

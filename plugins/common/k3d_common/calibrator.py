@@ -22,7 +22,7 @@ from .preferences import (
     register_language_listener,
 )
 from .preview import open_in_current_preview
-from .profiles import OrcaSnapshot, read_snapshot, tool_count
+from .profiles import OrcaSnapshot, filament_count, read_snapshot
 from .session import CalibrationSession
 from .translations import format_message, language_choices, messages
 
@@ -98,8 +98,8 @@ class CalibrationController:
     preferences_filename = "language.json"
     guidance_field: str | None = None
     methodology_url: str | None = None
-    refresh_tool_count = False
-    """Whether page and first-step refresh must also validate the selected tool."""
+    refresh_filament_count = False
+    """Whether page and first-step rechecks compare the live filament count."""
 
     def __init__(
         self,
@@ -128,52 +128,53 @@ class CalibrationController:
             self.post_message({"type": "settings_event"})
 
     def current_snapshot(self) -> OrcaSnapshot:
-        """Read the tool chosen on the page, or the tool Orca maps to the filament.
+        """Read the filament chosen on the page and its mapped tool.
 
-        The chosen tool drives every profile vector: nozzle diameter, travel
-        speed, acceleration, printable height, retraction and machine limits.
+        The chosen filament drives material vectors, while filament_map
+        selects the tool for nozzle diameter, travel speed, acceleration,
+        printable height, retraction and machine limits.
         """
-        return read_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
+        return read_snapshot(
+            orca.host.preset_bundle(),
+            filament_index=self.session.filament_index,
+        )
 
-    def select_tool(self, message: dict[str, Any]) -> OrcaSnapshot:
-        """Take the tool chosen on the page and return its snapshot.
+    def select_filament(self, message: dict[str, Any]) -> OrcaSnapshot:
+        """Take the filament slot chosen on the page and return its snapshot.
 
         A rejected choice is forgotten so the next read falls back to the
-        filament mapping instead of silently showing another tool.
+        Orca default instead of silently showing another filament.
         """
-        tool = message.get("tool")
-        if type(tool) is not int or tool < 0:
-            raise CalibrationError("error.tool")
-        self.session.tool_index = tool
+        filament = message.get("filament")
+        if type(filament) is not int or filament < 0:
+            raise CalibrationError("error.filament")
+        self.session.filament_index = filament
         return self._selected_snapshot()
 
     def _selected_snapshot(self) -> OrcaSnapshot:
         try:
             return self.current_snapshot()
         except CalibrationError as error:
-            if error.key == "error.tool":
-                # A profile change can remove the selected tool. Reject this
+            if error.key == "error.filament":
+                # A profile change can remove the selected filament. Reject this
                 # action and let the next refresh resolve the new mapping.
-                self.session.tool_index = None
+                self.session.filament_index = None
             raise
 
-    def forget_unavailable_tool(self) -> None:
-        """Clear a selected tool that the refreshed profile no longer contains."""
-        self.session.tool_index = None
+    def filament_count_matches(self) -> bool:
+        """Compare the live filament slots with the confirmed wizard snapshot."""
+        snapshot = self.session.snapshot
+        if snapshot is None:
+            return True
+        return filament_count(orca.host.preset_bundle()) == len(snapshot.filament_names)
 
-    def tool_still_available(self) -> bool:
-        """Check the selected zero-based tool against the current printer profile."""
-        return self.session.tool_index is None or self.session.tool_index < tool_count(
-            orca.host.preset_bundle(),
-        )
-
-    def check_tool_count(self) -> None:
-        """Report whether the profile still contains the selected tool."""
+    def check_filament_count(self) -> None:
+        """Report whether the number of filaments still matches the wizard."""
         try:
-            ok = self.tool_still_available()
+            ok = self.filament_count_matches()
         except Exception:  # noqa: BLE001 - a passive check must not replace the current form
             return
-        self.post_message({"type": "tool_count", "ok": ok})
+        self.post_message({"type": "filament_count", "ok": ok})
 
     def check_settings(self, message: dict[str, Any]) -> None:
         """Compare a form's confirmed revision with the current Orca revision.
@@ -240,9 +241,9 @@ class CalibrationController:
         if action == "check_settings":
             self.check_settings(message)
             return True
-        if action == "tool_count":
-            if self.refresh_tool_count:
-                self.check_tool_count()
+        if action == "filament_count":
+            if self.refresh_filament_count:
+                self.check_filament_count()
             return True
         if action in {"edit_draft", "clear_draft"}:
             self.session.edit_draft(
@@ -256,20 +257,11 @@ class CalibrationController:
         return False
 
     def _action_snapshot(self, action: str, message: dict[str, Any]) -> OrcaSnapshot:
-        if action == "select_tool":
-            return self.select_tool(message)
+        if action == "select_filament":
+            return self.select_filament(message)
         if self.session.snapshot is not None and action in KEEP_CONFIRMED_SETTINGS:
             return self.session.snapshot
-        snapshot = self._selected_snapshot()
-        if (
-            self.refresh_tool_count
-            and action == "refresh"
-            and self.session.tool_index is not None
-            and snapshot.tool_index != self.session.tool_index
-        ):
-            self.forget_unavailable_tool()
-            raise CalibrationError("error.tool")
-        return snapshot
+        return self._selected_snapshot()
 
     def _process_action(
         self,
@@ -334,7 +326,7 @@ class CalibrationController:
             "refresh",
             "inspect",
             "generate",
-            "select_tool",
+            "select_filament",
             "preview",
         }:
             return
@@ -467,6 +459,10 @@ class CalibrationController:
                 snapshot.process_name,
                 snapshot.plate_name,
             ],
+            "filament_index": snapshot.filament_index,
+            "filament_names": list(snapshot.filament_names),
+            "filament_count": len(snapshot.filament_names),
+            "filament_tools": list(snapshot.filament_tools),
             "tool_index": snapshot.tool_index,
             "tool_count": snapshot.tool_count,
             "tool_diameters": list(snapshot.tool_diameters),

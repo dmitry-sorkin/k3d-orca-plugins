@@ -59,7 +59,7 @@ class MaxFlowrateController(WizardController):
     fields = FIELDS
     catalogs = CATALOGS
     guidance_field = "flow_step_mm3_s"
-    refresh_tool_count = True
+    refresh_filament_count = True
 
     def __init__(
         self,

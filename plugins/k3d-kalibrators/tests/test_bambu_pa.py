@@ -173,7 +173,7 @@ def test_mapped_filament_selects_the_right_bambu_material(
     )
     nozzle = 0.4
     profile["nozzle_diameter"][tool] = nozzle
-    state = bambu.send("select_tool", tool=tool)
+    state = bambu.send("select_filament", filament=slot)
     assert state["nozzle_diameter_mm"] == nozzle
     assert state["values"][END] == [GENERIC_PLA_LIMIT, LIMIT]
     assert state["values"][START][0] == 7.9
@@ -183,6 +183,31 @@ def test_mapped_filament_selects_the_right_bambu_material(
     assert f'key="extruder" value="{slot + 1}"' in settings
     body = (model.parent / controller.BODY_NAME).read_text()
     assert_tool_selection(body, slot)
+
+
+@pytest.mark.gcode
+def test_single_extruder_bambu_selects_the_chosen_filament(
+    bambu: View[PressureAdvancePage],
+    profile: dict[str, Any],
+    host: Mock,
+) -> None:
+    names = ["PLA", "PETG", "ABS"]
+    host.preset_bundle.return_value.current_filament_preset_names.return_value = names
+    profile.update(
+        printer_model="Bambu Lab A1 mini",
+        filament_map=[1, 1, 1],
+        nozzle_diameter=[0.4],
+        nozzle_temperature_initial_layer=[210, 230, 250],
+    )
+    selected_filament = 2
+    state = bambu.send("select_filament", filament=selected_filament)
+    assert state["tool_count"] == 1
+    assert state["tool_index"] == 0
+    assert state["filament_index"] == selected_filament
+    assert state["filament_name"] == names[selected_filament]
+    model = prepare(bambu, FLOW)
+    body = (model.parent / controller.BODY_NAME).read_text()
+    assert_tool_selection(body, selected_filament)
 
 
 @pytest.mark.gcode
@@ -200,7 +225,7 @@ def test_final_slice_must_agree_with_the_pa_tool_and_placeholder(
         nozzle_diameter=[nozzle, nozzle],
         filament_map=[mapping],
     )
-    state = bambu.send("select_tool", tool=tool)
+    state = bambu.send("select_filament", filament=0)
     model = prepare(bambu, FLOW)
     assert bambu.last["hint"] == state["catalog"]["wizard.bambu.hint"]
     body = model.parent / controller.BODY_NAME

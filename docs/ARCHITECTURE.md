@@ -40,11 +40,13 @@ The [catalog](../plugins/k3d-kalibrators/k3d_kalibrators/catalog.py) pairs each 
 
 The [router](../plugins/k3d-kalibrators/k3d_kalibrators/ui/router.py) assembles the WebView in `get_ui()`. Opening a tab creates its controller and mounts its view once. Switching tabs preserves both. Only the active route may send actions to `on_message()`. Reloading the WebView invalidates old route IDs and disconnects controllers.
 
-Each G-code calibrator keeps its confirmed profile, selected tool and manual edits in a [session](../plugins/common/k3d_common/session.py) for the plugin lifetime. [Language preferences](../plugins/common/k3d_common/preferences.py) persist in plugin storage.
+Each G-code calibrator keeps its confirmed profile, selected filament and manual edits in a [session](../plugins/common/k3d_common/session.py) for the plugin lifetime. [Language preferences](../plugins/common/k3d_common/preferences.py) persist in plugin storage.
 
-If a saved tool disappears before the first profile loads, the wizard shows the error and keeps calibration disabled. Choosing **Refresh from Orca**, returning to the tab or refocusing the window retries the current profile.
+If a saved filament disappears before the first profile loads, the wizard shows the error and keeps calibration disabled. Choosing **Refresh from Orca**, returning to the tab or refocusing the window retries the current profile.
 
-The first wizard step also has an **Update** button next to **Next** that refreshes the profile. Activating the calculator page or opening its first step rechecks the current tool count; if the selected tool is no longer present, the wizard returns to that step with the tool error instead of keeping stale settings.
+The first wizard step also has an **Update** button next to **Next** that refreshes the profile. Activating the calculator page or opening its first step rechecks the current filament count; if Orca's material list no longer matches the confirmed profile, the wizard returns to that step and asks for a refresh instead of keeping stale settings. Modern printers can expose more filament slots than physical tools, so this check counts filaments rather than tools.
+
+The first step and the shared profile card select a filament slot, not a physical extruder. Each option shows the mapped tool and filament name, for example `T0 - Generic PPA`. The [profile reader](../plugins/common/k3d_common/profiles.py) derives the tool from `filament_map`, so one tool can offer every material assigned to it.
 
 Bed point coordinates arrive in Orca's `ConfigOptionPoints` serialization, or as JSON point lists in forms and tests. The reader mirrors Orca's comma, lowercase `x` and numeric-prefix decoding. Orca's `bed_exclude_area` may also describe compound keep-outs with repeated or touching vertices; these are accepted as one even-odd region and split into simple pieces before layout checks, so internal bridge edges cannot reject a footprint.
 
@@ -52,7 +54,7 @@ Bed point coordinates arrive in Orca's `ConfigOptionPoints` serialization, or as
 
 ### G-code planning
 
-1. The controller passes the preset bundle and tool selection to the [profile reader](../plugins/common/k3d_common/profiles.py).
+1. The controller passes the preset bundle and filament selection to the [profile reader](../plugins/common/k3d_common/profiles.py).
 2. The form resolves defaults, profile values and manual edits into validated inputs. The [workspace adapter](../plugins/common/k3d_common/orca_workspace.py) applies printer, tool and form limits.
 3. The table and renderer share one plan. [MotionWriter](../plugins/common/k3d_common/motion.py) checks rounded moves against the workspace.
 

@@ -26,8 +26,8 @@ class CalibrationSession:
     def __init__(self, fields: tuple[Field, ...]) -> None:
         self.fields_by_key = {field.key: field for field in fields}
         self.snapshot: OrcaSnapshot | None = None
-        self.tool_index: int | None = None
-        """Tool chosen on the page. None keeps the tool Orca maps to the filament."""
+        self.filament_index: int | None = None
+        """Filament slot chosen on the page. None uses Orca's first/default slot."""
         self.form_state: dict[str, Any] = {}
         self.draft: dict[str, bool | str] = {}
         self.draft_errors: dict[str, dict[str, Any]] = {}

@@ -19,17 +19,25 @@ def _profile_number(
     return nullable_number_at(raw, 0)
 
 
-def read_retraction_snapshot(bundle: PresetSource, tool_index: int | None = None) -> OrcaSnapshot:
+def read_retraction_snapshot(
+    bundle: PresetSource,
+    tool_index: int | None = None,
+    filament_index: int | None = None,
+) -> OrcaSnapshot:
     """Resolve line widths, speeds and material settings from the selected profiles.
 
     Orca expresses line-width percentages against the active nozzle. A
     zero line width inherits the general width, then the nozzle diameter.
     Use the effective retract length as the bottom endpoint and the effective
     retract speed as both endpoints. PA stays at its machine start value
-    when the filament does not enable it. Pass tool_index to read the vectors
-    of a tool chosen on the page.
+    when the filament does not enable it. Pass tool_index or filament_index
+    to read a specific selection.
     """
-    snapshot = read_tower_snapshot(bundle, tool_index=tool_index)
+    snapshot = read_tower_snapshot(
+        bundle,
+        tool_index=tool_index,
+        filament_index=filament_index,
+    )
     values = dict(snapshot.values)
     tool_index = snapshot.tool_index
     filament_index = snapshot.filament_index

@@ -364,11 +364,11 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.tool-choice {
+.filament-choice {
   display: grid;
   gap: 4px;
 }
-.tool-choice label {
+.filament-choice label {
   color: var(--muted);
   font-size: 0.86rem;
 }

@@ -34,16 +34,24 @@ def _bambu_flow_defaults(values: dict[str, tuple[Any, str]], limit: float | None
         values["flow_end_mm3_s"] = (defaults.end_mm3_s, FLOW_LIMIT_KEY)
 
 
-def read_pa_snapshot(bundle: PresetSource, tool_index: int | None = None) -> OrcaSnapshot:
+def read_pa_snapshot(
+    bundle: PresetSource,
+    tool_index: int | None = None,
+    filament_index: int | None = None,
+) -> OrcaSnapshot:
     """Read process layer heights and normal-mode machine limits from Orca.
 
     Machine limit vectors use the normal profile first and the silent
     variant second. These are estimates of firmware limits, so missing or
-    nonpositive limits are omitted. Pass tool_index to read the vectors of a
-    tool chosen on the page. Bambu flow bounds use that nozzle and the
+    nonpositive limits are omitted. Pass tool_index or filament_index to read
+    a specific selection. Bambu flow bounds use that nozzle and the
     selected filament's positive volumetric limit, if available.
     """
-    snapshot = read_tower_snapshot(bundle, tool_index=tool_index)
+    snapshot = read_tower_snapshot(
+        bundle,
+        tool_index=tool_index,
+        filament_index=filament_index,
+    )
     values = dict(snapshot.values)
     if snapshot.bambu_model is not None:
         source = "printer_model" if snapshot.bambu_model else "printer_settings_id"

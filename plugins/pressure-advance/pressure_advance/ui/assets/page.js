@@ -20,8 +20,8 @@ function mountPage(root, orcaBridge) {
   let settingsPreviewTimer;
   let settingsPreviewDirty = false;
   let settingsErrors = [];
-  let checkingTools = false;
-  let toolCheckPending = false;
+  let checkingFilaments = false;
+  let filamentCheckPending = false;
   let requestWatchdog;
   /* A state message arrives before the result and clears `pending`, so the
      requested action is kept separately until its own reply lands. */
@@ -330,7 +330,7 @@ function mountPage(root, orcaBridge) {
     const nativePreview = fieldValue("firmware") === "bambu";
     element("auto-preview").closest("label").hidden = nativePreview;
     element("auto-preview-hint").hidden = nativePreview;
-    renderToolChoice(next);
+    renderFilamentChoice(next);
     renderFields();
     renderSettingsNotices();
     renderLanguage(next);
@@ -341,24 +341,20 @@ function mountPage(root, orcaBridge) {
     }
   }
 
-  function renderToolChoice(next) {
-    const choice = element("tool-choice");
-    const count = next.tool_count ?? 1;
+  function renderFilamentChoice(next) {
+    const choice = element("filament-choice");
+    const names = next.filament_names ?? [];
+    const count = next.filament_count ?? (names.length || 1);
     choice.hidden = count < 2;
     if (choice.hidden) return;
-    const diameters = next.tool_diameters ?? [];
-    const select = element("tool-select");
+    const select = element("filament-select");
     select.replaceChildren();
     for (let index = 0; index < count; index += 1) {
-      const diameter = diameters[index];
-      const option = add(
-        select,
-        "option",
-        diameter == null ? `T${index}` : `T${index} · ${diameter} mm`,
-      );
+      const tool = (next.filament_tools ?? [])[index] ?? index;
+      const option = add(select, "option", `T${tool} - ${names[index] || text("filament")}`);
       option.value = String(index);
     }
-    select.value = String(next.tool_index);
+    select.value = String(next.filament_index ?? 0);
   }
 
   function renderLanguage(next) {
@@ -461,7 +457,7 @@ function mountPage(root, orcaBridge) {
   function request(type, extra = {}) {
     pending = type;
     lastRequest = type;
-    toolCheckPending = false;
+    filamentCheckPending = false;
     for (const button of root.querySelectorAll("button")) button.disabled = true;
     const busy = element("busy");
     if (busy) busy.textContent = text("working");
@@ -689,7 +685,13 @@ function mountPage(root, orcaBridge) {
       release();
       if (!state) return showProfileError(message);
       const lines = message.items.map((item) => item.message);
-      if (action === "generate") {
+      if (action === "refresh" || action === "select_filament") {
+        element("status").textContent = "";
+        setStep("tool", "error");
+        element("tool-error").textContent = lines.join("\n");
+        element("tool-error").hidden = false;
+        renderFilamentChoice(state);
+      } else if (action === "generate") {
         element("status").textContent = lines.join("\n");
         for (const item of message.items) {
           if (item.field && editors.has(item.field)) fieldErrors.set(item.field, item.message);
@@ -748,14 +750,14 @@ function mountPage(root, orcaBridge) {
       release();
       return;
     }
-    if (message.type === "tool_count") {
-      checkingTools = false;
-      toolCheckPending = false;
+    if (message.type === "filament_count") {
+      checkingFilaments = false;
+      filamentCheckPending = false;
       if (state) {
         release();
         if (!message.ok) {
           setStep("tool", "error");
-          element("tool-error").textContent = text("error.tool");
+          element("tool-error").textContent = text("error.filaments");
           element("tool-error").hidden = false;
         }
       }
@@ -763,11 +765,12 @@ function mountPage(root, orcaBridge) {
     }
   }
 
-  function checkToolCount() {
-    if (!state || checkingTools || toolCheckPending || document.hidden || root.host.hidden) return;
-    checkingTools = true;
-    toolCheckPending = true;
-    orcaBridge.postMessage({ type: "tool_count" });
+  function checkFilamentCount() {
+    if (!state || checkingFilaments || filamentCheckPending || document.hidden || root.host.hidden)
+      return;
+    checkingFilaments = true;
+    filamentCheckPending = true;
+    orcaBridge.postMessage({ type: "filament_count" });
   }
 
   function activatePage() {
@@ -818,8 +821,8 @@ function mountPage(root, orcaBridge) {
     openStep("settings");
   };
   element("tool-refresh").onclick = () => request("refresh");
-  element("tool-select").onchange = (event) => {
-    request("select_tool", { tool: Number(event.target.value) });
+  element("filament-select").onchange = (event) => {
+    request("select_filament", { filament: Number(event.target.value) });
   };
   element("check-again").onclick = runChecks;
   element("reset-preparation").onclick = () => {
@@ -874,7 +877,7 @@ function mountPage(root, orcaBridge) {
       }
       void openStepExclusive(details).then(() => {
         if (details.id === "step-generate") runChecks();
-        if (details.id === "step-tool") checkToolCount();
+        if (details.id === "step-tool") checkFilamentCount();
       });
     });
   }
@@ -911,9 +914,9 @@ function mountPage(root, orcaBridge) {
     { signal },
   );
   root.host.addEventListener("calculator-activated", activatePage, { signal });
-  root.host.addEventListener("calculator-activated", checkToolCount, { signal });
+  root.host.addEventListener("calculator-activated", checkFilamentCount, { signal });
   root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
-  root.host.addEventListener("pointerenter", checkToolCount, { signal });
+  root.host.addEventListener("pointerenter", checkFilamentCount, { signal });
 
   request("refresh");
   orcaBridge.postMessage({ type: "preview_preference" });

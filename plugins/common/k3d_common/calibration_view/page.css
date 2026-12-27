@@ -157,14 +157,15 @@
   align-items: center;
 }
 .calibration .profile-row > small {
+  grid-column: 1 / -1;
   color: var(--muted);
   font-size: 0.8rem;
 }
-.calibration .tool-choice label {
+.calibration .filament-choice label {
   color: var(--muted);
   font-size: 0.86rem;
 }
-.calibration .tool-choice small {
+.calibration .filament-choice small {
   color: var(--muted);
   font-size: 0.8rem;
 }

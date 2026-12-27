@@ -135,7 +135,7 @@ class PressureAdvanceController(WizardController):
     body_name = BODY_NAME
     fields = FIELDS
     catalogs = CATALOGS
-    refresh_tool_count = True
+    refresh_filament_count = True
 
     def __init__(
         self,
@@ -155,8 +155,11 @@ class PressureAdvanceController(WizardController):
 
     @override
     def current_snapshot(self) -> OrcaSnapshot:
-        """Read the tool chosen on the page and its machine limits."""
-        return read_pa_snapshot(orca.host.preset_bundle(), tool_index=self.session.tool_index)
+        """Read the filament chosen on the page and its mapped machine limits."""
+        return read_pa_snapshot(
+            orca.host.preset_bundle(),
+            filament_index=self.session.filament_index,
+        )
 
     # --- preparation checks -------------------------------------------------
 
@@ -269,6 +272,7 @@ class PressureAdvanceController(WizardController):
             filament_index=snapshot.filament_index,
             workspace=workspace,
             tool_count=snapshot.tool_count,
+            filament_count=len(snapshot.filament_names),
         )
         self.footprint = (
             plan.envelope.min_x,

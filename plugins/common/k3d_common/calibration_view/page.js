@@ -288,21 +288,21 @@ function mountPage(root, orcaBridge) {
     }
   }
 
-  function renderToolChoice(next) {
-    // A single-extruder printer keeps the profile card exactly as before.
-    const count = next.tool_count ?? 1;
-    const toolOnly = root.querySelectorAll(".tool-only");
-    for (const control of toolOnly) control.hidden = count < 2;
-    if (count < 2) return;
-    const diameters = next.tool_diameters ?? [];
-    const choices = Array.from({ length: count }, (_, index) => {
-      const diameter = diameters[index];
-      return [
-        String(index),
-        diameter == null ? "T" + index : "T" + index + " · " + diameter + " mm",
-      ];
-    });
-    options(element("tool-select"), choices, String(next.tool_index));
+  function renderFilamentChoice(next) {
+    // A single-filament project keeps the profile card compact.
+    const names = next.filament_names ?? [];
+    const count = next.filament_count ?? (names.length || 1);
+    const multiple = count > 1;
+    for (const control of root.querySelectorAll(".filament-only")) control.hidden = !multiple;
+    for (const control of root.querySelectorAll(".profile-single-filament"))
+      control.hidden = multiple;
+    if (!multiple) return;
+    const tools = next.filament_tools ?? [];
+    const choices = Array.from({ length: count }, (_, index) => [
+      String(index),
+      `T${tools[index] ?? index} - ${names[index] || text("filament")}`,
+    ]);
+    options(element("filament-select"), choices, String(next.filament_index ?? 0));
   }
 
   function renderState(next) {
@@ -328,7 +328,7 @@ function mountPage(root, orcaBridge) {
     );
     element("profile-filament").textContent = next.filament_name || text("view.filament_missing");
     element("profile-material-note").hidden = !next.multiple_filaments;
-    renderToolChoice(next);
+    renderFilamentChoice(next);
     element("clear-translations").hidden = !next.has_translations;
     renderFields(next.fields);
     syncVisibility();
@@ -414,8 +414,8 @@ function mountPage(root, orcaBridge) {
       }
       status(message.items.map((item) => item.message).join("\n"), true);
       enableControls();
-      // A rejected tool choice must not stay in the selector.
-      if (state) renderToolChoice(state);
+      // A rejected filament choice must not stay in the selector.
+      if (state) renderFilamentChoice(state);
       firstInvalid?.focus();
     } else if (message.type === "samples") {
       status("");
@@ -464,9 +464,9 @@ function mountPage(root, orcaBridge) {
     clearValidation();
     request("language", { language: event.target.value });
   };
-  element("tool-select").onchange = (event) => {
+  element("filament-select").onchange = (event) => {
     clearValidation();
-    request("select_tool", { tool: Number(event.target.value) });
+    request("select_filament", { filament: Number(event.target.value) });
   };
   element("clear-translations").onclick = () => {
     clearValidation();

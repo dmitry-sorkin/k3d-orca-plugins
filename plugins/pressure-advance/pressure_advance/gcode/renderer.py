@@ -38,6 +38,7 @@ def render_body(
     filament_index: int = 0,
     workspace: Workspace | None = None,
     tool_count: int = 1,
+    filament_count: int = 1,
 ) -> str:
     """Render only the tower body: motion setup, purge, raft and every layer.
 
@@ -53,6 +54,7 @@ def render_body(
         filament_index=filament_index,
         workspace=workspace,
         tool_count=tool_count,
+        filament_count=filament_count,
         machine_code=False,
     )
 
@@ -169,6 +171,7 @@ def _render(
     filament_index: int = 0,
     workspace: Workspace | None = None,
     tool_count: int = 1,
+    filament_count: int = 1,
     machine_code: bool = True,
 ) -> str:
     """Render the tower, with or without the profile's machine start and end code."""
@@ -189,8 +192,11 @@ def _render(
         )
     # Bambu remaps logical T numbers to filament slots during machine startup.
     # A physical nozzle index here could select an unrelated AMS material.
-    selector = filament_index if settings.firmware == "bambu" else tool_index
-    lines.extend(motion_setup(selector, tool_count, settings.relative_extrusion))
+    if settings.firmware == "bambu":
+        selector, selection_count = filament_index, max(tool_count, filament_count)
+    else:
+        selector, selection_count = tool_index, tool_count
+    lines.extend(motion_setup(selector, selection_count, settings.relative_extrusion))
     # M221 also affects E-only moves. Apply flow to deposition in the writer so
     # the requested retract and recovery distances reach the firmware unchanged.
     lines.extend(firmware.prepare_motion(settings.acceleration_mm_s2))
@@ -233,6 +239,7 @@ def generate_gcode(
     filament_index: int,
     workspace: Workspace | None = None,
     tool_count: int = 1,
+    filament_count: int = 1,
 ) -> str:
     """Render a complete printable job for callers that need a standalone file.
 
@@ -248,5 +255,6 @@ def generate_gcode(
         filament_index=filament_index,
         workspace=workspace,
         tool_count=tool_count,
+        filament_count=filament_count,
         machine_code=True,
     )
