@@ -196,6 +196,100 @@ function openCalibrator(t, key) {
   return { root, sent, window };
 }
 
+test("PA lets the user review a Bambu flow warning before accepting that exact plan", (t) => {
+  const { open, receive, sent, window } = catalog(t);
+  const pa = routeFor("pressure-advance");
+  const root = open(pa);
+  const [initial, changed] = states(pa);
+  const field = (id) => root.getElementById(id);
+  const reply = (payload) => receive({ ...initial, payload });
+  const state = initial.payload;
+  const values = { ...state.values, firmware: ["bambu", "printer_model"] };
+  reply({ ...state, values });
+  const warning = "25 mm³/s exceeds 12 mm³/s";
+  const plan = {
+    type: "samples",
+    columns: [],
+    rows: [],
+    notes: [],
+    warnings: [warning],
+    requires_confirmation: true,
+    plan_id: "first",
+  };
+  reply({ ...plan, preview: true });
+  assert.equal(field("settings-warnings").textContent, warning);
+  assert.equal(field("settings-next").disabled, false);
+  for (const step of ["plate", "pipeline"]) reply({ type: "wizard_check", step, ok: true });
+  const prepare = field("generate");
+  prepare.click();
+  const count = sent.length;
+  reply(plan);
+  assert.equal(sent.length, count);
+  assert.equal(field("omitted").textContent, warning);
+  assert.equal(prepare.textContent, state.catalog["wizard.bambu.prepare_above_limit"]);
+  prepare.click();
+  assert.equal(sent.at(-1).payload.accepted_plan_id, plan.plan_id);
+  reply(plan);
+  const input = field("flow_end_mm3_s");
+  input.value = "20";
+  input.dispatchEvent(new window.Event("input"));
+  prepare.click();
+  assert.equal(sent.at(-1).payload.accepted_plan_id, undefined);
+  reply({ ...plan, plan_id: "second" });
+  reply({ ...changed.payload, values });
+  assert.equal(prepare.textContent, state.catalog["wizard.generate"]);
+  prepare.click();
+  assert.equal(sent.at(-1).payload.accepted_plan_id, undefined);
+  reply({ ...plan, preview: true, warnings: [], requires_confirmation: false });
+  assert.equal(field("settings-warnings").hidden, true);
+});
+
+test("PA rechecks a changed Bambu profile and preserves manual flow bounds", async (t) => {
+  const { open, receive, sent, window } = catalog(t);
+  const pa = routeFor("pressure-advance");
+  const root = open(pa);
+  const [initial, changed] = states(pa);
+  receive(initial);
+  const field = (id) => root.getElementById(id);
+  field("step-settings").open = true;
+  const tick = () => new Promise((resolve) => window.setTimeout(resolve, 10));
+  await tick();
+  const reply = (payload) => receive({ ...initial, payload });
+  reply({ type: "samples", preview: true });
+  const goal = "flow";
+  const manual = "8.5";
+  for (const [id, value] of [
+    ["goal", goal],
+    ["flow_start_mm3_s", manual],
+  ]) {
+    field(id).value = value;
+    field(id).dispatchEvent(new window.Event("input"));
+  }
+  reply({ type: "errors", items: [{ field: "firmware", message: "Unsupported printer" }] });
+  assert.equal(field("settings-next").disabled, true);
+  const limit = 12;
+  const values = {
+    ...changed.payload.values,
+    firmware: ["bambu", "printer_model"],
+    flow_start_mm3_s: [7.9, "nozzle_diameter"],
+    flow_end_mm3_s: [limit, "filament_max_volumetric_speed"],
+  };
+  const count = sent.length;
+  reply({ ...changed.payload, values });
+  await tick();
+  const preview = sent.slice(count).find((item) => item.payload?.type === "preview");
+  assert.equal(preview.payload.overrides.flow_start_mm3_s, manual);
+  assert.equal(preview.payload.overrides.goal, goal);
+  reply({ type: "samples", preview: true });
+  assert.equal(field("settings-next").disabled, false);
+  assert.equal(field("flow_start_mm3_s").value, manual);
+  assert.equal(field("flow_end_mm3_s").value, String(limit));
+  assert.equal(field("smooth_time_s").disabled, true);
+  assert.equal(field("auto-preview").closest("label").hidden, true);
+  receive(initial);
+  assert.equal(field("auto-preview").closest("label").hidden, false);
+});
+
 test("Pressure Advance shows only the selected goal's bounds and keeps both speeds", (t) => {
   const { root, window } = openCalibrator(t, "pressure-advance");
   const goal = root.getElementById("goal");

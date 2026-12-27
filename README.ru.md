@@ -31,6 +31,8 @@
 6. Активируйте плагин;
 7. Добавьте `K3D Kalibrators` в конец конвейера нарезки.
 
+Для Bambu Lab [проверьте башню Pressure Advance](plugins/pressure-advance/DEVELOPMENT.md#verify-a-sliced-plate) в предпросмотре и экспортированном файле до печати.
+
 ## Сборка из исходников
 
 Установите [uv](https://docs.astral.sh/uv/) и выполните команды из корня репозитория.

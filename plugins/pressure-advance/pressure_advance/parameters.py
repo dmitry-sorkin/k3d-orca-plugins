@@ -3,12 +3,25 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from ..common.errors import CalibrationError
-from ..common.firmware import FIRMWARES
 from ..common.forms import CalibrationInputs, Field, ValidatedFields, Values
-from .domain.calibration import MAX_FAST_SPEED_MM_S, MIN_SPEED_DIFFERENCE_MM_S, Goal, Settings
+from .domain.calibration import (
+    DEFAULT_FAST_SPEED_MM_S,
+    DEFAULT_FLOW_END_MM3_S,
+    DEFAULT_FLOW_START_MM3_S,
+    DEFAULT_LAYER_HEIGHT_LIMIT_MM,
+    DEFAULT_MAX_SPEED_DELTA_MM_S,
+    DEFAULT_SLOW_SPEED_MM_S,
+    MAX_FAST_SPEED_MM_S,
+    MIN_FLOW_MM3_S,
+    MIN_SPEED_DIFFERENCE_MM_S,
+    MIN_SPEED_MM_S,
+    Goal,
+    Settings,
+)
+from .gcode.firmware import PA_FIRMWARES
 
 FIELDS = (
-    Field("firmware", "printer", "choice", choices=tuple(FIRMWARES)),
+    Field("firmware", "printer", "choice", choices=tuple(PA_FIRMWARES)),
     Field("bed_polygon", "printer", "polygon"),
     Field("bed_exclusions", "printer", "polygons", default=()),
     Field("printable_height_mm", "printer", "number", "mm", 0, 10000, 0),
@@ -37,8 +50,24 @@ FIELDS = (
     Field("pa_start", "test", "number", "", 0, 2, 0),
     Field("pa_end", "test", "number", "", 0, 2, 0.1),
     Field("pa_step", "test", "number", "", 0.001, 0.2, 0.01),
-    Field("slow_speed_mm_s", "test", "number", "mm/s", 5, 500, 30),
-    Field("fast_speed_mm_s", "test", "number", "mm/s", 5, MAX_FAST_SPEED_MM_S, 100),
+    Field(
+        "slow_speed_mm_s",
+        "test",
+        "number",
+        "mm/s",
+        MIN_SPEED_MM_S,
+        500,
+        DEFAULT_SLOW_SPEED_MM_S,
+    ),
+    Field(
+        "fast_speed_mm_s",
+        "test",
+        "number",
+        "mm/s",
+        MIN_SPEED_MM_S,
+        MAX_FAST_SPEED_MM_S,
+        DEFAULT_FAST_SPEED_MM_S,
+    ),
     Field("smooth_time_s", "test", "number", "s", 0.005, 0.2, 0.04),
     Field(
         "goal",
@@ -87,10 +116,36 @@ FIELDS = (
         10000,
         when=(("goal", ("acceleration",)),),
     ),
-    Field("flow_start_mm3_s", "test", "number", "mm³/s", 1, 200, 5, when=(("goal", ("flow",)),)),
-    Field("flow_end_mm3_s", "test", "number", "mm³/s", 1, 200, 20, when=(("goal", ("flow",)),)),
+    Field(
+        "flow_start_mm3_s",
+        "test",
+        "number",
+        "mm³/s",
+        MIN_FLOW_MM3_S,
+        200,
+        DEFAULT_FLOW_START_MM3_S,
+        when=(("goal", ("flow",)),),
+    ),
+    Field(
+        "flow_end_mm3_s",
+        "test",
+        "number",
+        "mm³/s",
+        MIN_FLOW_MM3_S,
+        200,
+        DEFAULT_FLOW_END_MM3_S,
+        when=(("goal", ("flow",)),),
+    ),
     Field("segment_height_mm", "advanced", "number", "mm", 1, 100, 3),
-    Field("layer_height_limit_mm", "advanced", "number", "mm", 0.1, 10, 0.3),
+    Field(
+        "layer_height_limit_mm",
+        "advanced",
+        "number",
+        "mm",
+        0.1,
+        10,
+        DEFAULT_LAYER_HEIGHT_LIMIT_MM,
+    ),
     Field("tower_width_mm", "advanced", "number", "mm", 10, 1000, 40),
     Field("slow_line_length_mm", "advanced", "number", "mm", 0.1, 1000, 2),
     Field("min_speed_delta_mm_s", "advanced", "number", "mm/s", 0, 1000, 20),
@@ -101,7 +156,7 @@ FIELDS = (
         "mm/s",
         10,
         1000,
-        100,
+        DEFAULT_MAX_SPEED_DELTA_MM_S,
         when=(("goal", ("flow",)),),
     ),
     Field("start_gcode", "machine_code", "code"),

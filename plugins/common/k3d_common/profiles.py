@@ -117,6 +117,9 @@ class OrcaSnapshot:
     tool_count: int = 1
     """Number of extruders the profile declares, at least one."""
 
+    bambu_model: str | None = None
+    """Compatible Bambu model, empty for preset-name detection, None for other firmware."""
+
     def revision(self) -> str:
         """Hash the effective settings, selections and labels for change detection.
 
@@ -165,7 +168,7 @@ def _material_slot(
             slot = next(
                 (
                     slot
-                    for slot, mapped in enumerate(filament_map)
+                    for slot, mapped in enumerate(filament_map[: len(filament_names)])
                     if str(mapped).strip() == str(requested_tool + 1)
                 ),
                 None,
@@ -270,6 +273,26 @@ def _plate_name(config: Callable[[str], Any]) -> str:
     return str(raw_plate or "")
 
 
+def is_bambu_profile(model: str, printer_name: str) -> bool:
+    """Renamed presets keep their model. Use the preset name only if the model is absent."""
+    return bool(re.match(r"bambu(?:lab)?\b", model.strip() or printer_name.strip(), re.IGNORECASE))
+
+
+def _read_firmware(
+    config: Callable[[str], Any],
+    printer_name: str,
+    include: Callable[[str, str, Any], None],
+) -> str | None:
+    """Expose common dialects directly and reserve Bambu for dedicated adapters."""
+    flavor = str(config("gcode_flavor") or "").strip().lower()
+    firmware = ORCA_FIRMWARE_IDS.get(flavor)
+    model = str(config("printer_model") or "").strip()
+    if is_bambu_profile(model, printer_name):
+        return model if firmware == "marlin" else None
+    include("firmware", "gcode_flavor", firmware)
+    return None
+
+
 def read_snapshot(
     bundle: PresetSource,
     tool_index: int | None = None,
@@ -318,12 +341,7 @@ def read_snapshot(
             return
 
     printer_name = printer.name
-    flavor = str(config("gcode_flavor") or "").lower()
-    printer_model = str(config("printer_model") or "")
-    # Bambu can declare Marlin-compatible syntax, while machine startup and job
-    # handling still require a dedicated adapter.
-    if not f"{printer_name} {printer_model}".lower().startswith("bambu"):
-        include("firmware", "gcode_flavor", ORCA_FIRMWARE_IDS.get(flavor))
+    bambu_model = _read_firmware(config, printer_name, include)
     include("nozzle_diameter_mm", "nozzle_diameter", tool_diameters[tool_index])
 
     workspace_config = _workspace(config, include, tool_index)
@@ -382,4 +400,5 @@ def read_snapshot(
         orca_boolean(config("belt_printer")) is True,
         workspace_config,
         tool_count,
+        bambu_model,
     )

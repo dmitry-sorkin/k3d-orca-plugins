@@ -12,7 +12,8 @@ function mountPage(root, orcaBridge) {
   let state;
   let pending;
   let lastRequest;
-  let autoAccepted = false;
+  let reviewedPlan;
+  let settingsWarnings = [];
   let checks = { plate: null, pipeline: null };
   let prepared = false;
   let waitingForModel = false;
@@ -20,7 +21,6 @@ function mountPage(root, orcaBridge) {
   let settingsPreviewDirty = false;
   let settingsErrors = [];
   let requestWatchdog;
-  /* Подтверждение частичного плана отправляется не более одного раза за нажатие. */
   /* A state message arrives before the result and clears `pending`, so the
      requested action is kept separately until its own reply lands. */
 
@@ -148,6 +148,7 @@ function mountPage(root, orcaBridge) {
     editors.set(field.key, { input, error, row, field });
     syncField(field);
     input.addEventListener("input", () => {
+      clearReview();
       overrides[field.key] = field.kind === "boolean" ? input.checked : input.value;
       fieldErrors.delete(field.key);
       syncField(field);
@@ -323,6 +324,10 @@ function mountPage(root, orcaBridge) {
     element("profile-printer").textContent = next.profile?.[0] || missingProfile;
     element("profile-filament").textContent = next.filament_name || missingProfile;
     element("profile-process").textContent = next.profile?.[1] || missingProfile;
+    // Bambu post-processes in the editor before the native Preview is shown.
+    const nativePreview = fieldValue("firmware") === "bambu";
+    element("auto-preview").closest("label").hidden = nativePreview;
+    element("auto-preview-hint").hidden = nativePreview;
     renderToolChoice(next);
     renderFields();
     renderSettingsNotices();
@@ -489,12 +494,20 @@ function mountPage(root, orcaBridge) {
     if (preparedFlag) {
       preparedFlag.dataset.state = prepared ? "ok" : "idle";
       preparedFlag.title = text(
-        prepared ? "wizard.flag.prepared.ready" : "wizard.flag.prepared.idle",
+        prepared && fieldValue("firmware") === "bambu"
+          ? "wizard.bambu.hint"
+          : prepared
+            ? "wizard.flag.prepared.ready"
+            : "wizard.flag.prepared.idle",
       );
     }
     const generate = element("generate");
-    if (generate)
+    if (generate) {
+      generate.textContent = text(
+        reviewedPlan ? "wizard.bambu.prepare_above_limit" : "wizard.generate",
+      );
       generate.disabled = waitingForModel || !(checks.plate === true && checks.pipeline === true);
+    }
     const reset = element("reset-preparation");
     if (reset) reset.disabled = !prepared && !waitingForModel;
   }
@@ -524,16 +537,19 @@ function mountPage(root, orcaBridge) {
     if (!host) return;
     host.replaceChildren();
     for (const message of settingsErrors) add(host, "p", message, "settings-warning is-error");
-    host.hidden = !settingsErrors.length;
+    for (const message of settingsWarnings) add(host, "p", message, "settings-warning");
+    host.hidden = !settingsErrors.length && !settingsWarnings.length;
     syncSettingsNext();
   }
 
   function setSettingsErrors(messages) {
+    settingsWarnings = [];
     settingsErrors = messages;
     renderSettingsNotices();
   }
 
-  function clearSettingsErrors() {
+  function clearSettingsErrors(warnings = []) {
+    settingsWarnings = warnings;
     settingsErrors = [];
     renderSettingsNotices();
   }
@@ -583,6 +599,13 @@ function mountPage(root, orcaBridge) {
     }
   }
 
+  function clearReview() {
+    reviewedPlan = undefined;
+    settingsWarnings = [];
+    element("results").hidden = true;
+    updateCheckFlags();
+  }
+
   function renderSamples(message) {
     renderTable(element("samples"), message.columns, message.rows);
     const notes = element("calibration-notes");
@@ -594,7 +617,9 @@ function mountPage(root, orcaBridge) {
     omitted.textContent = warnings.join("\n");
     omitted.hidden = !warnings.length;
     element("results").hidden = false;
-    return message.requires_confirmation;
+    // Only the next user click may accept this exact, visible plan.
+    reviewedPlan = message.requires_confirmation ? message.plan_id : undefined;
+    updateCheckFlags();
   }
 
   // --- messages ------------------------------------------------------------
@@ -615,11 +640,18 @@ function mountPage(root, orcaBridge) {
       return;
     }
     if (message.type === "state" || message.type === "shared_state") {
+      const profileChanged = state && state.settings_revision !== message.settings_revision;
+      if (profileChanged || state?.locale !== message.locale) clearReview();
       renderState(message);
       release();
       element("status").textContent = "";
       if (!message.values || !state) return;
       orcaBridge.postMessage({ type: "preparation_status" });
+      // Profile changes can resolve a hidden field error without another edit.
+      if (profileChanged && element("step-settings").open) {
+        settingsPreviewDirty = true;
+        scheduleSettingsPreview(0);
+      }
       return;
     }
     if (message.type === "preparation") {
@@ -676,27 +708,16 @@ function mountPage(root, orcaBridge) {
       release();
       element("status").textContent = "";
       if (message.preview) {
-        clearSettingsErrors();
+        clearSettingsErrors(message.warnings);
         clearSettingsErrorSlot();
         fieldErrors.clear();
         for (const field of state.fields) syncField(field);
         setStepBadge("settings", "ok");
         return;
       }
-      const needsConfirmation = renderSamples(message);
-      if (action === "generate") {
-        // The wizard already showed the plan; a partial range must not stop the
-        // generation the user asked for, so confirm it in one more request.
-        if (needsConfirmation && message.plan_id && !autoAccepted) {
-          autoAccepted = true;
-          request("generate", { accepted_plan_id: message.plan_id });
-        }
-        return;
-      }
-      // A partially fitting plan still means the settings are valid: show the
-      // sample table and let the user continue, instead of freezing the wizard.
+      renderSamples(message);
+      if (action === "generate") return;
       setStep("settings", "ok");
-      if (needsConfirmation) element("status").textContent = text("wizard.confirm");
       void openStep("generate").then(runChecks);
       return;
     }
@@ -750,6 +771,7 @@ function mountPage(root, orcaBridge) {
     );
   }
   element("settings-defaults").onclick = () => {
+    clearReview();
     for (const key of Object.keys(overrides)) delete overrides[key];
     fieldErrors.clear();
     setStep("settings", "idle");
@@ -788,9 +810,8 @@ function mountPage(root, orcaBridge) {
     orcaBridge.postMessage(payload("reset_preparation"));
   };
   element("generate").onclick = () => {
-    autoAccepted = false;
     setStep("generate", "idle");
-    request("generate");
+    request("generate", reviewedPlan ? { accepted_plan_id: reviewedPlan } : {});
   };
   element("language").onchange = (event) => request("language", { language: event.target.value });
   const preferences = root.querySelector(".preferences");
@@ -870,6 +891,7 @@ function mountPage(root, orcaBridge) {
   request("refresh");
   orcaBridge.postMessage({ type: "preview_preference" });
   return () => {
+    clearTimeout(settingsPreviewTimer);
     lifetime.abort();
   };
 }

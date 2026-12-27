@@ -18,6 +18,9 @@ class Firmware:
     and retract/recover use defaults shared by the supported dialects.
     """
 
+    part_cooling_off = "M107"
+    """Command to stop part cooling before the first layer."""
+
     def object_definition(self, name: str, area: Rectangle) -> tuple[str, ...]:  # noqa: ARG002 - preserve the callback signature and keyword names
         """Return optional object metadata before the machine's start G-code."""
         return ()
@@ -34,7 +37,7 @@ class Firmware:
             else ()
         )
         return (
-            "M107 ; Turn off part cooling for the calibration",
+            f"{self.part_cooling_off} ; Turn off part cooling for the calibration",
             *acceleration,
             "M220 S100 ; Reset the firmware feedrate multiplier",
             f"M221 S{flow_percent:g} ; "

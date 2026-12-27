@@ -9,7 +9,10 @@ epilogue belong to the printer profile and stay exactly as the slicer wrote
 them.
 """
 
+import csv
+import json
 import re
+from dataclasses import asdict, dataclass
 
 EXECUTABLE_START = "; EXECUTABLE_BLOCK_START"
 """Comment Orca writes before the block it generates."""
@@ -34,6 +37,118 @@ _COMPATIBLE_TAGS = {
 
 class SliceMarkersMissing(ValueError):  # noqa: N818 - preserve the existing public exception name
     """The exported file has no usable block, prologue or epilogue."""
+
+
+class SliceTargetError(ValueError):
+    """Orca sliced a different printer, filament, tool or object than the prepared job."""
+
+
+_TARGET_PREFIX = "; K3D slice target: "
+
+
+@dataclass(frozen=True)
+class SliceTarget:
+    """Bind a pending calibration to the final, one-based Orca filament and tool mapping."""
+
+    model_name: str
+    printer_key: str
+    printer: str
+    filament_slot: int
+    tool: int
+    nozzle_mm: float
+    filament_name: str
+    minimum_height_mm: float
+    """Unrounded tower height before Orca adds the printer Z offset."""
+    flow_limit_mm3_s: float | None = None
+    """Selected filament's positive limit, including limits above the default range."""
+
+    def bind(self, body: str) -> str:
+        """Store the expected slice beside the motion, preserving the generator header."""
+        header, _, commands = body.partition("\n")
+        return f"{header}\n{_TARGET_PREFIX}{json.dumps(asdict(self))}\n{commands}"
+
+    def validate(self, exported: str) -> None:
+        """Check the final assignment because Orca can remap filaments during slicing."""
+        # Orca expands the machine end moves before the splice. Its height summary
+        # has two decimal places. A shorter placeholder can leave those moves too low.
+        height = re.search(r"^; max_z_height: (\d+(?:\.\d+)?)\r?$", exported, re.MULTILINE)
+        if not height or float(height[1]) + 0.005 < self.minimum_height_mm:
+            raise SliceTargetError(
+                "Missing or insufficient sliced height. Prepare a new unscaled PA model.",
+            )
+        self._check_presets(exported)
+        self._check_assignment(exported)
+        self._check_flow_limit(exported)
+        objects = set(
+            re.findall(r"^; printing object (.+) id:(\d+) copy (\d+)\r?$", exported, re.MULTILINE),
+        )
+        if len(objects) != 1 or next(iter(objects))[0] != self.model_name:
+            raise SliceTargetError(
+                "Slice only the prepared calibration model with object labels enabled.",
+            )
+
+    def _check_presets(self, exported: str) -> None:
+        printer = re.search(rf"^; {re.escape(self.printer_key)} = (.*)$", exported, re.MULTILINE)
+        if not printer or printer[1].strip() != self.printer:
+            raise SliceTargetError("Printer changed. Reset and prepare the calibration again.")
+        nozzles = re.search(r"^; nozzle_diameter = (.*)$", exported, re.MULTILINE)
+        names = re.search(r"^; filament_settings_id = (.*)$", exported, re.MULTILINE)
+        try:
+            diameters = nozzles[1].split(",") if nozzles else []
+            materials = (
+                next(csv.reader([names[1].strip()], delimiter=";", escapechar="\\"))
+                if names
+                else []
+            )
+            diameter = float(diameters[self.tool - 1])
+            material = materials[self.filament_slot - 1]
+        except (ValueError, IndexError, csv.Error) as error:
+            raise SliceTargetError("Missing nozzle or filament settings in the slice.") from error
+        if diameter != self.nozzle_mm or material != self.filament_name:
+            raise SliceTargetError(
+                "Nozzle or filament changed. Reset and prepare the calibration again.",
+            )
+
+    def _check_flow_limit(self, exported: str) -> None:
+        """A changed material limit invalidates the plan the user reviewed."""
+        line = re.search(r"^; filament_max_volumetric_speed = (.*)$", exported, re.MULTILINE)
+        values = line[1].strip().split(",") if line else []
+        try:
+            raw = values[0 if len(values) == 1 else self.filament_slot - 1]
+            limit = float(raw)
+        except (ValueError, IndexError):
+            limit = 0.0
+        if (limit if limit > 0 else None) != self.flow_limit_mm3_s:
+            raise SliceTargetError(
+                "Filament flow limit changed. Reset and prepare the calibration again.",
+            )
+
+    def _check_assignment(self, exported: str) -> None:
+        filament = re.search(r"^; filament: (.*)$", exported, re.MULTILINE)
+        mapping = re.search(r"^; filament_map = (.*)$", exported, re.MULTILINE)
+        tools = mapping[1].strip().split(",") if mapping else []
+        if (
+            not filament
+            or filament[1].strip() != str(self.filament_slot)
+            or not 1 <= self.filament_slot <= len(tools)
+            or tools[self.filament_slot - 1].strip() != str(self.tool)
+        ):
+            raise SliceTargetError(
+                f"Assign filament {self.filament_slot} to T{self.tool - 1} manually in Orca and slice again.",
+            )
+
+
+def _validate_target(exported: str, body: str) -> None:
+    line = body.split("\n", 2)[1] if "\n" in body else ""
+    if not line.startswith(_TARGET_PREFIX):
+        if "\n; Firmware: bambu;" in body:
+            raise SliceTargetError("Missing Bambu slice target. Reset and prepare the test again.")
+        return
+    try:
+        target = SliceTarget(**json.loads(line.removeprefix(_TARGET_PREFIX)))
+    except (ValueError, TypeError) as error:
+        raise SliceTargetError("Invalid calibration target. Prepare the test again.") from error
+    target.validate(exported)
 
 
 def _stripped(line: str) -> str:
@@ -85,7 +200,9 @@ def splice(exported: str, body: str) -> str:
     both inside the executable block. The body replaces everything between the
     first layer marker and the first end-of-print marker, using the same
     preview tags as the sliced model. Missing markers raise `SliceMarkersMissing`.
+    A bound body raises `SliceTargetError` if the final plate or tool changed.
     """
+    _validate_target(exported, body)
     lines = exported.splitlines(keepends=True)
     block = _executable_block(lines)
     start_index, end_index = block.start, block.stop

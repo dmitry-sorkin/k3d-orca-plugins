@@ -8,7 +8,7 @@ The plan records the settings actually sent to the firmware after rounding.
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
-from math import ceil, inf, sqrt
+from math import ceil, floor, inf, sqrt
 
 from ...common.errors import CalibrationError
 from ...common.extrusion import Bead
@@ -36,6 +36,15 @@ MAX_SEPARATOR_OFFSET_MM = 0.2
 
 MAX_FAST_SPEED_MM_S = 1000
 """Upper bound for explicit and flow-derived fast moves."""
+
+MIN_SPEED_MM_S = 5
+DEFAULT_FAST_SPEED_MM_S = 100
+DEFAULT_SLOW_SPEED_MM_S = 30
+DEFAULT_MAX_SPEED_DELTA_MM_S = 100
+DEFAULT_LAYER_HEIGHT_LIMIT_MM = 0.3
+DEFAULT_FLOW_START_MM3_S = 5
+DEFAULT_FLOW_END_MM3_S = 20
+MIN_FLOW_MM3_S = 1
 
 MIN_SPEED_DIFFERENCE_MM_S = 20
 """Minimum gap between the slow and fast speeds in the test."""
@@ -166,6 +175,19 @@ def raft_path(center: Point, raft_size_mm: float, nominal_width_mm: float) -> In
         raise CalibrationError("error.tower_width", "tower_width_mm") from error
 
 
+def wall_bead(
+    nozzle_diameter_mm: float,
+    layer_height_limit_mm: float,
+    goal: Goal,
+    speed_mm_s: float,
+) -> Bead:
+    """Use the same rounded wall dimensions for flow suggestions and the tower."""
+    width_scale, height_scale = (1.5, 0.75) if goal == Goal.FLOW else (1.05, 0.5)
+    width_mm = rounded(nozzle_diameter_mm * width_scale, 2)
+    height_mm = min(layer_height_limit_mm, rounded(nozzle_diameter_mm * height_scale, 2))
+    return Bead(width_mm, height_mm, speed_mm_s)
+
+
 def flow_start_for_speed_difference(
     extrusion_area_mm2: float,
     slow_speed_mm_s: float,
@@ -187,6 +209,44 @@ def flow_start_for_speed_difference(
         else:
             low = mid
     return ceil(high * 10) / 10
+
+
+@dataclass(frozen=True)
+class TowerDefaults:
+    """Automatic PA speeds and flow bounds based on the selected material."""
+
+    slow_mm_s: int
+    fast_mm_s: int
+    start_mm3_s: float
+    end_mm3_s: float
+
+
+def tower_defaults(nozzle_mm: float, ratio: float, flow_limit_mm3_s: float | None) -> TowerDefaults:
+    """Keep automatic speeds within the material budget for both wall geometries.
+
+    The flow test needs space for four faces at the planner's 0.1 mm³/s
+    suggestion precision. Reduce the slow speed only when the default would
+    leave too little room for the required speed change. The normal planner
+    still validates the final bounds and any edits.
+    """
+    wall = wall_bead(nozzle_mm, DEFAULT_LAYER_HEIGHT_LIMIT_MM, Goal.NONE, DEFAULT_FAST_SPEED_MM_S)
+    flow = wall_bead(nozzle_mm, DEFAULT_LAYER_HEIGHT_LIMIT_MM, Goal.FLOW, DEFAULT_SLOW_SPEED_MM_S)
+    area = flow.area_mm2 * ratio
+    end = min(DEFAULT_FLOW_END_MM3_S, flow_limit_mm3_s or DEFAULT_FLOW_END_MM3_S)
+    span = (len(FACE_DIRECTIONS) - 1) / 10
+    slow_limit = floor((end - span) / area) - MIN_SPEED_DIFFERENCE_MM_S
+    slow = max(MIN_SPEED_MM_S, min(DEFAULT_SLOW_SPEED_MM_S, slow_limit))
+    fast = DEFAULT_FAST_SPEED_MM_S
+    if flow_limit_mm3_s:
+        fast = min(fast, floor(flow_limit_mm3_s / (wall.area_mm2 * ratio)))
+    minimum = flow_start_for_speed_difference(
+        area,
+        slow,
+        DEFAULT_MAX_SPEED_DELTA_MM_S,
+        MIN_SPEED_DIFFERENCE_MM_S,
+    )
+    start = max(minimum, min(DEFAULT_FLOW_START_MM3_S, end - span))
+    return TowerDefaults(slow, fast, max(MIN_FLOW_MM3_S, min(start, end)), end)
 
 
 def _face_values(settings: Settings) -> tuple[float, ...]:
@@ -328,12 +388,13 @@ def make_plan(
     """
     if settings.goal == Goal.SMOOTH_TIME and settings.firmware != "klipper":
         raise CalibrationError("error.smoothing_firmware", "goal")
-    width_scale, height_scale = (1.5, 0.75) if settings.goal == Goal.FLOW else (1.05, 0.5)
-    wall_width_mm = rounded(settings.nozzle_diameter_mm * width_scale, 2)
-    layer_height_mm = min(
+    bead = wall_bead(
+        settings.nozzle_diameter_mm,
         settings.layer_height_limit_mm,
-        rounded(settings.nozzle_diameter_mm * height_scale, 2),
+        settings.goal,
+        settings.fast_speed_mm_s,
     )
+    wall_width_mm, layer_height_mm = bead.width_mm, bead.height_mm
     if layer_height_mm + settings.z_offset_mm <= 0:
         raise CalibrationError("error.bed_or_z", "z_offset_mm")
     layers_per_segment = max(
@@ -352,7 +413,6 @@ def make_plan(
     coefficients = _coefficients(settings, layer_count)
 
     tower_width_mm = settings.tower_width_mm
-    bead = Bead(wall_width_mm, layer_height_mm, settings.fast_speed_mm_s)
     extrusion_area_mm2 = bead.area_mm2 * settings.flow_percent / 100
     secondary = _face_values(settings)
 
