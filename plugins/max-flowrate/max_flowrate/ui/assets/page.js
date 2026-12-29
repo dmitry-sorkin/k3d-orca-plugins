@@ -746,12 +746,62 @@ function mountPage(root, orcaBridge) {
 
     if (!points.length) return;
     const series = svgEl("g", { "clip-path": "url(#analysis-chart-area)" }, svg);
+    const drawLine = (fromFlow, fromRelative, toFlow, toRelative, category, extraClass = "") => {
+      const classes = ["chart-line"];
+      if (extraClass) classes.push(extraClass);
+      if (category) classes.push(`chart-line-${category}`);
+      svgEl(
+        "line",
+        {
+          class: classes.join(" "),
+          x1: xPos(fromFlow).toFixed(2),
+          y1: yPos(fromRelative).toFixed(2),
+          x2: xPos(toFlow).toFixed(2),
+          y2: yPos(toRelative).toFixed(2),
+        },
+        series,
+      );
+    };
+    if (yMin <= 100 && 100 <= yMax) {
+      const firstPoint = points[0];
+      const start = { flow: 0, relative: 100 };
+      const span = firstPoint.flow - start.flow;
+      const cuts = [start];
+      if (Number.isFinite(analysisMor) && analysisMor > 0 && span > 0) {
+        for (const share of [0.5, 0.9, 1]) {
+          const boundary = analysisMor * share;
+          if (boundary > start.flow + 1e-9 && boundary < firstPoint.flow - 1e-9) {
+            const fraction = (boundary - start.flow) / span;
+            cuts.push({
+              flow: boundary,
+              relative: start.relative + (firstPoint.relative - start.relative) * fraction,
+            });
+          }
+        }
+      }
+      cuts.push(firstPoint);
+      for (let cut = 0; cut < cuts.length - 1; cut += 1) {
+        const from = cuts[cut];
+        const to = cuts[cut + 1];
+        const category =
+          Number.isFinite(analysisMor) && analysisMor > 0 && span > 0
+            ? analysisCategory((from.flow + to.flow) / 2, analysisMor, true)
+            : firstPoint.category;
+        drawLine(
+          from.flow,
+          from.relative,
+          to.flow,
+          to.relative,
+          category,
+          "chart-line-dashed chart-line-origin",
+        );
+      }
+    }
     for (let i = 1; i < points.length; i += 1) {
       const previous = points[i - 1];
       const current = points[i];
       const start = Math.min(previous.index, current.index);
       const end = Math.max(previous.index, current.index);
-      let dashed = false;
       let fallbackCategory = "";
       let rank = -1;
       for (let row = start; row <= end; row += 1) {
@@ -762,25 +812,7 @@ function mountPage(root, orcaBridge) {
           fallbackCategory = state.category;
           rank = rowRank;
         }
-        if (row < end && state.skip) dashed = true;
       }
-      const baseClasses = ["chart-line"];
-      if (dashed) baseClasses.push("chart-line-dashed");
-      const drawLine = (fromFlow, fromRelative, toFlow, toRelative, category) => {
-        const classes = [...baseClasses];
-        if (category) classes.push(`chart-line-${category}`);
-        svgEl(
-          "line",
-          {
-            class: classes.join(" "),
-            x1: xPos(fromFlow).toFixed(2),
-            y1: yPos(fromRelative).toFixed(2),
-            x2: xPos(toFlow).toFixed(2),
-            y2: yPos(toRelative).toFixed(2),
-          },
-          series,
-        );
-      };
       const span = current.flow - previous.flow;
       if (Number.isFinite(analysisMor) && analysisMor > 0 && span > 0) {
         // Split only the drawing at recommendation boundaries; the data

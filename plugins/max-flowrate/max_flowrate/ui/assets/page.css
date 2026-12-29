@@ -819,7 +819,7 @@
   stroke: var(--error);
 }
 .chart-line-dashed {
-  stroke-dasharray: 6 4;
+  stroke-dasharray: 9 6;
 }
 .chart-point {
   stroke: var(--surface);

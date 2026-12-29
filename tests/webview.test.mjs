@@ -489,3 +489,158 @@ for (const [version, tags, update] of [
     }
   });
 }
+
+function chartFromAnalysis(t, { firstPoint, laterPoints, referenceMass, skipPoints = [] }) {
+  const { open, receive, window, sent } = catalog(t);
+  const flow = routeFor("max-flowrate");
+  const root = open(flow);
+  receive(states(flow)[0]);
+  const skipDay = "yes";
+  const keepDay = "no";
+  root.getElementById("analysis-save-csv").click();
+  assert.equal(sent.at(-1).payload.type, "save_analysis_csv");
+  const columns = ["number", "flow", "mass", "skip"];
+  const rowFor = (number, flow, skip) =>
+    columns.map((column) => ({ number, flow, mass: 0, skip })[column]).join(",");
+  const allPoints = [firstPoint, ...laterPoints];
+  const csv = [
+    "No.,Flow, mm³/s,Sample mass, g,Skip steps",
+    ...allPoints.map((point, index) =>
+      rowFor(index + 1, point.flow, skipPoints.includes(point.flow) ? skipDay : keepDay),
+    ),
+  ].join(String.fromCharCode(13, 10));
+  receive({
+    type: "route_message",
+    route_id: flow.route_id,
+    payload: {
+      type: "analysis_load",
+      ok: true,
+      path: "chart.csv",
+      content: csv,
+    },
+  });
+  const reference = root.getElementById("analysis-reference-mass");
+  reference.value = String(referenceMass);
+  reference.dispatchEvent(new window.Event("input"));
+  const dataRows = [...root.querySelectorAll("#analysis-table tbody tr")];
+  assert.equal(dataRows.length, allPoints.length);
+  for (const [index, row] of dataRows.entries()) {
+    const mass = row.querySelector(".analysis-mass-input");
+    const point = allPoints[index];
+    mass.value = String(point.relative);
+    mass.dispatchEvent(new window.Event("input"));
+  }
+
+  const svg = root.getElementById("analysis-chart");
+  assert.equal(svg.querySelectorAll(".chart-point").length, allPoints.length);
+  return { root, svg, window, allPoints };
+}
+
+test("Max Flowrate chart colors the dashed origin by MOR and keeps skipped joins solid", (t) => {
+  const referenceMass = 100;
+  const firstPoint = { flow: 10, relative: referenceMass * 0.96 };
+  const skippedFlow = 20;
+  const laterFlow = 30;
+  const laterRelative = referenceMass * 0.96;
+  const { root, svg, window } = chartFromAnalysis(t, {
+    firstPoint,
+    laterPoints: [
+      { flow: skippedFlow, relative: laterRelative },
+      { flow: laterFlow, relative: laterRelative },
+    ],
+    referenceMass,
+    skipPoints: [skippedFlow],
+  });
+  const lines = [...svg.querySelectorAll(".chart-line")];
+  const dashedLines = lines.filter((line) => line.classList.contains("chart-line-dashed"));
+  assert.equal(dashedLines.length, 3);
+  assert.ok(dashedLines.every((line) => line.classList.contains("chart-line-origin")));
+  assert.deepEqual(
+    dashedLines.map((line) => [...line.classList].at(-1)),
+    ["chart-line-green", "chart-line-blue", "chart-line-yellow"],
+  );
+  assert.equal(lines[0], dashedLines[0]);
+  const xMin = 0;
+  const xMax = laterFlow;
+  const plotWidth = Number(svg.getAttribute("viewBox").split(" ")[2]) - 84;
+  const expectedX = (flow) => (64 + (flow / xMax) * plotWidth).toFixed(2);
+  assert.equal(dashedLines[0].getAttribute("x1"), expectedX(xMin));
+  assert.equal(dashedLines.at(-1).getAttribute("x2"), expectedX(firstPoint.flow));
+  const yMin = 88,
+    yMax = 102,
+    top = 28,
+    plotHeight = 288;
+  const expectedY = (value) => (top + ((yMax - value) / (yMax - yMin)) * plotHeight).toFixed(2);
+  const y100 = 100;
+  assert.equal(dashedLines[0].getAttribute("y1"), expectedY(y100));
+  assert.equal(dashedLines.at(-1).getAttribute("y2"), expectedY(firstPoint.relative));
+  for (const line of lines.slice(dashedLines.length))
+    assert.equal(line.classList.contains("chart-line-dashed"), false);
+  assert.equal(lines[dashedLines.length].getAttribute("x1"), expectedX(firstPoint.flow));
+  assert.equal(lines[dashedLines.length].getAttribute("y1"), expectedY(firstPoint.relative));
+  const skipBox = root.querySelectorAll(".analysis-skip-input")[2];
+  skipBox.checked = true;
+  skipBox.dispatchEvent(new window.Event("change"));
+  const afterSkipLines = [...svg.querySelectorAll(".chart-line")];
+  const afterSkipDashed = afterSkipLines.filter((line) =>
+    line.classList.contains("chart-line-dashed"),
+  );
+  assert.equal(afterSkipDashed.length, 1);
+  assert.ok(afterSkipDashed[0].classList.contains("chart-line-origin"));
+  assert.ok(afterSkipDashed[0].classList.contains("chart-line-green"));
+  assert.equal(afterSkipLines[0].getAttribute("x1"), expectedX(xMin));
+  assert.equal(afterSkipLines[0].getAttribute("x2"), expectedX(firstPoint.flow));
+  assert.equal(afterSkipLines[0].getAttribute("y1"), expectedY(y100));
+  assert.equal(afterSkipLines[0].getAttribute("y2"), expectedY(firstPoint.relative));
+  assert.ok(afterSkipLines.slice(1).every((line) => !line.classList.contains("chart-line-dashed")));
+});
+
+for (const [firstFlow, categories] of [
+  [4, ["chart-line-green"]],
+  [6, ["chart-line-green", "chart-line-blue"]],
+  [9.5, ["chart-line-green", "chart-line-blue", "chart-line-yellow"]],
+  [10, ["chart-line-green", "chart-line-blue", "chart-line-yellow"]],
+]) {
+  test(`Max Flowrate dashed origin line follows MOR colour boundaries for first flow ${firstFlow}`, (t) => {
+    const referenceMass = 100;
+    const referenceFlow = 10;
+    const skippedFlow = 12;
+    const relative = referenceMass * 0.96;
+    const firstPoint = { flow: firstFlow, relative };
+    const laterPoints =
+      firstFlow === referenceFlow
+        ? [{ flow: skippedFlow, relative }]
+        : [
+            { flow: referenceFlow, relative },
+            { flow: skippedFlow, relative },
+          ];
+    const { svg } = chartFromAnalysis(t, {
+      firstPoint,
+      laterPoints,
+      referenceMass,
+      skipPoints: [skippedFlow],
+    });
+    const originLines = [...svg.querySelectorAll(".chart-line-origin")];
+    assert.deepEqual(
+      originLines.map((line) =>
+        [...line.classList].find(
+          (name) =>
+            name.startsWith("chart-line-") &&
+            name !== "chart-line-dashed" &&
+            name !== "chart-line-origin",
+        ),
+      ),
+      categories,
+    );
+    assert.ok(originLines.every((line) => line.classList.contains("chart-line-dashed")));
+    assert.ok(
+      originLines.every(
+        (line) =>
+          !line.classList.contains("chart-line-green") || categories.includes("chart-line-green"),
+      ),
+    );
+    const solidLines = [...svg.querySelectorAll(".chart-line:not(.chart-line-origin)")];
+    assert.ok(solidLines.some((line) => line.classList.contains("chart-line-red")));
+    assert.ok(solidLines.every((line) => !line.classList.contains("chart-line-dashed")));
+  });
+}
