@@ -8,6 +8,13 @@ function mountPage(root, orcaBridge) {
   const { animateStep, openStepExclusive, cancelPendingStep, showProfileError } =
     createWizardSteps(root);
   let buildStampClicks = 0;
+  const developerFieldKeys = new Set([
+    "segment_height_mm",
+    "tower_width_mm",
+    "slow_line_length_mm",
+    "perimeter_count",
+  ]);
+  let developerMode = false;
   const overrides = Object.create(null);
   let state;
   let pending;
@@ -102,7 +109,7 @@ function mountPage(root, orcaBridge) {
     editor.error.textContent = error || "";
   }
 
-  function createField(parent, field) {
+  function createField(parent, field, showHelp = true) {
     const isToggle = field.kind === "boolean";
     const row = document.createElement("tr");
     row.className = "param";
@@ -113,7 +120,7 @@ function mountPage(root, orcaBridge) {
     row.append(nameCell);
     const label = add(nameCell, "label", text(`field.${field.key}`));
     label.htmlFor = field.key;
-    const help = add(nameCell, "small", text(`help.${field.key}`), "help");
+    const help = showHelp ? add(nameCell, "small", text(`help.${field.key}`), "help") : null;
     const error = add(nameCell, "small", "", "field-error");
     const inputCell = document.createElement("td");
     inputCell.className = "param-input";
@@ -142,7 +149,9 @@ function mountPage(root, orcaBridge) {
         option.value = key;
       }
     }
-    input.setAttribute("aria-describedby", help.id || ((help.id = `${field.key}-help`), help.id));
+    if (help) {
+      input.setAttribute("aria-describedby", help.id || ((help.id = `${field.key}-help`), help.id));
+    }
     bindFieldInput(field, input, error, row);
   }
 
@@ -289,7 +298,8 @@ function mountPage(root, orcaBridge) {
     testBody.replaceChildren();
     editors.clear();
     for (const field of state.fields) {
-      if (field.group !== "test") continue;
+      const developerField = developerFieldKeys.has(field.key);
+      if (field.group !== "test" && !(developerMode && developerField)) continue;
       const config = RANGE_PAIRS.get(field.key);
       const secondField =
         config && state.fields.find((candidate) => candidate.key === config.second);
@@ -303,7 +313,7 @@ function mountPage(root, orcaBridge) {
         continue;
       }
       if (RANGE_SECOND_FIELDS.has(field.key)) continue;
-      createField(testBody, field);
+      createField(testBody, field, !developerField);
     }
     applyFieldVisibility();
   }
@@ -636,6 +646,11 @@ function mountPage(root, orcaBridge) {
       autoPreview.checked = message.enabled === true;
       autoPreview.disabled = false;
       element("auto-preview-error").hidden = !message.failed;
+      return;
+    }
+    if (message.type === "developer_mode") {
+      developerMode = message.enabled === true;
+      if (state) renderFields();
       return;
     }
     if (message.type === "state" || message.type === "shared_state") {

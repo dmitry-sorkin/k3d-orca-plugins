@@ -281,6 +281,32 @@ function openCalibrator(t, key) {
   return { root, sent, window };
 }
 
+for (const key of ["retraction", "accuracy"]) {
+  test(`${key} shows the prototype warning at the top`, (t) => {
+    const { root, window } = openCalibrator(t, key);
+    const banner = root.querySelector(".prototype-warning");
+    assert.ok(banner);
+    assert.equal(banner.getAttribute("role"), "note");
+    assert.equal(banner.hidden, false);
+    assert.equal(banner.parentElement, root.querySelector("main"));
+    assert.equal(banner.parentElement.firstElementChild, banner);
+    assert.notEqual(window.getComputedStyle(banner).backgroundColor, "rgba(0, 0, 0, 0)");
+    const state = states(routeFor(key))[0].payload;
+    const warning = state.catalog
+      ? state.catalog["warning.not_ready"]
+      : state.strings["warning.not_ready"];
+    assert.equal(banner.textContent, warning);
+    assert.ok(banner.textContent.length > 20);
+  });
+}
+
+test("released calibrators do not show the prototype warning", (t) => {
+  for (const key of ["pressure-advance", "max-flowrate"]) {
+    const { root } = openCalibrator(t, key);
+    assert.equal(root.querySelector(".prototype-warning"), null, key);
+  }
+});
+
 test("PA lets the user review a Bambu flow warning before accepting that exact plan", (t) => {
   const { open, receive, sent, window } = catalog(t);
   const pa = routeFor("pressure-advance");
@@ -644,3 +670,47 @@ for (const [firstFlow, categories] of [
     assert.ok(solidLines.every((line) => !line.classList.contains("chart-line-dashed")));
   });
 }
+
+test("Pressure Advance shows developer geometry fields only after build-stamp unlock", (t) => {
+  const { open, receive } = catalog(t);
+  const pa = routeFor("pressure-advance");
+  const root = open(pa);
+  receive(states(pa)[0]);
+  const developerFields = new Map([
+    ["segment_height_mm", "3"],
+    ["tower_width_mm", "40"],
+    ["slow_line_length_mm", "2"],
+    ["perimeter_count", "2"],
+  ]);
+  const alwaysHiddenFields = [
+    "layer_height_limit_mm",
+    "min_speed_delta_mm_s",
+    "max_speed_delta_mm_s",
+  ];
+  for (const key of [...developerFields.keys(), ...alwaysHiddenFields]) {
+    assert.equal(root.getElementById(key), null);
+  }
+  revealHiddenTabs(root);
+  for (const [key, expected] of developerFields) {
+    const input = root.getElementById(key);
+    assert.ok(input, key);
+    assert.equal(input.value, expected, key);
+    assert.equal(input.closest("tr").querySelector(".help"), null, key);
+    assert.equal(input.hasAttribute("aria-describedby"), false, key);
+  }
+  for (const key of alwaysHiddenFields) assert.equal(root.getElementById(key), null);
+});
+
+test("Pressure Advance receives developer mode enabled from another calibrator", (t) => {
+  const { open, receive } = catalog(t);
+  const pa = routeFor("pressure-advance");
+  const paRoot = open(pa);
+  receive(states(pa)[0]);
+  const flow = routeFor("max-flowrate");
+  const flowRoot = open(flow);
+  receive(states(flow)[0]);
+  assert.equal(paRoot.getElementById("segment_height_mm"), null);
+  revealHiddenTabs(flowRoot);
+  assert.ok(paRoot.getElementById("segment_height_mm"));
+  assert.ok(paRoot.getElementById("perimeter_count"));
+});

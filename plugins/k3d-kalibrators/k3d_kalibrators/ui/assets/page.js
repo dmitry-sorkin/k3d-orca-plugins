@@ -130,6 +130,7 @@ function showRoute({ key, route_id: id }) {
       revealHiddenCalibrators();
     },
   });
+  if (calibratorsUnlocked) route.receive?.({ type: "developer_mode", enabled: true });
 }
 
 function addTab(item, message) {
@@ -188,6 +189,7 @@ function revealHiddenCalibrators() {
     if (!item.hidden || tabs.has(item.key) || !Object.hasOwn(calculatorMounts, item.key)) continue;
     addTab(item, lastChoices);
   }
+  for (const route of routes.values()) route.receive?.({ type: "developer_mode", enabled: true });
 }
 
 choices.addEventListener("keydown", (event) => {

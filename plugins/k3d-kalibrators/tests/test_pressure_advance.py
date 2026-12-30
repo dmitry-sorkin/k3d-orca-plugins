@@ -43,16 +43,32 @@ def test_baseline_has_eleven_segments_and_four_slow_lengths(
 
 
 @pytest.mark.parametrize(("step", "segments"), [(0.01, 11), (0.02, 6), (0.001, 101), (0.05, 3)])
-def test_step_sets_segment_count_but_perimeters_stay_fixed(
+def test_step_sets_segment_count_and_developer_perimeter_count_is_honoured(
     pa_values: Values,
     step: float,
     segments: int,
 ) -> None:
+    requested_perimeters = 10
     settings = parameters.settings_and_bed(
-        pa_values | {"pa_step": step, "perimeter_count": 10},
+        pa_values | {"pa_step": step, "perimeter_count": requested_perimeters},
     ).settings
     assert settings.segment_count == segments
-    assert settings.perimeter_count == 2
+    assert settings.perimeter_count == requested_perimeters
+
+
+def test_developer_fields_keep_their_previous_defaults() -> None:
+    fields = {field.key: field for field in parameters.FIELDS}
+    expected = {
+        "segment_height_mm": (3.0, "advanced"),
+        "tower_width_mm": (40.0, "advanced"),
+        "slow_line_length_mm": (2.0, "advanced"),
+        "perimeter_count": (2, "advanced"),
+    }
+    for key, (default, group) in expected.items():
+        assert fields[key].default == default
+        assert fields[key].group == group
+    assert fields["perimeter_count"].minimum == 1
+    assert fields["perimeter_count"].maximum == 10
 
 
 def test_rejects_too_few_segments(pa_values: Values) -> None:

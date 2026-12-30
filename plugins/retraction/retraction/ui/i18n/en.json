@@ -6,6 +6,7 @@
   "error.motion_xy": "The path near X {x}, Y {y} crosses the printable boundary or a material keep-out area.",
   "error.motion_collision": "The path toward X {x}, Y {y}, Z {z} intersects a collision volume from the Orca profile.",
   "title": "K3D Retraction",
+  "warning.not_ready": "This calibrator is not ready yet. Use at your own risk",
   "view.preferences": "Language and translations",
   "view.profile": "Orca profile",
   "view.profile_sync": "Values come from Orca's printer, process and filament profiles. If settings change, the calibrator offers to refresh them and keeps your manual overrides.",

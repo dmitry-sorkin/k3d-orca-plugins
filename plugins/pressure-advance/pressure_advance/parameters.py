@@ -148,6 +148,7 @@ FIELDS = (
     ),
     Field("tower_width_mm", "advanced", "number", "mm", 10, 1000, 40),
     Field("slow_line_length_mm", "advanced", "number", "mm", 0.1, 1000, 2),
+    Field("perimeter_count", "advanced", "integer", "", 1, 10, 2),
     Field("min_speed_delta_mm_s", "advanced", "number", "mm/s", 0, 1000, 20),
     Field(
         "max_speed_delta_mm_s",
@@ -219,7 +220,7 @@ def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
         fast_speed_mm_s=fields.get("fast_speed_mm_s", float),
         acceleration_mm_s2=fields.get("acceleration_mm_s2", float),
         smooth_time_s=fields.get("smooth_time_s", float),
-        perimeter_count=2,
+        perimeter_count=fields.get("perimeter_count", int),
         goal=goal,
         goal_start=goal_start,
         goal_end=goal_end,

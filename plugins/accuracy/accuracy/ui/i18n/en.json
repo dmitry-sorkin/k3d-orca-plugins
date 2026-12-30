@@ -1,5 +1,6 @@
 {
   "title": "K3D Dimensional Accuracy",
+  "warning.not_ready": "This calibrator is not ready yet. Use at your own risk",
   "method": "Methodology",
   "languages": "Language and translations",
   "language": "Language",

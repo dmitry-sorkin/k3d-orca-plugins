@@ -26,6 +26,17 @@
   margin: auto;
   padding: clamp(16px, 3vw, 40px);
 }
+.prototype-warning {
+  margin: 0 0 1.25rem;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--warning) 36%, var(--border));
+  border-radius: 9px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 13%, var(--surface));
+  font-size: clamp(1.1rem, 1.8vw, 1.4rem);
+  line-height: 1.35;
+  text-align: left;
+}
 .calibration :is(h1, h2, h3, p) {
   margin: 0;
 }
