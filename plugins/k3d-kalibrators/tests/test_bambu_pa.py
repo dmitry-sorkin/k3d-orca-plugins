@@ -1,8 +1,10 @@
 """Exercise Bambu PA through the packaged Pages and slicing capabilities."""
 
+import json
 import sys
 from math import pi
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -17,6 +19,7 @@ from k3d_kalibrators.pressure_advance.ui.page import PressureAdvancePage
 from plugin_fixture import View
 
 from tests.gcode import assert_tool_selection, commands
+from tests.orca_project import write_plate_maps
 
 pytestmark = pytest.mark.orca
 LIMIT = "filament_max_volumetric_speed"
@@ -208,6 +211,58 @@ def test_single_extruder_bambu_selects_the_chosen_filament(
     model = prepare(bambu, FLOW)
     body = (model.parent / controller.BODY_NAME).read_text()
     assert_tool_selection(body, selected_filament)
+
+
+@pytest.mark.gcode
+def test_h2d_reads_the_active_plate_filament_map(
+    bambu: View[PressureAdvancePage],
+    profile: dict[str, Any],
+    host: Mock,
+    tmp_path: Path,
+) -> None:
+    bundle = host.preset_bundle.return_value
+    names = ["PPA-GF", "H2D PLA", "ABS"]
+    bundle.current_filament_preset_names.return_value = names
+    profile.update(
+        printer_model="Bambu Lab H2D",
+        filament_map=[1, 1, 1],
+        nozzle_diameter=[0.4, 0.6],
+        extruder_printable_height=[250, 250],
+        filament_max_volumetric_speed=[8, 36, 35],
+    )
+    host.model.return_value.current_plate_index.return_value = 0
+    saved = write_plate_maps(tmp_path / "saved.3mf", {0: "2 2 2"})
+    host.plater.return_value.project_path.return_value = str(saved)
+    host.plater.return_value.is_project_dirty.return_value = False
+    project = write_plate_maps(tmp_path / "project.3mf", {0: "1 2 1"})
+
+    def export_project(path: str) -> None:
+        copyfile(project, Path(path))
+
+    host.plater.return_value.export_3mf_copy.side_effect = export_project
+
+    state = bambu.send("refresh", reload_plate_map=True, webview_locale="en")
+    assert state["filament_tools"] == [0, 1, 0]
+    assert state["tool_count"] == 2
+
+    state = bambu.send("select_filament", filament=1, webview_locale="en")
+    assert state["tool_index"] == 1
+    assert state["nozzle_diameter_mm"] == 0.6
+
+    write_plate_maps(project, {0: "1 1 2"})
+    changed = bambu.send("refresh", reload_plate_map=True, webview_locale="en")
+    assert changed["filament_tools"] == [0, 0, 1]
+    assert changed["tool_index"] == 0
+
+    write_plate_maps(project, {0: "1 2 1"})
+    state = bambu.send("refresh", reload_plate_map=True, webview_locale="en")
+    assert state["tool_index"] == 1
+
+    model = prepare(bambu, FLOW)
+    body = (model.parent / controller.BODY_NAME).read_text(encoding="utf-8")
+    target = json.loads(body.splitlines()[1].removeprefix("; K3D slice target: "))
+    assert target["filament_slot"] == 2
+    assert target["tool"] == 2
 
 
 @pytest.mark.gcode

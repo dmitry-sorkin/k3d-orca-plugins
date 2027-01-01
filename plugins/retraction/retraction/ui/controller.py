@@ -16,6 +16,7 @@ from ...common.compat import override
 from ...common.errors import CalibrationError
 from ...common.forms import Values
 from ...common.geometry import bounds
+from ...common.live_profiles import current_profiles
 from ...common.locale import load_catalogs
 from ...common.orca_workspace import resolve_workspace
 from ...common.pipeline import find_pending_body
@@ -122,7 +123,7 @@ class RetractionController(WizardController):
     def current_snapshot(self) -> OrcaSnapshot:
         """Read the filament chosen on the page and its mapped tool."""
         return read_retraction_snapshot(
-            orca.host.preset_bundle(),
+            current_profiles(),
             filament_index=self.session.filament_index,
         )
 

@@ -746,9 +746,9 @@ function mountPage(root, orcaBridge) {
     orcaBridge.postMessage({ type: "filament_count" });
   }
 
-  function activatePage() {
+  function activatePage(reloadPlateMap = false) {
     if (pending || document.hidden || root.host.hidden) return;
-    request("refresh");
+    request("refresh", reloadPlateMap ? { reload_plate_map: true } : {});
   }
 
   // --- actions -------------------------------------------------------------
@@ -793,7 +793,7 @@ function mountPage(root, orcaBridge) {
     setStep("tool", "ok");
     openStep("settings");
   };
-  element("tool-refresh").onclick = () => request("refresh");
+  element("tool-refresh").onclick = () => request("refresh", { reload_plate_map: true });
   element("filament-select").onchange = (event) => {
     request("select_filament", { filament: Number(event.target.value) });
   };
@@ -878,15 +878,15 @@ function mountPage(root, orcaBridge) {
     },
     { signal },
   );
-  window.addEventListener("focus", activatePage, { signal });
+  window.addEventListener("focus", () => activatePage(true), { signal });
   document.addEventListener(
     "visibilitychange",
     () => {
-      if (!document.hidden) activatePage();
+      if (!document.hidden) activatePage(true);
     },
     { signal },
   );
-  root.host.addEventListener("calculator-activated", activatePage, { signal });
+  root.host.addEventListener("calculator-activated", () => activatePage(true), { signal });
   root.host.addEventListener("calculator-activated", checkFilamentCount, { signal });
   root.host.addEventListener("pointerenter", () => state && activatePage(), { signal });
   root.host.addEventListener("pointerenter", checkFilamentCount, { signal });

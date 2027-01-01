@@ -14,6 +14,7 @@ import orca
 
 from ...common.assets import CalculatorView
 from ...common.errors import CalibrationError
+from ...common.live_profiles import current_profiles
 from ...common.locale import host_locale, load_catalogs
 from ...common.preferences import (
     TranslationPreferences,
@@ -40,7 +41,7 @@ DIMENSION_GUIDE = {
 
 def profile(filament_index: int = 0) -> dict[str, Any]:
     """Copy identifiers and effective tool choice from the active Orca presets."""
-    snapshot = read_snapshot(orca.host.preset_bundle(), filament_index=filament_index)
+    snapshot = read_snapshot(current_profiles(), filament_index=filament_index)
     return {
         "printer": snapshot.printer_name,
         "process": snapshot.process_name,

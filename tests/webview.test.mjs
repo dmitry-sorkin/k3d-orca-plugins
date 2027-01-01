@@ -202,6 +202,33 @@ for (const { key } of routes) {
   }
 }
 
+for (const { key } of routes) {
+  test(key + " reloads the plate map on activation and the refresh button", (t) => {
+    const { open, receive, sent, window } = catalog(t);
+    const route = routeFor(key);
+    const root = open(route);
+    const initial = states(route)[0];
+    receive(initial);
+    const refreshes = () =>
+      sent.filter((m) => m.route_id === route.route_id && m.payload?.type === "refresh");
+
+    root.host.dispatchEvent(new window.Event("pointerenter"));
+    assert.equal(refreshes().at(-1).payload.reload_plate_map, undefined);
+
+    receive(initial);
+    window.dispatchEvent(new window.Event("focus"));
+    assert.equal(refreshes().at(-1).payload.reload_plate_map, true);
+
+    receive(initial);
+    root.host.dispatchEvent(new window.Event("calculator-activated"));
+    assert.equal(refreshes().at(-1).payload.reload_plate_map, true);
+
+    receive(initial);
+    root.getElementById("tool-refresh").click();
+    assert.equal(refreshes().at(-1).payload.reload_plate_map, true);
+  });
+}
+
 test("Max Flowrate retains manual values and ignores hidden panel actions", (t) => {
   const { open, receive, window, sent } = catalog(t);
   const pa = routeFor("pressure-advance");

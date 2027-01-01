@@ -40,9 +40,20 @@ def render() -> None:
             "printable_area": "0x0,235x0,235x235,0x235",
         }
         bundle.full_config_value.side_effect = config.get
+        model = SimpleNamespace(
+            id=Mock(return_value=1),
+            current_plate_index=Mock(return_value=0),
+        )
+        plater = SimpleNamespace(
+            project_path=Mock(return_value=""),
+            is_project_dirty=Mock(return_value=True),
+            export_3mf_copy=Mock(),
+        )
         orca.host = SimpleNamespace(
             plugin=SimpleNamespace(storage=Mock(return_value=directory)),
             preset_bundle=Mock(return_value=bundle),
+            model=Mock(return_value=model),
+            plater=Mock(return_value=plater),
         )
         orca.pages.PagesPluginCapabilityBase = RecordingPage
         page = import_module("k3d_kalibrators.ui.router").CalibratorsPage()

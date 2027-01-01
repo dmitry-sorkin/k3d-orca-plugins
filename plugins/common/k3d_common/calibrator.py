@@ -3,6 +3,7 @@
 import json
 import webbrowser
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -14,6 +15,7 @@ from .assets import CALIBRATION_VIEW
 from .errors import CalibrationError
 from .forms import Field, Values, field_schema, resolve_fields
 from .jobs import save_job
+from .live_profiles import current_profiles, forget_current_plate_map
 from .locale import HostLocale, host_locale, normalize_locale
 from .preferences import (
     TranslationPreferences,
@@ -76,6 +78,13 @@ SETTINGS_EVENTS = tuple(
 )
 """Available Orca lifecycle events that can change a profile or the plate."""
 
+PLATE_MAP_EVENTS = SETTINGS_EVENTS + tuple(
+    event
+    for name in ("SliceStarted", "GCodeExportFinished", "SlicingJobComplete")
+    if (event := getattr(_lifecycle_events, name, None)) is not None
+)
+"""Lifecycle events that can change the filament-to-extruder assignment."""
+
 KEEP_CONFIRMED_SETTINGS = {"resume", "language", "translation", "clear_translations"}
 """Actions that keep the last confirmed snapshot when the Orca profile changes."""
 
@@ -126,6 +135,8 @@ class CalibrationController:
         """Ask the browser to recheck after the host finishes applying a change."""
         # The event can arrive before Orca finishes applying the preset. Let
         # the WebView request a fresh snapshot on a later turn of the UI loop.
+        if event in PLATE_MAP_EVENTS:
+            forget_current_plate_map()
         if event in SETTINGS_EVENTS:
             self.post_message({"type": "settings_event"})
 
@@ -137,7 +148,7 @@ class CalibrationController:
         printable height, retraction and machine limits.
         """
         return read_snapshot(
-            orca.host.preset_bundle(),
+            current_profiles(),
             filament_index=self.session.filament_index,
         )
 
@@ -332,6 +343,9 @@ class CalibrationController:
             "preview",
         }:
             return
+        if action == "refresh" and message.get("reload_plate_map"):
+            with suppress(Exception):
+                current_profiles(refresh=True)
         catalog = messages(self.catalogs, "en", "auto", {})
         try:
             storage = TranslationPreferences(orca.host.plugin.storage(), self.preferences_filename)
