@@ -30,7 +30,7 @@ from .slicer import (
 PENDING_NAME = "max_flowrate_body.gcode"
 """Body prepared by the flow-rate page, waiting for the next exported plate."""
 
-BODY_NAMES = (PENDING_NAME, "pressure_advance_body.gcode")
+BODY_NAMES = (PENDING_NAME, "pressure_advance_body.gcode", "retraction_body.gcode")
 """Bodies of the calibrators this shared step can complete."""
 
 

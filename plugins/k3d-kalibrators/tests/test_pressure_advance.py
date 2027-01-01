@@ -42,7 +42,10 @@ def test_baseline_has_eleven_segments_and_four_slow_lengths(
     assert "; FEATURE: Outer wall" in gcode
 
 
-@pytest.mark.parametrize(("step", "segments"), [(0.01, 11), (0.02, 6), (0.001, 101), (0.05, 3)])
+@pytest.mark.parametrize(
+    ("step", "segments"),
+    [(0.01, 11), (0.02, 6), (0.001, 101), (0.03, 5), (0.05, 3)],
+)
 def test_step_sets_segment_count_and_developer_perimeter_count_is_honoured(
     pa_values: Values,
     step: float,
@@ -52,7 +55,10 @@ def test_step_sets_segment_count_and_developer_perimeter_count_is_honoured(
     settings = parameters.settings_and_bed(
         pa_values | {"pa_step": step, "perimeter_count": requested_perimeters},
     ).settings
-    assert settings.segment_count == segments
+    assert settings.pa_step == step
+    assert (
+        tower.sweep_segment_count(settings.pa_start, settings.pa_end, settings.pa_step) == segments
+    )
     assert settings.perimeter_count == requested_perimeters
 
 
@@ -227,15 +233,23 @@ def test_narrow_pa_sweep_is_distinct_at_firmware_precision(
 ) -> None:
     coefficients = [index / 10000 for index in range(20, 31)]
     start = coefficients[0]
-    settings = replace(pa.settings, firmware="marlin", pa_start=start, pa_end=coefficients[-1])
+    step = 0.0001
+    settings = replace(
+        pa.settings,
+        firmware="marlin",
+        pa_start=start,
+        pa_end=coefficients[-1],
+        pa_step=step,
+    )
     prefix = "M900 K"
     commands = [line for line in pa.render(settings).splitlines() if line.startswith(prefix)]
     assert commands == [f"{prefix}{value:g}" for value in coefficients]
     tiny_start = 0.000001
-    tiny = pa.render(replace(settings, pa_start=tiny_start, pa_end=0.000002, segment_count=2))
+    tiny = pa.render(replace(settings, pa_start=tiny_start, pa_end=0.000002))
     assert f"{prefix}{tiny_start:.6f}" in tiny
+    resolution_step = 0.0000001
     with pytest.raises(CalibrationError, match=r"error\.pa_resolution"):
-        pa.render(replace(settings, pa_end=0.002001))
+        pa.render(replace(settings, pa_end=0.002001, pa_step=resolution_step))
     constant = tower.make_plan(replace(settings, pa_end=start), pa.bed)
     assert {segment.coefficient for segment in constant.segments} == {start}
 
@@ -323,7 +337,9 @@ def test_rejects_an_oversized_tower_before_building_its_paths(
         pa.settings,
         nozzle_diameter_mm=0.1,
         segment_height_mm=100,
-        segment_count=100,
+        pa_start=0.0,
+        pa_end=0.099,
+        pa_step=0.001,
         perimeter_count=10,
         printable_height_mm=0,
     )
@@ -333,6 +349,26 @@ def test_rejects_an_oversized_tower_before_building_its_paths(
         zigzag.assert_not_called()
     assert error.value.field == "pa_step"
     assert error.value.values["layers"] == 200_000
+
+
+@pytest.mark.gcode
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        (0.0, 0.2, [0.0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.2]),
+        (0.2, 0.0, [0.2, 0.17, 0.14, 0.11, 0.08, 0.05, 0.02, 0.0]),
+    ],
+    ids=["ascending", "descending"],
+)
+def test_exact_pa_steps_append_the_endpoint(
+    pa: TowerCase[tower.Settings],
+    start: float,
+    end: float,
+    expected: list[float],
+) -> None:
+    settings = replace(pa.settings, pa_start=start, pa_end=end, pa_step=0.03)
+    plan = tower.make_plan(settings, pa.bed)
+    assert [segment.coefficient for segment in plan.segments] == pytest.approx(expected)
 
 
 @pytest.mark.gcode
@@ -371,3 +407,10 @@ def test_placeholder_name(
     settings = replace(pa.settings, goal=goal, goal_start=low, goal_end=high)
     goal_range = f"_{suffix}_{low}-{high}" if suffix else ""
     assert pa_model_name(settings) == f"k3d_pa_0-0.1_d0.01{goal_range}.3mf"
+
+
+def test_placeholder_name_uses_the_entered_step(
+    pa: TowerCase[tower.Settings],
+) -> None:
+    settings = replace(pa.settings, pa_start=0.0, pa_end=0.2, pa_step=0.03)
+    assert pa_model_name(settings) == "k3d_pa_0-0.2_d0.03.3mf"

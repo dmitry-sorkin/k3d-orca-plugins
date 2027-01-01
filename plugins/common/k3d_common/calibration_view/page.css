@@ -258,6 +258,9 @@
   color: var(--ink);
   background: var(--surface);
 }
+.calibration input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  text-align: center;
+}
 
 .calibration :is(input[data-kind="number"], input[data-kind="integer"], table) {
   font-variant-numeric: tabular-nums;

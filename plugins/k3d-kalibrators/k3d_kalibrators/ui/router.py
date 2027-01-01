@@ -17,6 +17,7 @@ from ..common.build_info import VERSION
 from ..common.compat import override
 from ..common.locale import built_in_language, host_locale, load_catalogs
 from ..pressure_advance.ui.preview import PressureAdvancePreview
+from ..retraction.ui.preview import RetractionPreview
 
 CATALOGS = load_catalogs(Path(__file__).with_name("i18n"))
 """Localized catalog headings, buttons, and calculator labels."""
@@ -43,6 +44,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
     def __init__(self) -> None:
         super().__init__()
         self.pa_preview = PressureAdvancePreview()
+        self.retraction_preview = RetractionPreview()
         self.route_sequence = 0
         self.routes: dict[str, _Route] = {}
         self.active_route: _Route | None = None
@@ -159,6 +161,7 @@ class CalibratorsPage(orca.pages.PagesPluginCapabilityBase):
     def on_lifecycle_event(self, event: Any, context: Any) -> None:
         """Observe slices across tabs and keep project and WebView calls on the UI thread."""
         self.pa_preview.on_lifecycle_event(event, context)
+        self.retraction_preview.on_lifecycle_event(event, context)
         if threading.current_thread() is not threading.main_thread():
             return
         ACCURACY_NOTIFICATIONS.on_lifecycle_event(event)

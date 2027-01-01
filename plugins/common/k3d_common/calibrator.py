@@ -41,6 +41,8 @@ class CalibrationNote:
 
     key: str
     values: dict[str, Any]
+    blocking: bool = True
+    """Whether this warning requires explicit confirmation before preparation."""
 
 
 @dataclass(frozen=True)
@@ -507,7 +509,9 @@ class CalibrationController:
             return
         output = self.build_output(values, snapshot)
         plan_id = sha256(output.gcode.encode("utf-8")).hexdigest()
-        requires_confirmation = bool(output.omitted_count or output.warnings)
+        requires_confirmation = bool(
+            output.omitted_count or any(note.blocking for note in output.warnings),
+        )
         self.post_message(
             {
                 "type": "samples",

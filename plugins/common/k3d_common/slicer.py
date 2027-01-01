@@ -44,6 +44,15 @@ class SliceTargetError(ValueError):
 
 
 _TARGET_PREFIX = "; K3D slice target: "
+_FILAMENT_SLOT_PREFIX = "; K3D filament slot: "
+
+
+def bind_filament_slot(body: str, filament_slot: int) -> str:
+    """Record the one-based filament slot for final tool selection at splice time."""
+    if filament_slot < 1:
+        raise ValueError("The filament slot must be one-based.")
+    header, _, commands = body.partition("\n")
+    return f"{header}\n{_FILAMENT_SLOT_PREFIX}{filament_slot}\n{commands}"
 
 
 @dataclass(frozen=True)
@@ -151,6 +160,42 @@ def _validate_target(exported: str, body: str) -> None:
     target.validate(exported)
 
 
+def _resolve_tool_selection(exported: str, body: str) -> str:
+    """Use the final sliced filament map instead of the pre-slice tool guess."""
+    marker = re.search(
+        rf"(?m)^{re.escape(_FILAMENT_SLOT_PREFIX)}(\d+)\r?\n?",
+        body,
+    )
+    if marker is None:
+        return body
+    slot = int(marker[1])
+    body = body[: marker.start()] + body[marker.end() :]
+    if not re.search(r"(?m)^T\d+ ; Select the calibration tool(?=\r?$)", body):
+        return body
+    mapping = re.search(r"^; filament_map = ([^\r\n]+)", exported, re.MULTILINE)
+    if mapping is None:
+        raise SliceTargetError(
+            "Could not resolve the calibration tool from the final filament map. "
+            "Reset and prepare the test again.",
+        )
+    tools = [entry.strip() for entry in mapping[1].split(",")]
+    if not 1 <= slot <= len(tools) or not tools[slot - 1].isdigit():
+        raise SliceTargetError(
+            "The selected filament is missing from the final filament map. "
+            "Reset and prepare the test again.",
+        )
+    tool = int(tools[slot - 1])
+    if tool < 1:
+        raise SliceTargetError(
+            "The selected filament has no final tool assignment. Reset and prepare the test again.",
+        )
+    return re.sub(
+        r"(?m)^T\d+( ; Select the calibration tool)(?=\r?$)",
+        rf"T{tool - 1}\1",
+        body,
+    )
+
+
 def _stripped(line: str) -> str:
     """Return the comment text of a line without surrounding whitespace."""
     return line.strip()
@@ -203,6 +248,7 @@ def splice(exported: str, body: str) -> str:
     A bound body raises `SliceTargetError` if the final plate or tool changed.
     """
     _validate_target(exported, body)
+    body = _resolve_tool_selection(exported, body)
     lines = exported.splitlines(keepends=True)
     block = _executable_block(lines)
     start_index, end_index = block.start, block.stop

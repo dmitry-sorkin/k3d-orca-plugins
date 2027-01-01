@@ -198,7 +198,7 @@
   "field.segment_count": "Segment count",
   "help.segment_count": "Number of PA steps. The tower includes both endpoints of the range.",
   "field.pa_step": "PA coefficient step",
-  "help.pa_step": "Step between neighboring PA values. The segment count is calculated from the range; the last segment always reaches the endpoint.",
+  "help.pa_step": "Exact step between neighboring PA values. Values advance by this step until the endpoint; if the step does not land on it, one final segment uses the endpoint.",
   "field.goal": "Additional calibration goal",
   "help.goal": "PA changes with height. The secondary variable changes clockwise from the rear to the left face. Smoothing is available for Klipper.",
   "field.slow_speed_mm_s": "Slow speed",

@@ -29,7 +29,7 @@ export default [
     },
   },
   {
-    files: ["plugins/{pressure-advance,max-flowrate}/**/page.js"],
+    files: ["plugins/{pressure-advance,max-flowrate,retraction}/**/page.js"],
     languageOptions: { globals: { createWizardSteps: "readonly" } },
   },
   {

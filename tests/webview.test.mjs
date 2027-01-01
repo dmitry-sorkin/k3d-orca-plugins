@@ -60,26 +60,52 @@ function catalog(t, { version = choices.version, releases } = {}) {
   return { ...view, tab, panel, open };
 }
 
-test("only released tabs mount on demand and a stale route cannot replace the selection", (t) => {
+test("only visible tabs mount on demand and a stale route cannot replace the selection", (t) => {
   const { receive, sent, tab, panel, open, document, window } = catalog(t);
   const pa = routeFor("pressure-advance");
+  const retraction = routeFor("retraction");
   const flow = routeFor("max-flowrate");
-  assert.equal(document.querySelectorAll("[role=tab]").length, 2);
+  assert.equal(document.querySelectorAll("[role=tab]").length, 3);
   assert.equal(sent.at(-1).key, pa.key);
   assert.equal(panel(flow).shadowRoot, null);
   open(pa);
   tab(pa).dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   receive(pa);
-  assert.equal(sent.at(-1).key, flow.key);
-  const root = open(flow);
+  assert.equal(sent.at(-1).key, retraction.key);
+  const root = open(retraction);
   assert.equal(panel(pa).hidden, true);
-  assert.equal(tab(flow).getAttribute("aria-selected"), "true");
+  assert.equal(tab(retraction).getAttribute("aria-selected"), "true");
   revealHiddenTabs(root);
   assert.equal(document.querySelectorAll("[role=tab]").length, 4);
   receive(choices);
-  assert.equal(document.querySelectorAll("[role=tab]").length, 2);
+  assert.equal(document.querySelectorAll("[role=tab]").length, 3);
   assert.equal(root.host.isConnected, false);
 });
+
+for (const key of ["pressure-advance", "retraction", "max-flowrate"]) {
+  test(`${key} build stamp toggles developer mode off`, (t) => {
+    const { open, receive, document } = catalog(t);
+    const route = routeFor(key);
+    const root = open(route);
+    receive(states(route)[0]);
+    const developerField =
+      key === "pressure-advance"
+        ? "segment_height_mm"
+        : key === "retraction"
+          ? "tower_width_mm"
+          : null;
+    const visibleTabs = document.querySelectorAll("[role=tab]").length;
+    if (developerField) assert.equal(root.getElementById(developerField), null);
+    revealHiddenTabs(root);
+    assert.equal(document.querySelectorAll("[role=tab]").length, visibleTabs + 1);
+    assert.ok(document.getElementById("tab-accuracy"));
+    if (developerField) assert.ok(root.getElementById(developerField));
+    revealHiddenTabs(root);
+    assert.equal(document.querySelectorAll("[role=tab]").length, visibleTabs);
+    assert.equal(document.getElementById("tab-accuracy"), null);
+    if (developerField) assert.equal(root.getElementById(developerField), null);
+  });
+}
 
 for (const route of routes) {
   test(route.key + " sends the selected filament and renders the matching material", (t) => {
@@ -111,7 +137,6 @@ for (const route of routes) {
 test("retraction selects a filament from the shared profile card", (t) => {
   const { open, receive, sent, window } = catalog(t);
   const retraction = routeFor("retraction");
-  revealHiddenTabs(open(routeFor("max-flowrate")));
   const root = open(retraction);
   const [initial, selected] = states(retraction);
   const { filaments, filamentTools } = inputs;
@@ -281,27 +306,23 @@ function openCalibrator(t, key) {
   return { root, sent, window };
 }
 
-for (const key of ["retraction", "accuracy"]) {
-  test(`${key} shows the prototype warning at the top`, (t) => {
-    const { root, window } = openCalibrator(t, key);
-    const banner = root.querySelector(".prototype-warning");
-    assert.ok(banner);
-    assert.equal(banner.getAttribute("role"), "note");
-    assert.equal(banner.hidden, false);
-    assert.equal(banner.parentElement, root.querySelector("main"));
-    assert.equal(banner.parentElement.firstElementChild, banner);
-    assert.notEqual(window.getComputedStyle(banner).backgroundColor, "rgba(0, 0, 0, 0)");
-    const state = states(routeFor(key))[0].payload;
-    const warning = state.catalog
-      ? state.catalog["warning.not_ready"]
-      : state.strings["warning.not_ready"];
-    assert.equal(banner.textContent, warning);
-    assert.ok(banner.textContent.length > 20);
-  });
-}
+test("Accuracy shows the prototype warning at the top", (t) => {
+  const { root, window } = openCalibrator(t, "accuracy");
+  const banner = root.querySelector(".prototype-warning");
+  assert.ok(banner);
+  assert.equal(banner.getAttribute("role"), "note");
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.parentElement, root.querySelector("main"));
+  assert.equal(banner.parentElement.firstElementChild, banner);
+  assert.notEqual(window.getComputedStyle(banner).backgroundColor, "rgba(0, 0, 0, 0)");
+  const state = states(routeFor("accuracy"))[0].payload;
+  const warning = state.strings["warning.not_ready"];
+  assert.equal(banner.textContent, warning);
+  assert.ok(banner.textContent.length > 20);
+});
 
 test("released calibrators do not show the prototype warning", (t) => {
-  for (const key of ["pressure-advance", "max-flowrate"]) {
+  for (const key of ["pressure-advance", "retraction", "max-flowrate"]) {
     const { root } = openCalibrator(t, key);
     assert.equal(root.querySelector(".prototype-warning"), null, key);
   }
@@ -431,12 +452,172 @@ test("unlocked Accuracy allows capture but cannot delete an absent run", (t) => 
   assert.equal(sent.at(-1).payload.type, action);
 });
 
-test("unlocked Retraction can request a calculation", (t) => {
+test("Retraction can request a calculation from the wizard", (t) => {
   const { root, sent } = openCalibrator(t, "retraction");
   const action = "inspect";
-  root.getElementById(action).click();
+  root.getElementById("settings-next").click();
   assert.equal(sent.at(-1).payload.type, action);
 });
+
+test("Retraction uses the wizard with paired sweep ranges", (t) => {
+  const { root } = openCalibrator(t, "retraction");
+  const state = states(routeFor("retraction"))[0].payload;
+  for (const step of ["tool", "settings", "generate"]) {
+    assert.ok(root.getElementById("step-" + step), step);
+  }
+  const ranges = [
+    {
+      first: "retract_length_bottom_mm",
+      second: "retract_length_top_mm",
+      label: "field.retract_length_range",
+      help: "help.retract_length_range",
+      unit: "unit.mm",
+    },
+    {
+      first: "retract_speed_bottom_mm_s",
+      second: "retract_speed_top_mm_s",
+      label: "field.retract_speed_range",
+      help: "help.retract_speed_range",
+      unit: "unit.mm_s",
+    },
+  ];
+  for (const range of ranges) {
+    const first = root.getElementById(range.first);
+    const second = root.getElementById(range.second);
+    assert.ok(first, range.first);
+    assert.ok(second, range.second);
+    const row = first.closest("tr");
+    assert.equal(second.closest("tr"), row, range.first);
+    assert.equal(row.querySelector(".param-name label").textContent, state.catalog[range.label]);
+    assert.equal(row.querySelector(".help").textContent, state.catalog[range.help]);
+    assert.equal(row.querySelector(".param-unit").textContent, state.catalog[range.unit]);
+    for (const key of [range.first, range.second]) {
+      const field = state.fields.find((candidate) => candidate.key === key);
+      assert.equal(root.getElementById(key).value, String(field.default), key);
+    }
+  }
+  assert.equal(root.getElementById("inspect"), null);
+  assert.equal(root.getElementById("segment_height_mm"), null);
+  assert.equal(root.getElementById("tower_width_mm"), null);
+  assert.equal(root.getElementById("raft_width_mm"), null);
+  assert.equal(root.getElementById("segment_count"), null);
+  const stepFields = [
+    {
+      key: "retract_length_step_mm",
+      label: "field.retract_length_step_mm",
+      help: "help.retract_length_step_mm",
+      unit: "unit.mm",
+    },
+    {
+      key: "retract_speed_step_mm_s",
+      label: "field.retract_speed_step_mm_s",
+      help: "help.retract_speed_step_mm_s",
+      unit: "unit.mm_s",
+    },
+  ];
+  for (const step of stepFields) {
+    const input = root.getElementById(step.key);
+    assert.ok(input, step.key);
+    const row = input.closest("tr");
+    assert.equal(row.querySelector(".param-name label").textContent, state.catalog[step.label]);
+    assert.equal(row.querySelector(".help").textContent, state.catalog[step.help]);
+    assert.equal(row.querySelector(".param-unit").textContent, state.catalog[step.unit]);
+    const field = state.fields.find((candidate) => candidate.key === step.key);
+    assert.equal(input.value, String(field.default), step.key);
+  }
+  const hardMode = root.getElementById("hard_mode");
+  assert.equal(hardMode.closest("td").classList.contains("param-input"), true);
+  assert.equal(hardMode.parentElement.className, "toggle-control");
+});
+
+test("Retraction exposes advanced controls only in developer mode", (t) => {
+  const { open, receive, window } = catalog(t);
+  const flow = routeFor("max-flowrate");
+  const flowRoot = open(flow);
+  receive(states(flow)[0]);
+  const retraction = routeFor("retraction");
+  revealHiddenTabs(flowRoot);
+  const root = open(retraction);
+  receive(states(retraction)[0]);
+  const state = states(retraction)[0].payload;
+  const developerFields = [
+    "tower_width_mm",
+    "raft_width_mm",
+    "segment_height_mm",
+    "layer_height_mm",
+    "outer_wall_line_width_mm",
+    "first_layer_line_width_mm",
+    "print_speed_mm_s",
+    "first_layer_speed_mm_s",
+    "acceleration_mm_s2",
+  ];
+  for (const key of developerFields) {
+    const input = root.getElementById(key);
+    assert.ok(input, key);
+    const field = state.fields.find((candidate) => candidate.key === key);
+    assert.equal(input.value, String(state.values[key]?.[0] ?? field.default), key);
+    assert.equal(input.closest("tr").querySelector(".help"), null, key);
+    assert.equal(input.hasAttribute("aria-describedby"), false, key);
+  }
+  assert.ok(root.getElementById("apply_pressure_advance"));
+  assert.equal(root.getElementById("pressure_advance").closest("tr").hidden, true);
+  assert.equal(root.getElementById("layer_height_limit_mm"), null);
+  assert.equal(root.getElementById("nozzle_temperature_c"), null);
+  const disable = { type: "developer_mode", enabled: false };
+  receive({ type: "route_message", route_id: retraction.route_id, payload: disable });
+  for (const key of developerFields) assert.equal(root.getElementById(key), null, key);
+  assert.ok(root.getElementById("retract_length_step_mm"));
+  assert.ok(root.getElementById("retract_speed_step_mm_s"));
+  receive({
+    type: "route_message",
+    route_id: retraction.route_id,
+    payload: { ...disable, enabled: true },
+  });
+  const apply = root.getElementById("apply_pressure_advance");
+  apply.checked = true;
+  apply.dispatchEvent(new window.Event("input"));
+  assert.equal(root.getElementById("pressure_advance").closest("tr").hidden, false);
+});
+
+test("Retraction shows the simultaneous length and speed warning in yellow", (t) => {
+  const { open, receive, window } = catalog(t);
+  const retraction = routeFor("retraction");
+  const root = open(retraction);
+  const state = states(retraction)[0].payload;
+  receive(states(retraction)[0]);
+  const warning = state.catalog["warning.separate_length_speed"];
+  receive({
+    type: "route_message",
+    route_id: retraction.route_id,
+    payload: {
+      type: "samples",
+      preview: true,
+      warnings: [warning],
+      requires_confirmation: false,
+    },
+  });
+  const notices = root.getElementById("settings-warnings");
+  assert.equal(notices.hidden, false);
+  assert.equal(notices.textContent, warning);
+  const notice = notices.querySelector(".settings-warning");
+  assert.ok(notice);
+  assert.notEqual(window.getComputedStyle(notice).backgroundColor, "rgba(0, 0, 0, 0)");
+});
+
+for (const key of ["pressure-advance", "retraction", "max-flowrate", "accuracy"]) {
+  test(`${key} centers text in every input field`, (t) => {
+    const { root, window } = openCalibrator(t, key);
+    const inputs = [
+      ...root.querySelectorAll(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="file"])',
+      ),
+    ];
+    assert.ok(inputs.length > 0, key);
+    for (const input of inputs) {
+      assert.equal(window.getComputedStyle(input).textAlign, "center", input.id || input.outerHTML);
+    }
+  });
+}
 
 test("Max Flowrate sends support links through Orca", (t) => {
   const { root, sent } = openCalibrator(t, "max-flowrate");
@@ -702,7 +883,7 @@ test("Pressure Advance shows developer geometry fields only after build-stamp un
 });
 
 test("Pressure Advance receives developer mode enabled from another calibrator", (t) => {
-  const { open, receive } = catalog(t);
+  const { open, receive, document } = catalog(t);
   const pa = routeFor("pressure-advance");
   const paRoot = open(pa);
   receive(states(pa)[0]);
@@ -713,4 +894,7 @@ test("Pressure Advance receives developer mode enabled from another calibrator",
   revealHiddenTabs(flowRoot);
   assert.ok(paRoot.getElementById("segment_height_mm"));
   assert.ok(paRoot.getElementById("perimeter_count"));
+  revealHiddenTabs(flowRoot);
+  assert.equal(paRoot.getElementById("segment_height_mm"), null);
+  assert.equal(document.querySelectorAll("[role=tab]").length, 3);
 });

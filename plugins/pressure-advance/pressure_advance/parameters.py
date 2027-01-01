@@ -1,7 +1,5 @@
 """Form schema, defaults and conditional inputs for the PA tower."""
 
-from decimal import ROUND_HALF_UP, Decimal
-
 from ..common.errors import CalibrationError
 from ..common.forms import CalibrationInputs, Field, ValidatedFields, Values
 from .domain.calibration import (
@@ -17,6 +15,7 @@ from .domain.calibration import (
     MIN_SPEED_MM_S,
     Goal,
     Settings,
+    sweep_segment_count,
 )
 from .gcode.firmware import PA_FIRMWARES
 
@@ -185,9 +184,10 @@ def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
             "slow_speed_mm_s",
             minimum=MIN_SPEED_DIFFERENCE_MM_S,
         )
-    pa_step = Decimal(str(values["pa_step"]))
-    span = abs(Decimal(str(values["pa_end"])) - Decimal(str(values["pa_start"])))
-    segment_count = int((span / pa_step).to_integral_value(rounding=ROUND_HALF_UP)) + 1
+    pa_start = fields.get("pa_start", float)
+    pa_end = fields.get("pa_end", float)
+    pa_step = fields.get("pa_step", float)
+    segment_count = sweep_segment_count(pa_start, pa_end, pa_step)
     if segment_count < 3:
         raise CalibrationError("error.pa_min_segments", "pa_step")
     goal_start = goal_end = None
@@ -213,9 +213,9 @@ def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
         deretract_speed_mm_s=fields.get("deretract_speed_mm_s", float),
         fan_percent=fields.get("fan_percent", int),
         flow_percent=fields.get("flow_percent", float),
-        pa_start=fields.get("pa_start", float),
-        pa_end=fields.get("pa_end", float),
-        segment_count=segment_count,
+        pa_start=pa_start,
+        pa_end=pa_end,
+        pa_step=pa_step,
         slow_speed_mm_s=fields.get("slow_speed_mm_s", float),
         fast_speed_mm_s=fields.get("fast_speed_mm_s", float),
         acceleration_mm_s2=fields.get("acceleration_mm_s2", float),

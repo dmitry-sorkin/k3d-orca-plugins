@@ -2,7 +2,11 @@
 
 from ..common.firmware import FIRMWARES
 from ..common.forms import CalibrationInputs, Field, ValidatedFields, Values
-from .domain.calibration import Settings
+from .domain.calibration import (
+    DEFAULT_RAFT_WIDTH_MM,
+    DEFAULT_TOWER_WIDTH_MM,
+    Settings,
+)
 
 FIELDS = (
     Field("firmware", "printer", "choice", choices=tuple(FIRMWARES)),
@@ -31,12 +35,15 @@ FIELDS = (
     ),
     Field("retract_length_bottom_mm", "test", "number", "mm", 0, 20, 1.0),
     Field("retract_length_top_mm", "test", "number", "mm", 0, 20, 0.2),
+    Field("retract_length_step_mm", "test", "number", "mm", 0.001, 20, 0.1),
     Field("retract_speed_bottom_mm_s", "test", "number", "mm/s", 5, 150, 30),
     Field("retract_speed_top_mm_s", "test", "number", "mm/s", 5, 150, 30),
-    Field("segment_count", "test", "integer", "", 2, 100, 10),
-    Field("segment_height_mm", "test", "number", "mm", 0.5, 20, 3),
+    Field("retract_speed_step_mm_s", "test", "number", "mm/s", 0.001, 150, 5),
     Field("tower_spacing_mm", "test", "number", "mm", 40, 10000, 100),
     Field("hard_mode", "test", "boolean", default=False),
+    Field("tower_width_mm", "advanced", "number", "mm", 5, 1000, DEFAULT_TOWER_WIDTH_MM),
+    Field("raft_width_mm", "advanced", "number", "mm", 5, 1000, DEFAULT_RAFT_WIDTH_MM),
+    Field("segment_height_mm", "advanced", "number", "mm", 0.5, 20, 3),
     Field("layer_height_mm", "advanced", "number", "mm", 0.05, 1.5, 0.25),
     Field("outer_wall_line_width_mm", "advanced", "number", "mm", 0.1, 2, 0.4),
     Field("first_layer_line_width_mm", "advanced", "number", "mm", 0.1, 2, 0.6),
@@ -74,11 +81,14 @@ def settings_and_bed(values: Values) -> CalibrationInputs[Settings]:
         else None,
         retract_length_bottom_mm=fields.get("retract_length_bottom_mm", float),
         retract_length_top_mm=fields.get("retract_length_top_mm", float),
+        retract_length_step_mm=fields.get("retract_length_step_mm", float),
         retract_speed_bottom_mm_s=fields.get("retract_speed_bottom_mm_s", float),
         retract_speed_top_mm_s=fields.get("retract_speed_top_mm_s", float),
-        segment_count=fields.get("segment_count", int),
+        retract_speed_step_mm_s=fields.get("retract_speed_step_mm_s", float),
         segment_height_mm=fields.get("segment_height_mm", float),
         tower_spacing_mm=fields.get("tower_spacing_mm", float),
+        tower_width_mm=fields.get("tower_width_mm", float),
+        raft_width_mm=fields.get("raft_width_mm", float),
         hard_mode=fields.get("hard_mode", bool),
         start_gcode=fields.get("start_gcode", str),
         end_gcode=fields.get("end_gcode", str),

@@ -38,6 +38,8 @@ domain | calculation
 
 The [catalog](../plugins/k3d-kalibrators/k3d_kalibrators/catalog.py) pairs each stable key with a controller factory and a [CalculatorView](../plugins/common/k3d_common/assets.py). `VISIBLE_KEYS` sets the default tabs. Hidden calibrators still ship in the wheel.
 
+Five clicks on a mounted calibrator's build stamp toggle developer mode. Enabling reveals the hidden tabs and sends `developer_mode: true` to mounted routes; disabling sends `developer_mode: false`, removes the hidden tabs and switches away from one if it was active.
+
 The [router](../plugins/k3d-kalibrators/k3d_kalibrators/ui/router.py) assembles the WebView in `get_ui()`. Opening a tab creates its controller and mounts its view once. Switching tabs preserves both. Only the active route may send actions to `on_message()`. Reloading the WebView invalidates old route IDs and disconnects controllers.
 
 Each G-code calibrator keeps its confirmed profile, selected filament and manual edits in a [session](../plugins/common/k3d_common/session.py) for the plugin lifetime. [Language preferences](../plugins/common/k3d_common/preferences.py) persist in plugin storage.
@@ -60,8 +62,8 @@ Bed point coordinates arrive in Orca's `ConfigOptionPoints` serialization, or as
 
 ### Output by calibrator
 
-- **Max Flowrate and Pressure Advance** prepare a placeholder and a pending calibration body. At `psGCodePostProcess`, the [shared pipeline](../plugins/common/k3d_common/pipeline.py) uses [slice markers](../plugins/common/k3d_common/slicer.py) to replace model motion while preserving Orca's expanded start and end commands. Missing markers leave the export untouched. Bambu PA also checks the prepared model, printer, filament slot, material and nozzle against the final slice. A mismatch returns a recoverable error and preserves the pending body. A successful splice consumes the body. The [Max Flowrate wrapper](../plugins/max-flowrate/max_flowrate/pipeline.py) preserves the registered class path.
-- **Retraction** uses its [standalone renderer](../plugins/retraction/retraction/gcode/renderer.py) to expand supported template tokens and produce a complete job.
+- **Max Flowrate, Pressure Advance and Retraction** prepare a placeholder and a pending calibration body. At `psGCodePostProcess`, the [shared pipeline](../plugins/common/k3d_common/pipeline.py) uses [slice markers](../plugins/common/k3d_common/slicer.py) to replace model motion while preserving Orca's expanded start and end commands. Prepared bodies record the selected filament slot so the slicer can resolve the calibration `T` command from the final `filament_map` after Orca has remapped tools. Missing markers leave the export untouched. Bambu PA also checks the prepared model, printer, filament slot, material and nozzle against the final slice. A mismatch returns a recoverable error and preserves the pending body. A successful splice consumes the body. The [Max Flowrate wrapper](../plugins/max-flowrate/max_flowrate/pipeline.py) preserves the registered class path.
+- **Retraction** uses the same wizard and pipeline with the [retraction renderer](../plugins/retraction/retraction/gcode/renderer.py) body. Its standalone `generate_gcode` remains available for callers that need a complete file. Retraction and PA each have an optional preview of the sliced body in a separate OrcaSlicer window.
 - **Accuracy** follows a separate path. Its [controller](../plugins/accuracy/accuracy/ui/controller.py) uses `export_3mf_copy()` to capture unsaved overrides. The [project adapter](../plugins/accuracy/accuracy/integration/project.py) applies instance scale and object contour corrections to a copy. The router forwards project events to [AccuracyNotifications](../plugins/accuracy/accuracy/ui/notifications.py), which shows one notice per distinct set of discrepancies.
 
 ## Adding a calibrator
@@ -72,6 +74,5 @@ Bed point coordinates arrive in Orca's `ConfigOptionPoints` serialization, or as
 
 ### Implementation examples
 
-- **Standard form** — follow [Retraction](../plugins/retraction/retraction/ui/controller.py). Declare fields in `parameters.py`, use `Field.when` for conditional inputs and set `methodology_url`. Implement `CalibrationController.build_output()` to return a `CalibrationOutput` with G-code, tables and notes.
-- **Slicing wizard** — follow [Pressure Advance](../plugins/pressure-advance/pressure_advance/ui/controller.py). Include the pending body filename in `common.pipeline.BODY_NAMES`.
+- **Slicing wizard** — follow [Pressure Advance](../plugins/pressure-advance/pressure_advance/ui/controller.py) or [Retraction](../plugins/retraction/retraction/ui/controller.py). Declare fields in `parameters.py`, use `Field.when` for conditional inputs and set `methodology_url`. Implement `CalibrationController.build_output()` to return a `CalibrationOutput` with G-code, tables and notes. Include the pending body filename in `common.pipeline.BODY_NAMES`. Override the publishing or lifecycle hooks only when the calibrator needs extra checks.
 - **Custom view** — follow [Accuracy](../plugins/accuracy/accuracy/ui/assets). Keep the HTML fragment, CSS and JavaScript separate. Use `<!-- calibration heading -->`, scope styles with `:host` and return a cleanup function from `mountPage(root, bridge)`.

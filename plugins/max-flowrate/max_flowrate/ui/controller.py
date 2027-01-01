@@ -15,6 +15,7 @@ from ...common.orca_workspace import resolve_workspace
 from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca
 from ...common.profiles import OrcaSnapshot
+from ...common.slicer import bind_filament_slot
 from ...common.wizard import WizardController
 from ..domain.calibration import make_plan, minimum_fitting_step
 from ..gcode.model import model_name
@@ -163,6 +164,7 @@ class MaxFlowrateController(WizardController):
             settings.flow_step_mm3_s,
         )
         self.extruder_slot = snapshot.filament_index + 1
+        body = bind_filament_slot(body, self.extruder_slot)
         rows = tuple(
             (
                 number,

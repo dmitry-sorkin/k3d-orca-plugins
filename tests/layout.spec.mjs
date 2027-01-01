@@ -41,7 +41,26 @@ for (const colorScheme of ["dark", "light"]) {
           fields.evaluate((table) => table.getBoundingClientRect().right <= innerWidth + 1),
         )
         .toBe(true);
+      const alignments = await fields
+        .locator('input:not([type="checkbox"]):not([type="radio"]):not([type="file"])')
+        .evaluateAll((inputs) => inputs.map((input) => getComputedStyle(input).textAlign));
+      expect(alignments.length).toBeGreaterThan(0);
+      expect(alignments.every((alignment) => alignment === "center")).toBe(true);
       await expect(panel.locator("#generate")).toBeDisabled();
+      if (route.key === "retraction") {
+        const hardMode = fields.locator("#hard_mode");
+        const numericInput = fields.locator("#retract_length_step_mm");
+        await expect(hardMode).toBeVisible();
+        const checkbox = await hardMode.boundingBox();
+        const numeric = await numericInput.boundingBox();
+        expect(checkbox).not.toBeNull();
+        expect(numeric).not.toBeNull();
+        expect(
+          Math.abs(checkbox.x + checkbox.width / 2 - (numeric.x + numeric.width / 2)),
+        ).toBeLessThan(1);
+        expect(checkbox.width).toBeLessThan(numeric.height / 2);
+        expect(checkbox.height).toBeLessThan(numeric.height / 2);
+      }
       if (route.key === "pressure-advance") {
         const [profile] = states(route);
         const start = 7.9;

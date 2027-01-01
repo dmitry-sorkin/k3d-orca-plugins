@@ -116,7 +116,7 @@ function showRoute({ key, route_id: id }) {
   // drafts stay in the panel when the user switches to a different tab.
   const root = tab.panel.attachShadow({ mode: "open" });
   root.append(element("calculator-" + key).content.cloneNode(true));
-  const route = { id };
+  const route = { id, key };
   routes.set(id, route);
   activeRoute = route;
   route.dispose = calculatorMounts[key](root, {
@@ -126,8 +126,8 @@ function showRoute({ key, route_id: id }) {
     postMessage(payload) {
       if (activeRoute === route) orca.postMessage({ type: "route_message", route_id: id, payload });
     },
-    revealCalibrators() {
-      revealHiddenCalibrators();
+    toggleDeveloperMode() {
+      toggleCalibrators();
     },
   });
   if (calibratorsUnlocked) route.receive?.({ type: "developer_mode", enabled: true });
@@ -190,6 +190,37 @@ function revealHiddenCalibrators() {
     addTab(item, lastChoices);
   }
   for (const route of routes.values()) route.receive?.({ type: "developer_mode", enabled: true });
+}
+
+function hideHiddenCalibrators() {
+  if (!calibratorsUnlocked || !lastChoices) return;
+  calibratorsUnlocked = false;
+  for (const route of routes.values()) route.receive?.({ type: "developer_mode", enabled: false });
+  for (const item of lastChoices.items) {
+    if (!item.hidden) continue;
+    const tab = tabs.get(item.key);
+    if (!tab) continue;
+    for (const [id, route] of [...routes.entries()]) {
+      if (route.key !== item.key) continue;
+      route.dispose?.();
+      routes.delete(id);
+    }
+    tab.button.remove();
+    tab.panel.remove();
+    tabs.delete(item.key);
+  }
+  if (activeRoute && !tabs.has(activeRoute.key)) activeRoute = undefined;
+  if (requestedTab && !tabs.has(requestedTab)) {
+    requestedTab = undefined;
+    const fallbackKey = tabs.keys().next().value;
+    if (fallbackKey) selectTab(fallbackKey);
+  }
+}
+
+function toggleCalibrators() {
+  if (!lastChoices) return;
+  if (calibratorsUnlocked) hideHiddenCalibrators();
+  else revealHiddenCalibrators();
 }
 
 choices.addEventListener("keydown", (event) => {

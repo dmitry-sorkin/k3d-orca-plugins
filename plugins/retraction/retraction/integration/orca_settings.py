@@ -1,6 +1,7 @@
 """Add retraction sweep defaults to Orca's effective printer and material settings."""
 
 from dataclasses import replace
+from typing import Any
 
 from ...common.profiles import OrcaSnapshot, PresetSource, at, nullable_number_at, orca_boolean
 from ...common.tower_profiles import read_tower_snapshot
@@ -17,6 +18,14 @@ def _profile_number(
         percent = nullable_number_at(raw.strip()[:-1], 0)
         return percent_base * percent / 100 if percent_base and percent is not None else None
     return nullable_number_at(raw, 0)
+
+
+def _include_process_layer_heights(bundle: PresetSource, values: dict[str, Any]) -> None:
+    """Keep Orca's process layer heights for placeholder height rounding."""
+    for key in ("initial_layer_print_height", "layer_height"):
+        value = nullable_number_at(bundle.full_config_value(key) or None, 0)
+        if value is not None and value > 0:
+            values[key] = (value, key)
 
 
 def read_retraction_snapshot(
@@ -68,6 +77,7 @@ def read_retraction_snapshot(
     positive_field("layer_height_mm", ("layer_height",))
     positive_field("print_speed_mm_s", ("outer_wall_speed", "inner_wall_speed"))
     positive_field("first_layer_speed_mm_s", ("initial_layer_speed",))
+    _include_process_layer_heights(bundle, values)
 
     if "retract_length_mm" in values:
         values["retract_length_bottom_mm"] = values["retract_length_mm"]

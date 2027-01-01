@@ -23,7 +23,7 @@ from ...common.placeholder import write_placeholder
 from ...common.preview import open_in_current_orca, queue_macos_3mf
 from ...common.profiles import OrcaSnapshot
 from ...common.session import CalibrationSession
-from ...common.slicer import SliceTarget
+from ...common.slicer import SliceTarget, bind_filament_slot
 from ...common.translations import format_message
 from ...common.wizard import WizardController
 from ..domain.calibration import Goal, Plan, Settings, make_plan, rounded
@@ -57,9 +57,7 @@ def pa_model_name(settings: Settings) -> str:
     extra goal appends its own name and the range it sweeps, for example
     ``k3d_pa_0-0.1_d0.01_accel_500-2000``.
     """
-    count = max(1, settings.segment_count - 1)
-    step = (settings.pa_end - settings.pa_start) / count
-    name = f"k3d_pa_{settings.pa_start:g}-{settings.pa_end:g}_d{step:g}"
+    name = f"k3d_pa_{settings.pa_start:g}-{settings.pa_end:g}_d{settings.pa_step:g}"
     suffix = GOAL_SUFFIX.get(settings.goal)
     low, high = settings.goal_start, settings.goal_end
     if suffix and low is not None and high is not None:
@@ -126,6 +124,13 @@ def _flow_warnings(plan: Plan, limit: float | None) -> tuple[CalibrationNote, ..
         return ()
     values = {"peak": f"{peak:g}", "limit": f"{limit:g}"}
     return (CalibrationNote("result.bambu_flow_limit", values),)
+
+
+def _bind_body_tool(settings: Settings, body: str, filament_slot: int) -> str:
+    """Bind non-Bambu bodies for final slice-time tool resolution."""
+    if settings.firmware == "bambu":
+        return body
+    return bind_filament_slot(body, filament_slot)
 
 
 class PressureAdvanceController(WizardController):
@@ -265,14 +270,18 @@ class PressureAdvanceController(WizardController):
         )
         # The slicer writes the machine start and end G-code, so only the body
         # that replaces the sliced model motion is rendered here.
-        body = render_body(
+        body = _bind_body_tool(
             settings,
-            plan,
-            tool_index=snapshot.tool_index,
-            filament_index=snapshot.filament_index,
-            workspace=workspace,
-            tool_count=snapshot.tool_count,
-            filament_count=len(snapshot.filament_names),
+            render_body(
+                settings,
+                plan,
+                tool_index=snapshot.tool_index,
+                filament_index=snapshot.filament_index,
+                workspace=workspace,
+                tool_count=snapshot.tool_count,
+                filament_count=len(snapshot.filament_names),
+            ),
+            snapshot.filament_index + 1,
         )
         self.footprint = (
             plan.envelope.min_x,

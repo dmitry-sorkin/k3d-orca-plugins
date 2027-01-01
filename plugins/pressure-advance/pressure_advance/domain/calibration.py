@@ -6,7 +6,7 @@ The plan records the settings actually sent to the firmware after rounding.
 """
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from enum import Enum
 from math import ceil, floor, inf, sqrt
 
@@ -79,7 +79,7 @@ class Settings:
     flow_percent: float
     pa_start: float
     pa_end: float
-    segment_count: int
+    pa_step: float
     slow_speed_mm_s: float
     fast_speed_mm_s: float
     acceleration_mm_s2: float
@@ -165,6 +165,37 @@ def steps(lower: float, upper: float, count: int, places: int) -> tuple[float, .
         )
         for index in range(count)
     )
+
+
+def sweep_segment_count(lower: float, upper: float, step: float) -> int:
+    """Return the number of exact step values plus a separate top endpoint."""
+    span = abs(Decimal(str(upper)) - Decimal(str(lower)))
+    increment = Decimal(str(step))
+    if increment <= 0:
+        raise ValueError("The PA step must be positive.")
+    if not span:
+        return 1
+    return int((span / increment).to_integral_value(rounding=ROUND_CEILING)) + 1
+
+
+def stepped_values(
+    lower: float,
+    upper: float,
+    step: float,
+    count: int,
+    places: int,
+) -> tuple[float, ...]:
+    """Advance by the exact step and use the endpoint as the last value if needed."""
+    start = Decimal(str(lower))
+    end = Decimal(str(upper))
+    increment = abs(Decimal(str(step)))
+    direction = 1 if end >= start else -1
+    precision = Decimal(1).scaleb(-places)
+    values = (
+        end if index == count - 1 else start + direction * increment * index
+        for index in range(count)
+    )
+    return tuple(float(value.quantize(precision, rounding=ROUND_HALF_UP)) for value in values)
 
 
 def raft_path(center: Point, raft_size_mm: float, nominal_width_mm: float) -> Infill:
@@ -349,7 +380,11 @@ def _validate_flow(settings: Settings, faces: list[Face], extrusion_area_mm2: fl
         )
 
 
-def _coefficients(settings: Settings, layer_count: int) -> tuple[float, ...]:
+def _coefficients(
+    settings: Settings,
+    layer_count: int,
+    segment_count: int,
+) -> tuple[float, ...]:
     # Each face can emit three moves and one firmware setting. Allow two
     # perimeter tags and one connector, plus layer tags, Z, PA and fan.
     lines_per_wall_layer = 5 + settings.perimeter_count * (3 + len(FACE_DIRECTIONS) * 4)
@@ -360,13 +395,14 @@ def _coefficients(settings: Settings, layer_count: int) -> tuple[float, ...]:
             raise CalibrationError(error.key, "pa_step", **error.values) from None
         raise
 
-    coefficients = steps(
+    coefficients = stepped_values(
         settings.pa_start,
         settings.pa_end,
-        settings.segment_count,
+        settings.pa_step,
+        segment_count,
         PRESSURE_ADVANCE_DECIMAL_PLACES,
     )
-    if settings.pa_start != settings.pa_end and len(set(coefficients)) != settings.segment_count:
+    if settings.pa_start != settings.pa_end and len(set(coefficients)) != segment_count:
         raise CalibrationError("error.pa_resolution", "pa_step")
     return coefficients
 
@@ -401,7 +437,12 @@ def make_plan(
         5,
         int(Decimal(str(settings.segment_height_mm)) // Decimal(str(layer_height_mm))),
     )
-    layer_count = layers_per_segment * settings.segment_count
+    segment_count = sweep_segment_count(
+        settings.pa_start,
+        settings.pa_end,
+        settings.pa_step,
+    )
+    layer_count = layers_per_segment * segment_count
     total_height_mm = layer_count * layer_height_mm + settings.z_offset_mm
     if settings.printable_height_mm > 0 and total_height_mm > settings.printable_height_mm:
         raise CalibrationError(
@@ -410,7 +451,7 @@ def make_plan(
             height=rounded(total_height_mm, 2),
             limit=settings.printable_height_mm,
         )
-    coefficients = _coefficients(settings, layer_count)
+    coefficients = _coefficients(settings, layer_count, segment_count)
 
     tower_width_mm = settings.tower_width_mm
     extrusion_area_mm2 = bead.area_mm2 * settings.flow_percent / 100

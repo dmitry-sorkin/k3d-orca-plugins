@@ -73,11 +73,11 @@ def render() -> None:
                 exercise(key, refresh, {"type": "select_filament", "filament": selected_filament})
         (output / "standalone.json").write_text(json.dumps(standalone), encoding="utf-8")
 
-        # Reopen both wizards after the selected second filament disappears.
+        # Reopen every visible wizard after the selected second filament disappears.
         page.on_message(ready)
         config.update(nozzle_diameter=[0.4], filament_map=[1])
         bundle.current_filament_preset_names.return_value = filaments[:1]
-        for key in ("pressure-advance", "max-flowrate"):
+        for key in ("pressure-advance", "retraction", "max-flowrate"):
             exercise(key, refresh, refresh)
         page.on_unload()
         fixture = {"inputs": inputs, "messages": messages}

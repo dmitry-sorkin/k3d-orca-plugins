@@ -89,8 +89,8 @@ def test_catalog_choices_and_releases(catalog: Catalog) -> None:
     assert choices["type"] == "choices"
     assert [(item["key"], item["hidden"]) for item in choices["items"]] == [
         ("pressure-advance", False),
+        ("retraction", False),
         (FLOW_KEY, False),
-        ("retraction", True),
         ("accuracy", True),
     ]
     assert not choices["items"][0]["in_development"]
@@ -169,7 +169,10 @@ def test_retraction_keeps_zero_override(catalog: Catalog) -> None:
         overrides={"bed_temperature_c": 60, "retract_length_top_mm": str(top_length_mm)},
     )
     assert results["columns"] == ["segment", "z", "retract_length", "retract_speed"]
-    assert results["rows"][-1] == [10, 27.25, top_length_mm, 30]
+    expected_segments = 11
+    last_z_mm = 30.25
+    assert [row[0] for row in results["rows"]] == list(range(expected_segments, 0, -1))
+    assert results["rows"][0] == [expected_segments, last_z_mm, top_length_mm, 30]
 
 
 @pytest.mark.parametrize("reload_catalog", [False, True], ids=["inactive", "stale"])

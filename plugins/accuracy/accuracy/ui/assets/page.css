@@ -105,6 +105,9 @@ input,
 select {
   font: inherit;
 }
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  text-align: center;
+}
 button:not(.button),
 select,
 input:not([type="checkbox"]) {
@@ -184,7 +187,7 @@ th:first-child {
 }
 td input {
   width: 5.5rem;
-  text-align: right;
+  text-align: center;
 }
 td input[aria-invalid="true"]:not([type="checkbox"]) {
   border-color: var(--error);

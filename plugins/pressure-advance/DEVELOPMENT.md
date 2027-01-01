@@ -12,7 +12,7 @@ The catalog keeps the PA controller alive across tab switches. The standalone pa
 
 [domain/calibration.py](pressure_advance/domain/calibration.py) plans the centered tower, diagonal raft and purge line in absolute printer XY. It checks both footprints against the profile's printable polygon and keep-out regions and checks the vertical extent against the available print height.
 
-Each segment has at least five layers. Segment Z values include the first-layer offset. The raft uses the first layer of the first segment. The PA sweep interpolates between the smaller and larger bounds and uses six decimal places in the table and firmware commands. A varying range must produce distinct values after rounding. Equal endpoints define a constant setting.
+Each segment has at least five layers. Segment Z values include the first-layer offset. The raft uses the first layer of the first segment. The PA sweep starts at `pa_start` and advances toward `pa_end` using exactly the entered `pa_step`, with six decimal places in the table and firmware commands. If the step does not land on the endpoint, one final segment uses `pa_end`. The form requires at least three segments, and a varying range must produce distinct values after rounding.
 
 ## Motion and flow
 
@@ -37,7 +37,7 @@ The automatic flow range uses the nozzle, filament flow ratio and the selected f
 ### Verify a sliced plate
 
 1. Start with an empty plate, a stock Bambu Lab 0.4 mm profile, Generic PLA and a 0.20 mm process. Put **K3D Kalibrators** last under **Process → Others → Slicing Pipeline Plugin**.
-2. On dual-tool printers, manually map the filament to the intended nozzle in Orca, then select that filament in **K3D Kalibrators → Pressure Advance**. Orca's one-based `filament_map` determines the physical tool. A Bambu `T` command selects the zero-based filament slot.
+2. On dual-tool printers, manually map the filament to the intended nozzle in Orca, then select that filament in **K3D Kalibrators → Pressure Advance**. Orca's one-based `filament_map` determines the physical tool; a prepared non-Bambu body resolves its final `T` command from the `filament_map` in the sliced G-code. A Bambu `T` command selects the zero-based filament slot.
 3. Choose **Volumetric flow**, keep the other defaults, click **Next → Prepare slicing** and wait for **Slicing prepared**. Click **Slice plate** once. [OrcaSlicer 2.5.3 runs Bambu post-processing during slicing](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/src/slic3r/GUI/BackgroundSlicingProcess.cpp#L288-L300). The normal Preview should show a hollow tower with a raft. Stop if it shows the solid placeholder in the toolpath view. Orca reloads the moves and line offsets, so the thumbnail and total time and material estimates can still describe the placeholder.
 4. Export the sliced plate locally as G-code or a single-plate G-code 3MF. From the repository root, run the [read-only checker](../../tools/check_bambu_pa.py) with `python3 tools/check_bambu_pa.py "/path/to/plate.gcode.3mf"`. Expect 110 layers, 33 mm and 11 segments from K0 to K0.1 in steps of 0.01. The first PA change follows the raft. A successful slice consumes the preparation. Prepare a fresh test before slicing again.
 

@@ -132,7 +132,10 @@ function mountPage(root, orcaBridge) {
     input.dataset.kind = field.kind;
     if (field.kind === "boolean") {
       input.type = "checkbox";
-      label.prepend(input);
+      const control = document.createElement("div");
+      control.className = "toggle-control";
+      control.append(input);
+      inputCell.append(control);
     }
     if (field.kind === "choice") {
       const choices = [
@@ -1993,11 +1996,11 @@ function mountPage(root, orcaBridge) {
   element("build-stamp").addEventListener(
     "click",
     () => {
-      if (typeof orcaBridge.revealCalibrators !== "function") return;
+      if (typeof orcaBridge.toggleDeveloperMode !== "function") return;
       buildStampClicks += 1;
       if (buildStampClicks >= 5) {
         buildStampClicks = 0;
-        orcaBridge.revealCalibrators();
+        orcaBridge.toggleDeveloperMode();
       }
     },
     { signal },

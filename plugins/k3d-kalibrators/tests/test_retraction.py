@@ -33,13 +33,164 @@ def test_web_rafts_and_tower_order(
     assert plan.right_tower.raft[0][0] == pytest.approx(152.8, abs=5e-8)
     assert plan.layers_per_segment == 12
     walls = list(plan.wall_layers(settings))
-    assert len(walls) == 119
+    assert len(walls) == 107
     assert [layer.tower_paths[0][0][0][0] > 117.5 for layer in walls[: len(order)]] == order
     first_tower = plan.right_tower if settings.hard_mode else plan.left_tower
     assert walls[11].tower_paths[0] == first_tower.separator_perimeters
     assert walls[11].z_mm == 3.25
-    assert walls[-1].z_mm == 30
-    assert retraction.render(settings).count("; CHANGE_LAYER") == 120
+    assert walls[-1].z_mm == 27
+    assert retraction.render(settings).count("; CHANGE_LAYER") == 108
+
+
+@pytest.mark.gcode
+def test_custom_tower_and_raft_widths_change_layout(
+    retraction: TowerCase[tower.Settings],
+) -> None:
+    tower_width_mm = 20.0
+    raft_width_mm = 40.0
+    purge_gap_mm = 10.0
+    settings = replace(
+        retraction.settings,
+        tower_width_mm=tower_width_mm,
+        raft_width_mm=raft_width_mm,
+    )
+    plan = tower.make_plan(settings, retraction.bed)
+    working_area = retraction.bed.working_area()
+    center_x = (working_area.min_x + working_area.max_x) / 2
+    center_y = (working_area.min_y + working_area.max_y) / 2
+    raft_half_mm = raft_width_mm / 2
+
+    def span(path: tower.Path) -> float:
+        xs = [x for x, _ in path]
+        return max(xs) - min(xs)
+
+    assert span(plan.left_tower.raft) == pytest.approx(
+        raft_width_mm - settings.first_layer_line_width_mm,
+    )
+    assert span(plan.left_tower.perimeters[1]) == pytest.approx(
+        tower_width_mm - 0.5 * settings.outer_wall_line_width_mm,
+    )
+    left_x = center_x - settings.tower_spacing_mm / 2
+    right_x = center_x + settings.tower_spacing_mm / 2
+    purge_y = center_y - raft_half_mm - purge_gap_mm
+    assert plan.purge == (
+        (left_x - raft_half_mm, purge_y),
+        (right_x + raft_half_mm, purge_y),
+        (right_x + raft_half_mm, purge_y + settings.first_layer_line_width_mm),
+        (left_x - raft_half_mm, purge_y + settings.first_layer_line_width_mm),
+    )
+
+
+def test_default_length_step_is_tenth_of_a_millimeter() -> None:
+    fields = {field.key: field for field in parameters.FIELDS}
+    assert fields["retract_length_step_mm"].default == 0.1
+
+
+@pytest.mark.parametrize(
+    ("changes", "segments"),
+    [
+        ({}, 9),
+        ({"retract_length_step_mm": 0.1}, 9),
+        (
+            {
+                "retract_length_bottom_mm": 1.0,
+                "retract_length_top_mm": 1.0,
+                "retract_speed_bottom_mm_s": 20.0,
+                "retract_speed_top_mm_s": 80.0,
+                "retract_speed_step_mm_s": 5.0,
+            },
+            13,
+        ),
+        (
+            {
+                "retract_speed_bottom_mm_s": 20.0,
+                "retract_speed_top_mm_s": 80.0,
+                "retract_speed_step_mm_s": 8.0,
+            },
+            9,
+        ),
+        ({"retract_speed_step_mm_s": 0.001}, 9),
+        (
+            {
+                "retract_length_bottom_mm": 1.0,
+                "retract_length_top_mm": 1.0,
+                "retract_length_step_mm": 0.001,
+                "retract_speed_bottom_mm_s": 20.0,
+                "retract_speed_top_mm_s": 60.0,
+                "retract_speed_step_mm_s": 10.0,
+            },
+            5,
+        ),
+    ],
+    ids=[
+        "defaults",
+        "length-step",
+        "speed-step",
+        "both-ranges-aligned",
+        "constant-speed-ignores-step",
+        "constant-length-ignores-step",
+    ],
+)
+def test_steps_derive_segment_count(
+    retraction: TowerCase[tower.Settings],
+    changes: dict[str, Any],
+    segments: int,
+) -> None:
+    settings = replace(retraction.settings, **changes)
+    plan = tower.make_plan(settings, retraction.bed)
+    assert len(plan.segments) == segments
+
+
+def test_constant_length_and_speed_require_a_sweep(
+    retraction: TowerCase[tower.Settings],
+) -> None:
+    settings = replace(
+        retraction.settings,
+        retract_length_bottom_mm=1.0,
+        retract_length_top_mm=1.0,
+        retract_speed_bottom_mm_s=30.0,
+        retract_speed_top_mm_s=30.0,
+    )
+    with pytest.raises(CalibrationError, match=r"error\.no_sweep"):
+        tower.make_plan(settings, retraction.bed)
+
+
+def test_mismatched_length_and_speed_step_counts_are_rejected(
+    retraction: TowerCase[tower.Settings],
+) -> None:
+    settings = replace(
+        retraction.settings,
+        retract_speed_bottom_mm_s=20.0,
+        retract_speed_top_mm_s=80.0,
+        retract_speed_step_mm_s=5.0,
+    )
+    with pytest.raises(CalibrationError, match=r"error\.step_mismatch") as rejected:
+        tower.make_plan(settings, retraction.bed)
+    assert rejected.value.values == {"length_count": 9, "speed_count": 13}
+
+
+@pytest.mark.gcode
+def test_exact_steps_append_top_endpoints_for_length_and_speed(
+    retraction: TowerCase[tower.Settings],
+) -> None:
+    length_bottom_mm, length_top_mm, length_step_mm = 0.0, 0.2, 0.03
+    speed_bottom_mm_s, speed_top_mm_s, speed_step_mm_s = 20.0, 80.0, 9.0
+    settings = replace(
+        retraction.settings,
+        retract_length_bottom_mm=length_bottom_mm,
+        retract_length_top_mm=length_top_mm,
+        retract_length_step_mm=length_step_mm,
+        retract_speed_bottom_mm_s=speed_bottom_mm_s,
+        retract_speed_top_mm_s=speed_top_mm_s,
+        retract_speed_step_mm_s=speed_step_mm_s,
+    )
+    plan = tower.make_plan(settings, retraction.bed)
+    assert [segment.retract_length_mm for segment in plan.segments] == pytest.approx(
+        [0.0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.2],
+    )
+    assert [segment.retract_speed_mm_s for segment in plan.segments] == pytest.approx(
+        [20.0, 29.0, 38.0, 47.0, 56.0, 65.0, 74.0, 80.0],
+    )
 
 
 @pytest.mark.gcode
@@ -51,7 +202,8 @@ def test_keeps_a_real_zero_and_supports_increasing_and_constant_endpoints(
     settings = replace(
         retraction.settings,
         relative_extrusion=True,
-        segment_count=3,
+        retract_length_step_mm=0.5,
+        retract_speed_step_mm_s=10.0,
         retract_length_bottom_mm=maximum_mm,
         retract_length_top_mm=minimum_mm,
         retract_speed_bottom_mm_s=slow_mm_s,
@@ -172,7 +324,25 @@ def test_profile_overrides(host: Mock) -> None:
         invalid_setting("layer_height_mm", 0.31),
         invalid_setting("segment_height_mm", 0.5, layer_height_mm=0.3),
         invalid_setting("tower_spacing_mm", 210),
-        ({"printable_height_mm": 29}, "segment_count"),
+        invalid_setting("tower_width_mm", 0.5),
+        invalid_setting("raft_width_mm", 15.0),
+        invalid_setting(
+            "raft_width_mm",
+            6.0,
+            tower_width_mm=5.0,
+            first_layer_line_width_mm=2.0,
+            outer_wall_line_width_mm=0.2,
+            layer_height_mm=0.1,
+        ),
+        invalid_setting("tower_spacing_mm", 25.0, raft_width_mm=30.0),
+        invalid_setting("retract_length_step_mm", 0.001),
+        invalid_setting(
+            "retract_speed_step_mm_s",
+            0.1,
+            retract_speed_bottom_mm_s=20.0,
+            retract_speed_top_mm_s=40.0,
+        ),
+        ({"printable_height_mm": 26}, "retract_length_step_mm"),
     ],
 )
 def test_tower_limits(
@@ -200,6 +370,19 @@ def test_field_translations(language: str) -> None:
         assert "help." + field.key in CATALOGS[language]
 
 
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_step_error_translations(language: str) -> None:
+    for key in ("error.step_limit", "error.no_sweep", "error.step_mismatch"):
+        assert key in CATALOGS[language]
+
+
+def test_separate_length_and_speed_warning_translation() -> None:
+    assert (
+        CATALOGS["ru"]["warning.separate_length_speed"]
+        == "Рекомендуется калибровать длину и скорость откатов отдельно друг от друга"
+    )
+
+
 def test_rejects_an_oversized_tower_before_building_rafts(
     retraction: TowerCase[tower.Settings],
 ) -> None:
@@ -207,7 +390,9 @@ def test_rejects_an_oversized_tower_before_building_rafts(
         retraction.settings,
         layer_height_mm=0.05,
         segment_height_mm=20,
-        segment_count=100,
+        retract_length_bottom_mm=9.9,
+        retract_length_top_mm=0.0,
+        retract_length_step_mm=0.1,
         printable_height_mm=0,
     )
     with patch.object(tower, "diagonal_zigzag") as zigzag:
